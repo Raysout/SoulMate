@@ -47,7 +47,7 @@ public final class AStarPathExecutor {
 
 	private static final double ARRIVAL_HORIZ_SQ = 0.45 * 0.45;
 	private static final double CLOSE_CLEAR_DIST_SQ = 1.55 * 1.55;
-	private static final long MAX_STEP_STALL_TICKS = 45L;
+	private static final long MAX_STEP_STALL_TICKS = 35L;
 	private static final long CLOSE_SAFETY_TIMEOUT_TICKS = 80L;
 
 	private final CompanionEntity companion;
@@ -86,6 +86,26 @@ public final class AStarPathExecutor {
 		return stepIndex < steps.size();
 	}
 
+	/**
+	 * True while executing an atomic interaction/climb/break that should not be cancelled by minor owner drift.
+	 */
+	public boolean isBusyAction() {
+		if (activeBreakPos != null) {
+			return true;
+		}
+		if (stepIndex >= steps.size()) {
+			return false;
+		}
+		MoveStep.Kind kind = steps.get(stepIndex).kind();
+		if (kind == MoveStep.Kind.PILLAR_UP
+				|| kind == MoveStep.Kind.PLACE_BRIDGE
+				|| kind == MoveStep.Kind.ACTIVATE_DOOR) {
+			return true;
+		}
+		return !companion.onGround()
+				&& (kind == MoveStep.Kind.STEP_UP || kind == MoveStep.Kind.JUMP_GAP);
+	}
+
 	public List<MoveStep> remainingSteps() {
 		return stepIndex < steps.size() ? steps.subList(stepIndex, steps.size()) : List.of();
 	}
@@ -116,7 +136,27 @@ public final class AStarPathExecutor {
 		double dz = tz - companion.getZ();
 		double horizSq = dx * dx + dz * dz;
 
-		if (horizSq <= ARRIVAL_HORIZ_SQ && Math.abs(dy) <= 0.65 && activeBreakPos == null) {
+		// Guard: a grounded mob cannot jump > 1.25 blocks; replan immediately if we fell below the step
+		if (companion.onGround()
+				&& dy > 1.25
+				&& step.kind() != MoveStep.Kind.CLIMB
+				&& step.kind() != MoveStep.Kind.PILLAR_UP
+				&& step.kind() != MoveStep.Kind.SWIM
+				&& activeBreakPos == null) {
+			clearPath();
+			return ExecState.NEEDS_REPLAN;
+		}
+
+		boolean breakPending = step.kind() == MoveStep.Kind.BREAK_WALK && resolveNextBreakTarget(level, step) != null;
+		boolean upwardStep = step.kind() == MoveStep.Kind.STEP_UP
+				|| step.kind() == MoveStep.Kind.PILLAR_UP
+				|| step.kind() == MoveStep.Kind.JUMP_GAP
+				|| step.kind() == MoveStep.Kind.BREAK_WALK;
+		boolean verticalArrived = upwardStep
+				? (companion.getY() >= ty - 0.18 && companion.getY() <= ty + 0.85)
+				: (Math.abs(dy) <= 0.65);
+
+		if (horizSq <= ARRIVAL_HORIZ_SQ && verticalArrived && activeBreakPos == null && !breakPending) {
 			advanceStep(now);
 			if (stepIndex >= steps.size()) {
 				return ExecState.COMPLETED;
@@ -137,10 +177,7 @@ public final class AStarPathExecutor {
 				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
 			}
 			case STEP_UP -> {
-				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
-				if (companion.onGround() && companion.getY() < ty - 0.1) {
-					companion.getJumpControl().jump();
-				}
+				steerStepUp(tx, ty, tz);
 			}
 			case JUMP_GAP -> {
 				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed * 1.15);
@@ -165,6 +202,9 @@ public final class AStarPathExecutor {
 				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
 				if (companion.isInWater() || (companion.onGround() && companion.getY() < ty - 0.1)) {
 					companion.getJumpControl().jump();
+				}
+				if (ty > companion.getY() + 0.20 && companion.getY() >= ty - 0.35) {
+					nudgeHorizontallyToward(tx, tz, 0.18);
 				}
 			}
 			case CLIMB -> {
@@ -246,10 +286,44 @@ public final class AStarPathExecutor {
 				if (breakState != ExecState.COMPLETED) {
 					return breakState;
 				}
-				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
+				if (ty > companion.getY() + 0.25) {
+					steerStepUp(tx, ty, tz);
+				} else {
+					companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
+				}
 			}
 		}
 		return ExecState.EXECUTING;
+	}
+
+	private void steerStepUp(double tx, double ty, double tz) {
+		companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
+		double dx = tx - companion.getX();
+		double dz = tz - companion.getZ();
+		double horizDist = Math.hypot(dx, dz);
+		if (companion.onGround() && companion.getY() < ty - 0.1) {
+			if (horizDist <= 1.35) {
+				companion.getJumpControl().jump();
+			}
+		} else if (!companion.onGround() && companion.getY() >= ty - 0.25 && horizDist > 0.12) {
+			nudgeHorizontallyToward(tx, tz, 0.19);
+		}
+	}
+
+	private void nudgeHorizontallyToward(double tx, double tz, double targetSpeed) {
+		double dx = tx - companion.getX();
+		double dz = tz - companion.getZ();
+		double horizDist = Math.hypot(dx, dz);
+		if (horizDist <= 0.12) {
+			return;
+		}
+		double nx = dx / horizDist;
+		double nz = dz / horizDist;
+		Vec3 vel = companion.getDeltaMovement();
+		double forwardSpeed = vel.x * nx + vel.z * nz;
+		if (forwardSpeed < targetSpeed - 0.03) {
+			companion.setDeltaMovement(nx * targetSpeed, vel.y, nz * targetSpeed);
+		}
 	}
 
 	private ExecState handleBreakStep(ServerLevel level, MoveStep step) {

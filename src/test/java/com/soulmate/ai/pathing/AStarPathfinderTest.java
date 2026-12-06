@@ -369,6 +369,47 @@ class AStarPathfinderTest {
 		assertEquals(oneShot.steps().size(), stepped.steps().size());
 	}
 
+	@Test
+	void escapesTwoBlockDeepPitByDiggingStairWhenNoBlocksInBag() {
+		// Exact reproduction of digging a 2-block-deep dirt hole and having 0 placeable blocks left
+		TestGridTerrain terrain = TestGridTerrain.flatFloor(9, 9);
+		// Solid ground from y=0..2 (surface feet at y=3), with a 1x1x2 pit carved at (4, 1..2, 4)
+		for (int x = 0; x < 9; x++) {
+			for (int z = 0; z < 9; z++) {
+				terrain.setBreakable(x, 1, z, 1.5);
+				terrain.setBreakable(x, 2, z, 1.5);
+			}
+		}
+		terrain.set(4, 1, 4, CellType.AIR);
+		terrain.set(4, 2, 4, CellType.AIR);
+
+		PathCapabilities noPlaceBlocks = PathCapabilities.FULL_DEFAULT.withPlaceBlocks(0);
+		PathResult res = AStarPathfinder.findPath(
+				terrain, new BlockPos3i(4, 1, 4), AStarPathfinder.Goal.near(7, 3, 4, 1.5), noPlaceBlocks);
+		assertTrue(res.isFound(), "Must dig a stair out of a 2-block-deep pit when carrying 0 blocks");
+		assertTrue(res.steps().stream().anyMatch(s -> s.kind() == MoveStep.Kind.BREAK_WALK && s.y() == 2),
+				"Must emit a step-up BREAK_WALK to y=2 to form a stair");
+		assertTrue(res.steps().stream().anyMatch(s -> s.y() == 3),
+				"Must reach the surface at y=3");
+	}
+
+	@Test
+	void escapesPitWithOverhangCeilingBlockAboveHead() {
+		// 1-block-deep stone pit at (3, 1, 3) with unbreakable walls and a single breakable dirt overhang directly above head at (3, 3, 3)
+		TestGridTerrain terrain = TestGridTerrain.flatFloor(7, 7);
+		terrain.fillBox(0, 1, 0, 6, 1, 6, CellType.SOLID);
+		terrain.set(3, 1, 3, CellType.AIR);
+		terrain.setBreakable(3, 3, 3, 1.5); // Overhang blocking normal STEP_UP
+
+		PathCapabilities noPlaceBlocks = PathCapabilities.FULL_DEFAULT.withPlaceBlocks(0);
+		PathResult res = AStarPathfinder.findPath(
+				terrain, new BlockPos3i(3, 1, 3), AStarPathfinder.Goal.exact(5, 2, 3), noPlaceBlocks);
+		assertTrue(res.isFound(), "Must break the overhead block at (3,3,3) and step out of the pit");
+		assertTrue(res.steps().stream().anyMatch(s -> s.kind() == MoveStep.Kind.BREAK_WALK
+				&& new BlockPos3i(3, 3, 3).equals(s.interactPos())),
+				"First break target must clear the overhang directly above head");
+	}
+
 	private static void assertPathNeverTouchesHazard(TestGridTerrain terrain, PathResult res) {
 		for (MoveStep step : res.steps()) {
 			assertFalse(terrain.cellAt(step.x(), step.y(), step.z()) == CellType.HAZARD,

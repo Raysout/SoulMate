@@ -330,44 +330,62 @@ public final class TerrainAnalyzer {
 			}
 		}
 
-		// Step-up break (digging stairs UP out of a cave/pit)
-		if (targetFeet == CellType.SOLID
-				&& terrain.cellAt(x, y + 2, z).isFreelyPassable()
-				&& terrain.cellAt(nx, y + 3, nz) != CellType.HAZARD) {
+		// Step-up break (digging stairs UP out of a cave/pit, including clearing a breakable overhang at (x, y+2, z))
+		if (targetFeet == CellType.SOLID && terrain.cellAt(nx, y + 3, nz) != CellType.HAZARD) {
+			CellType headAbove = terrain.cellAt(x, y + 2, z);
 			CellType upFeet = terrain.cellAt(nx, y + 1, nz);
 			CellType upHead = terrain.cellAt(nx, y + 2, nz);
-			if ((upFeet == CellType.SOLID || upHead == CellType.SOLID)
+			boolean headClearOrBreakable = headAbove.isFreelyPassable() || headAbove == CellType.SOLID;
+			if (headClearOrBreakable
 					&& (upFeet == CellType.SOLID || upFeet.isFreelyPassable())
 					&& (upHead == CellType.SOLID || upHead.isFreelyPassable())) {
-				double cost = PathCosts.BREAK_WALK_BASE + PathCosts.STEP_UP;
-				BlockPos3i first = null;
-				BlockPos3i second = null;
-				if (upFeet == CellType.SOLID) {
-					double c = terrain.breakCostAt(nx, y + 1, nz);
-					if (!Double.isFinite(c)) {
-						cost = Double.POSITIVE_INFINITY;
-					} else {
-						cost += c;
-						first = new BlockPos3i(nx, y + 1, nz);
-					}
-				}
-				if (Double.isFinite(cost) && upHead == CellType.SOLID) {
-					double c = terrain.breakCostAt(nx, y + 2, nz);
-					if (!Double.isFinite(c)) {
-						cost = Double.POSITIVE_INFINITY;
-					} else {
-						cost += c;
-						if (first == null) {
-							first = new BlockPos3i(nx, y + 2, nz);
+				int solidCount = (headAbove == CellType.SOLID ? 1 : 0)
+						+ (upFeet == CellType.SOLID ? 1 : 0)
+						+ (upHead == CellType.SOLID ? 1 : 0);
+				if (solidCount >= 1 && solidCount <= 2) {
+					double cost = PathCosts.BREAK_WALK_BASE + PathCosts.STEP_UP;
+					BlockPos3i first = null;
+					BlockPos3i second = null;
+					if (headAbove == CellType.SOLID) {
+						double c = terrain.breakCostAt(x, y + 2, z);
+						if (!Double.isFinite(c)) {
+							cost = Double.POSITIVE_INFINITY;
 						} else {
-							second = new BlockPos3i(nx, y + 2, nz);
+							cost += c;
+							first = new BlockPos3i(x, y + 2, z);
 						}
 					}
-				}
-				if (Double.isFinite(cost) && first != null) {
-					out.accept(
-							MoveStep.withTwoTargets(nx, y + 1, nz, MoveStep.Kind.BREAK_WALK, first, second),
-							cost + hazardPenalty(terrain, nx, y + 1, nz));
+					if (Double.isFinite(cost) && upFeet == CellType.SOLID) {
+						double c = terrain.breakCostAt(nx, y + 1, nz);
+						if (!Double.isFinite(c)) {
+							cost = Double.POSITIVE_INFINITY;
+						} else {
+							cost += c;
+							if (first == null) {
+								first = new BlockPos3i(nx, y + 1, nz);
+							} else {
+								second = new BlockPos3i(nx, y + 1, nz);
+							}
+						}
+					}
+					if (Double.isFinite(cost) && upHead == CellType.SOLID) {
+						double c = terrain.breakCostAt(nx, y + 2, nz);
+						if (!Double.isFinite(c)) {
+							cost = Double.POSITIVE_INFINITY;
+						} else {
+							cost += c;
+							if (first == null) {
+								first = new BlockPos3i(nx, y + 2, nz);
+							} else {
+								second = new BlockPos3i(nx, y + 2, nz);
+							}
+						}
+					}
+					if (Double.isFinite(cost) && first != null) {
+						out.accept(
+								MoveStep.withTwoTargets(nx, y + 1, nz, MoveStep.Kind.BREAK_WALK, first, second),
+								cost + hazardPenalty(terrain, nx, y + 1, nz));
+					}
 				}
 			}
 		}

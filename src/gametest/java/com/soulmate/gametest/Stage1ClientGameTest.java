@@ -597,6 +597,87 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 				SoulMateMod.LOGGER.info("[AStarGameTest] IronDoor+Lever traversal verified: ownerEmeraldBlocks={}", emeralds);
 			});
 
+			// === A* CORE PIT ESCAPE TEST 3: Escape 1-block-deep AND 2-block-deep 1x1 pits with 0 building blocks ===
+			int[] pitOrigin = new int[3];
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				companion.inventory().loadFromList(List.of());
+				companion.navigationService().clear();
+
+				int baseX = player.getBlockX() + 14;
+				int baseZ = player.getBlockZ() + 14;
+				int surfY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, baseX, baseZ);
+				pitOrigin[0] = baseX;
+				pitOrigin[1] = baseZ;
+				pitOrigin[2] = surfY;
+
+				// Build a clean 12x9 flat grass/dirt platform (3 blocks thick) with open sky above
+				for (int dx = -4; dx <= 7; dx++) {
+					for (int dz = -4; dz <= 4; dz++) {
+						level.setBlockAndUpdate(new BlockPos(baseX + dx, surfY - 3, baseZ + dz), Blocks.STONE.defaultBlockState());
+						level.setBlockAndUpdate(new BlockPos(baseX + dx, surfY - 2, baseZ + dz), Blocks.DIRT.defaultBlockState());
+						level.setBlockAndUpdate(new BlockPos(baseX + dx, surfY - 1, baseZ + dz), Blocks.GRASS_BLOCK.defaultBlockState());
+						for (int dy = 0; dy <= 4; dy++) {
+							level.setBlockAndUpdate(new BlockPos(baseX + dx, surfY + dy, baseZ + dz), Blocks.AIR.defaultBlockState());
+						}
+					}
+				}
+				// Dig a 1x1 1-block-deep pit at (baseX, surfY - 1, baseZ) and place owner 5.2 blocks away (> 4.5 follow trigger)
+				level.setBlockAndUpdate(new BlockPos(baseX, surfY - 1, baseZ), Blocks.AIR.defaultBlockState());
+				companion.teleportTo(baseX + 0.5, surfY - 1.0, baseZ + 0.5);
+				player.teleportTo(baseX + 5.7, surfY + 0.1, baseZ + 0.5);
+			});
+
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null && companion.getBlockY() >= pitOrigin[2] && companion.onGround();
+			}, 100);
+
+			// Now dig a 1x1 2-block-deep dirt pit (exact video scenario: 0 placeable blocks!)
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				companion.inventory().loadFromList(List.of());
+				companion.navigationService().clear();
+
+				int baseX = pitOrigin[0];
+				int baseZ = pitOrigin[1];
+				int surfY = pitOrigin[2];
+				level.setBlockAndUpdate(new BlockPos(baseX, surfY - 1, baseZ), Blocks.AIR.defaultBlockState());
+				level.setBlockAndUpdate(new BlockPos(baseX, surfY - 2, baseZ), Blocks.AIR.defaultBlockState());
+				companion.teleportTo(baseX + 0.5, surfY - 2.0, baseZ + 0.5);
+				player.teleportTo(baseX + 5.7, surfY + 0.1, baseZ + 0.5);
+			});
+
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null && companion.getBlockY() >= pitOrigin[2] && companion.onGround();
+			}, 180);
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				SoulMateMod.LOGGER.info(
+						"[AStarGameTest] 1-block & 2-block pit escape verified: companionY={}, surfaceY={}",
+						companion.getBlockY(), pitOrigin[2]);
+			});
+
 			// === STAGE 1 REGRESSION: FollowOwner + /companion recall ===
 			double initialDistSq = singleplayer.getServer().computeOnServer(server -> {
 				ServerPlayer player = firstPlayer(server);

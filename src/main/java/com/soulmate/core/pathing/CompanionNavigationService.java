@@ -144,12 +144,14 @@ public final class CompanionNavigationService {
 		BlockPos3i ownerFloor = projectOwnerFloor(level, owner);
 		AStarPathfinder.Goal goal = AStarPathfinder.Goal.near(
 				ownerFloor.x(), ownerFloor.y(), ownerFloor.z(), stopDistance);
-		// Replan only when owner moved >= 2 blocks from previous goal target
+		// Replan only when owner moved significantly, and avoid cancelling an active break/pillar/mid-air jump
 		if (activeGoal != null && (executor.hasActivePath() || activeJob != null)) {
 			int dx = goal.targetX() - activeGoal.targetX();
 			int dy = goal.targetY() - activeGoal.targetY();
 			int dz = goal.targetZ() - activeGoal.targetZ();
-			if (dx * dx + dy * dy + dz * dz < 4) {
+			int driftSq = dx * dx + dy * dy + dz * dz;
+			int thresholdSq = executor.isBusyAction() ? 36 : 9;
+			if (driftSq < thresholdSq) {
 				return activeJob != null ? PathStepStatus.PLANNING : PathStepStatus.MOVING;
 			}
 		}
@@ -159,7 +161,7 @@ public final class CompanionNavigationService {
 	public boolean isReachable(ServerLevel level, int targetX, int targetY, int targetZ, double reachRadius, boolean allowBreak) {
 		MinecraftTerrainView terrain = new MinecraftTerrainView(companion, level);
 		PathCapabilities caps = buildCapabilities(allowBreak).withBudget(600, 600);
-		BlockPos3i start = new BlockPos3i(companion.getBlockX(), companion.getBlockY(), companion.getBlockZ());
+		BlockPos3i start = resolveStartPos(level);
 		AStarPathfinder.Goal goal = AStarPathfinder.Goal.blockReach(targetX, targetY, targetZ, reachRadius, false, true);
 		PathResult res = AStarPathfinder.findPath(terrain, start, goal, caps);
 		lastResult = res;
@@ -194,8 +196,34 @@ public final class CompanionNavigationService {
 	private void startJob(ServerLevel level, AStarPathfinder.Goal goal, boolean allowModifyTerrain) {
 		lastPlanGameTime = level.getGameTime();
 		MinecraftTerrainView terrain = new MinecraftTerrainView(companion, level);
-		BlockPos3i start = new BlockPos3i(companion.getBlockX(), companion.getBlockY(), companion.getBlockZ());
+		BlockPos3i start = resolveStartPos(level);
 		activeJob = new AStarPathfinder.BudgetedJob(terrain, start, goal, buildCapabilities(allowModifyTerrain));
+	}
+
+	/**
+	 * Projects an airborne companion downward to the true standing floor so mid-jump or mid-fall replans
+	 * never assume the companion is standing on air and emit impossible STEP_UP steps out of 2-block pits.
+	 */
+	private BlockPos3i resolveStartPos(ServerLevel level) {
+		int x = companion.getBlockX();
+		int y = companion.getBlockY();
+		int z = companion.getBlockZ();
+		if (companion.onGround() || companion.isInWater() || companion.onClimbable()) {
+			return new BlockPos3i(x, y, z);
+		}
+		net.minecraft.core.BlockPos.MutableBlockPos cursor = new net.minecraft.core.BlockPos.MutableBlockPos(x, y - 1, z);
+		int minY = Math.max(level.getMinY(), y - 6);
+		while (cursor.getY() >= minY) {
+			var state = level.getBlockState(cursor);
+			if (!state.getFluidState().isEmpty() || state.is(net.minecraft.tags.BlockTags.CLIMBABLE)) {
+				return new BlockPos3i(x, cursor.getY(), z);
+			}
+			if (!state.getCollisionShape(level, cursor).isEmpty()) {
+				return new BlockPos3i(x, cursor.getY() + 1, z);
+			}
+			cursor.setY(cursor.getY() - 1);
+		}
+		return new BlockPos3i(x, y, z);
 	}
 
 	private PathCapabilities buildCapabilities(boolean allowModifyTerrain) {
