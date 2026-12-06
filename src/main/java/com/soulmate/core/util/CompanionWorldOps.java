@@ -8,6 +8,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -63,17 +65,33 @@ public final class CompanionWorldOps {
 	}
 
 	public static int pickupNearbyItems(CompanionEntity entity, ServerLevel level, double radius) {
-		AABB box = entity.getBoundingBox().inflate(radius, 2.0, radius);
+		return pickupNearbyItems(entity, level, radius, false);
+	}
+
+	public static int pickupNearbyItems(
+			CompanionEntity entity, ServerLevel level, double radius, boolean respectPickupDelay) {
+		AABB box = entity.getBoundingBox().inflate(radius, 3.0, radius);
 		List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, box, ItemEntity::isAlive);
 		int pickedCount = 0;
 		for (int i = 0; i < drops.size(); i++) {
 			ItemEntity itemEntity = drops.get(i);
+			if (respectPickupDelay && itemEntity.hasPickUpDelay()) {
+				continue;
+			}
+			// Avoid immediately re-picking items the companion just dropped for a full-inventory owner
+			if (itemEntity.getOwner() == entity && itemEntity.getAge() < 80) {
+				continue;
+			}
 			ItemStack stack = itemEntity.getItem();
 			int before = stack.getCount();
 			ItemStack remainder = entity.inventory().addItem(stack);
 			int taken = before - remainder.getCount();
 			if (taken > 0) {
 				pickedCount += taken;
+				entity.take(itemEntity, taken);
+				level.playSound(null, entity.getX(), entity.getY(), entity.getZ(),
+						SoundEvents.ITEM_PICKUP, SoundSource.NEUTRAL, 0.25f,
+						((entity.getRandom().nextFloat() - entity.getRandom().nextFloat()) * 0.7f + 1.0f) * 2.0f);
 				if (remainder.isEmpty()) {
 					itemEntity.discard();
 				} else {

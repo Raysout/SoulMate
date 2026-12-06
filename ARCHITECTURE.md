@@ -207,4 +207,4 @@ src/client/java/com/soulmate/client/      // Строго клиентский �
 - **Реестр `SkinSourceRegistry`:** `soulmate:preset`, `soulmate:file` (валидируемый PNG ≤ 24 КБ по SHA-256), `soulmate:player`.
 - **Датапак-теги:** `#soulmate:companion_edible` (`data/soulmate/tags/item/companion_edible.json`).
 - **Клиентский реестр `CompanionVisualLayerRegistry`:** `soulmate:builtin_female_chest` (`BuiltinFemaleChestLayer`) + условный `soulmate:wildfire_gender_compat`.
-- **Сетевые пакеты (`PROTOCOL_VERSION = 1`):** `open_onboarding`, `open_menu`, `profile_sync`, `save_profile`, `upload_skin` (≤ 24 КБ), `request_skin`, `skin_data`, `play_voice`, `issue_task`, `cancel_task`, `submit_request`.
+- **Сетевые пакеты (`PROTOCOL_VERSION = 1`):** `open_onboarding`, `open_menu`, `open_inventory`, `profile_sync`, `save_profile`, `upload_skin` (≤ 24 КБ), `request_skin`, `skin_data`, `play_voice`, `issue_task`, `cancel_task`, `submit_request`.

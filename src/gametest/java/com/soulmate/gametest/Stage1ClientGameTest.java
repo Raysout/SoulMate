@@ -27,6 +27,7 @@ import com.soulmate.feature.tasks.FindFoodTask;
 import com.soulmate.feature.tasks.MineBlocksTask;
 import com.soulmate.network.CancelTaskC2SPayload;
 import com.soulmate.network.IssueTaskC2SPayload;
+import com.soulmate.network.OpenInventoryC2SPayload;
 import com.soulmate.network.SaveProfileC2SPayload;
 import com.soulmate.network.SoulMateNetworking;
 import com.soulmate.network.SubmitRequestC2SPayload;
@@ -37,6 +38,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -414,6 +416,37 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 						"/companion ask command failed");
 				SoulMateMod.LOGGER.info("[Stage4GameTest] AskToGather bridge & /companion ask verified: beef={}", beef);
 			});
+
+			// === STAGE 4E: Passive item pickup & Companion Inventory GUI (ChestMenu 27-slot) ===
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				ItemEntity drop = new ItemEntity(
+						level, companion.getX(), companion.getY() + 0.2, companion.getZ(),
+						new ItemStack(Items.TORCH, 3));
+				drop.setNoPickUpDelay();
+				level.addFreshEntity(drop);
+			});
+
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null && companion.inventory().countMatchingItems("minecraft:torch") >= 3;
+			}, 40);
+
+			context.runOnClient(mc -> ClientPlayNetworking.send(
+					new OpenInventoryC2SPayload(SoulMateNetworking.PROTOCOL_VERSION)));
+			context.waitForScreen(ContainerScreen.class);
+			context.waitTicks(5);
+			context.takeScreenshot("stage4_companion_inventory");
+			context.runOnClient(mc -> mc.gui.setScreen(null));
+			SoulMateMod.LOGGER.info("[Stage4GameTest] Passive pickup & 27-slot Companion Inventory GUI verified");
 
 			// === STAGE 1 REGRESSION: FollowOwner + /companion recall ===
 			double initialDistSq = singleplayer.getServer().computeOnServer(server -> {

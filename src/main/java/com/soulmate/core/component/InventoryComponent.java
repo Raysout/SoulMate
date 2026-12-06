@@ -25,11 +25,11 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Persistent 27-slot companion inventory supporting item pickup, automatic tool selection,
- * food consumption, and handing collected resources to the owner.
+ * Persistent 26-slot companion backpack (paired with live main-hand slot 0 in {@link CompanionInventoryContainer}
+ * for a full 27-slot 3-row inventory GUI).
  */
 public final class InventoryComponent {
-	public static final int SIZE = 27;
+	public static final int SIZE = 26;
 
 	public static final Codec<List<ItemStack>> LIST_CODEC = ItemStack.OPTIONAL_CODEC.listOf();
 
@@ -162,8 +162,11 @@ public final class InventoryComponent {
 				slots.set(i, toGive);
 				stacksGiven++;
 			} else {
-				owner.level().addFreshEntity(new ItemEntity(
-						owner.level(), owner.getX(), owner.getY() + 0.5, owner.getZ(), toGive));
+				ItemEntity drop = new ItemEntity(
+						owner.level(), owner.getX(), owner.getY() + 0.5, owner.getZ(), toGive);
+				drop.setThrower(companion);
+				drop.setPickUpDelay(40);
+				owner.level().addFreshEntity(drop);
 				slots.set(i, ItemStack.EMPTY);
 				itemsGiven += count;
 				stacksGiven++;
@@ -206,7 +209,7 @@ public final class InventoryComponent {
 		return total;
 	}
 
-	public int transferMatchingToOwner(ServerPlayer owner, String spec, int maxCount) {
+	public int transferMatchingToOwner(CompanionEntity companion, ServerPlayer owner, String spec, int maxCount) {
 		int remaining = Math.max(1, maxCount);
 		int given = 0;
 		for (int i = 0; i < SIZE && remaining > 0; i++) {
@@ -233,8 +236,11 @@ public final class InventoryComponent {
 				given += moved;
 				remaining -= moved;
 			} else {
-				owner.level().addFreshEntity(new ItemEntity(
-						owner.level(), owner.getX(), owner.getY() + 0.5, owner.getZ(), toGive));
+				ItemEntity drop = new ItemEntity(
+						owner.level(), owner.getX(), owner.getY() + 0.5, owner.getZ(), toGive);
+				drop.setThrower(companion);
+				drop.setPickUpDelay(40);
+				owner.level().addFreshEntity(drop);
 				stack.shrink(before);
 				if (stack.isEmpty()) {
 					slots.set(i, ItemStack.EMPTY);
@@ -290,6 +296,14 @@ public final class InventoryComponent {
 		for (int i = 0; i < SIZE; i++) {
 			ItemStack stack = (list != null && i < list.size()) ? list.get(i) : ItemStack.EMPTY;
 			slots.set(i, stack != null ? stack.copy() : ItemStack.EMPTY);
+		}
+		if (list != null) {
+			for (int i = SIZE; i < list.size(); i++) {
+				ItemStack extra = list.get(i);
+				if (extra != null && !extra.isEmpty()) {
+					addItem(extra);
+				}
+			}
 		}
 	}
 }

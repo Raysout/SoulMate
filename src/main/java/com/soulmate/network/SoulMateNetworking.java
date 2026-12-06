@@ -35,6 +35,7 @@ public final class SoulMateNetworking {
 		PayloadTypeRegistry.serverboundPlay().register(IssueTaskC2SPayload.TYPE, IssueTaskC2SPayload.STREAM_CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(CancelTaskC2SPayload.TYPE, CancelTaskC2SPayload.STREAM_CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(SubmitRequestC2SPayload.TYPE, SubmitRequestC2SPayload.STREAM_CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(OpenInventoryC2SPayload.TYPE, OpenInventoryC2SPayload.STREAM_CODEC);
 
 		ServerPlayNetworking.registerGlobalReceiver(SaveProfileC2SPayload.TYPE, (payload, context) -> {
 			if (payload.protocolVersion() != PROTOCOL_VERSION) {
@@ -122,6 +123,20 @@ public final class SoulMateNetworking {
 			});
 		});
 
+		ServerPlayNetworking.registerGlobalReceiver(OpenInventoryC2SPayload.TYPE, (payload, context) -> {
+			if (payload.protocolVersion() != PROTOCOL_VERSION) {
+				return;
+			}
+			ServerPlayer player = context.player();
+			context.server().execute(() -> {
+				CompanionEntity companion = WorldCompanionManager.get(context.server())
+						.ensureCompanionForPlayer(player);
+				if (companion != null) {
+					companion.openInventoryMenu(player);
+				}
+			});
+		});
+
 		EntityTrackingEvents.START_TRACKING.register((entity, player) -> {
 			if (entity instanceof CompanionEntity companion) {
 				sendProfileSync(player, companion);
@@ -143,12 +158,13 @@ public final class SoulMateNetworking {
 					.orElseGet(() -> companion.taskQueue().activeTask()
 							.map(t -> t.taskId().toString())
 							.orElse(companion.taskQueue().lastStatusMessage()));
+			int totalItems = companion.inventory().countTotalItems() + companion.getMainHandItem().getCount();
 			ServerPlayNetworking.send(player, new OpenCompanionMenuS2CPayload(
 					PROTOCOL_VERSION,
 					companion.getId(),
 					companion.profile(),
 					activeSummary,
-					companion.inventory().countTotalItems()));
+					totalItems));
 		}
 	}
 

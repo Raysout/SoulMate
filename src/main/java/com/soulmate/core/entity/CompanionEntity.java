@@ -14,11 +14,13 @@ import com.soulmate.api.request.RequestResult;
 import com.soulmate.api.task.CompanionTaskDefinition;
 import com.soulmate.api.task.TaskInstance;
 import com.soulmate.core.audio.CompanionVoiceService;
+import com.soulmate.core.component.CompanionInventoryContainer;
 import com.soulmate.core.component.InventoryComponent;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.component.RequestQueueComponent;
 import com.soulmate.core.component.TaskQueueComponent;
 import com.soulmate.core.state.WorldCompanionManager;
+import com.soulmate.core.util.CompanionWorldOps;
 import com.soulmate.network.SoulMateNetworking;
 import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.minecraft.core.GlobalPos;
@@ -29,6 +31,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
@@ -36,6 +39,7 @@ import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
@@ -55,6 +59,7 @@ public final class CompanionEntity extends PathfinderMob {
 	private static final String KEY_PROFILE = "Profile";
 	private static final String KEY_INVENTORY = "Inventory";
 	private static final int POSITION_SYNC_INTERVAL_TICKS = 40;
+	private static final int PASSIVE_PICKUP_INTERVAL_TICKS = 8;
 
 	private UUID ownerUuid;
 	private int generationId = 1;
@@ -65,6 +70,7 @@ public final class CompanionEntity extends PathfinderMob {
 	private BehaviorTreeRunner btRunner;
 	private final CompanionEntityView view = new CompanionEntityView(this);
 	private long lastPositionSyncTick = -1L;
+	private long lastPassivePickupTick = -1L;
 	private long lastHurtVoiceTick = -40L;
 	private boolean hasLookTarget = false;
 	private double lookTargetX;
@@ -173,6 +179,16 @@ public final class CompanionEntity extends PathfinderMob {
 		return Optional.of(result);
 	}
 
+	public boolean openInventoryMenu(ServerPlayer requester) {
+		if (ownerUuid == null || !ownerUuid.equals(requester.getUUID())) {
+			return false;
+		}
+		requester.openMenu(new SimpleMenuProvider(
+				(syncId, playerInv, p) -> ChestMenu.threeRows(syncId, playerInv, new CompanionInventoryContainer(this)),
+				Component.literal(profile.name() + " — Bag (1=Hand)")));
+		return true;
+	}
+
 	public boolean cancelOrders(ServerPlayer requester) {
 		if (ownerUuid == null || !ownerUuid.equals(requester.getUUID())) {
 			return false;
@@ -243,6 +259,10 @@ public final class CompanionEntity extends PathfinderMob {
 		if (lastPositionSyncTick < 0L || gameTime - lastPositionSyncTick >= POSITION_SYNC_INTERVAL_TICKS) {
 			lastPositionSyncTick = gameTime;
 			manager.updateLastKnownPosition(ownerUuid, GlobalPos.of(level.dimension(), blockPosition()));
+		}
+		if (lastPassivePickupTick < 0L || gameTime - lastPassivePickupTick >= PASSIVE_PICKUP_INTERVAL_TICKS) {
+			lastPassivePickupTick = gameTime;
+			CompanionWorldOps.pickupNearbyItems(this, level, 1.8, true);
 		}
 
 		btRunner().tick(view, gameTime);

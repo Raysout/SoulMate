@@ -6,6 +6,7 @@ import com.soulmate.api.task.TaskParamSpec;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.network.CancelTaskC2SPayload;
 import com.soulmate.network.IssueTaskC2SPayload;
+import com.soulmate.network.OpenInventoryC2SPayload;
 import com.soulmate.network.SoulMateNetworking;
 import com.soulmate.network.SubmitRequestC2SPayload;
 import com.soulmate.registry.SoulMateRegistriesImpl;
@@ -102,16 +103,19 @@ public final class CompanionMenuScreen extends Screen {
 			buildAskTab(leftX, topY, listW, detailX, detailW);
 		}
 
-		// Bottom action bar
+		// Bottom action bar (4 evenly spaced buttons across 340px)
 		int bottomY = topY + 150;
-		addRenderableWidget(Button.builder(Component.literal("Cancel Active"), btn -> cancelOrder())
-				.bounds(leftX, bottomY, 110, 20)
+		addRenderableWidget(Button.builder(Component.literal("Inventory"), btn -> openInventory())
+				.bounds(leftX, bottomY, 82, 20)
 				.build());
-		addRenderableWidget(Button.builder(Component.literal("Customize..."), btn -> openCustomize())
-				.bounds(leftX + 115, bottomY, 110, 20)
+		addRenderableWidget(Button.builder(Component.literal("Cancel"), btn -> cancelOrder())
+				.bounds(leftX + 86, bottomY, 82, 20)
+				.build());
+		addRenderableWidget(Button.builder(Component.literal("Customize"), btn -> openCustomize())
+				.bounds(leftX + 172, bottomY, 82, 20)
 				.build());
 		addRenderableWidget(Button.builder(Component.literal("Close"), btn -> onClose())
-				.bounds(leftX + 230, bottomY, 110, 20)
+				.bounds(leftX + 258, bottomY, 82, 20)
 				.build());
 	}
 
@@ -215,6 +219,12 @@ public final class CompanionMenuScreen extends Screen {
 					SoulMateNetworking.PROTOCOL_VERSION, reqId, collectParams()));
 		}
 		onClose();
+	}
+
+	private void openInventory() {
+		if (ClientPlayNetworking.canSend(OpenInventoryC2SPayload.TYPE)) {
+			ClientPlayNetworking.send(new OpenInventoryC2SPayload(SoulMateNetworking.PROTOCOL_VERSION));
+		}
 	}
 
 	private void cancelOrder() {

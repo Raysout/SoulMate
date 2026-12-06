@@ -266,7 +266,7 @@ final class CompanionEntityView implements CompanionView {
 	@Override
 	public int transferMatchingItemsToOwner(String spec, int maxCount) {
 		ServerPlayer owner = resolveOwner();
-		return owner != null ? entity.inventory().transferMatchingToOwner(owner, spec, maxCount) : 0;
+		return owner != null ? entity.inventory().transferMatchingToOwner(entity, owner, spec, maxCount) : 0;
 	}
 
 	@Override

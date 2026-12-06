@@ -182,3 +182,10 @@
 - **Причина (по отчёту пользователя):** `CompanionWorldOps.findSafeFoodTarget` не проверял навигационную достижимость цели, `MoveToPosNode` не отслеживал физическое застревание на месте, а `FindFoodTask` при `gained == 0` бесконечно перевыбирал одну и ту же недосягаемую курицу.
 - **Фикс:** добавлена проверка пути `CompanionWorldOps.isPathReachable(...)` для всех 3 приоритетов `findSafeFoodTarget`; добавлен watchdog прогресса движения в `MoveToPosNode` (`36` тиков без сдвига `>= 0.25` блока → быстрый `FAILURE`); в `FindFoodTask` добавлены счётчик `MAX_CONSECUTIVE_FAILURES = 3` и корректный выход по `MAX_TASK_TICKS` даже при `gained == 0`.
 - **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — `BUILD SUCCESSFUL` (23 JUnit 5 теста; в реальном клиенте сценарий с курицей на каменной крыше `y+5` над Другом чисто вышел без зависания).
+
+### Хотфикс #6: Пассивный подбор предметов + кнопка `Inventory` (27-слотовый инвентарь Друга)
+- **Причина (по отчёту пользователя):** Друг подбирал предметы только внутри `PickupNearbyItemsNode` / `FindFoodTask`, но не подбирал брошенные игроком предметы рядом, а отдельного экрана просмотра/передачи вещей в инвентарь Друга не было.
+- **Фикс / фича:**
+  - `CompanionEntity.customServerAiStep`: лёгкий пассивный подбор (раз в `8` тиков, радиус `1.8` блока, `respectPickupDelay = true`) с ванильной анимацией `entity.take(...)`, звуком `ITEM_PICKUP` и защитой от обратного подбора предметов, сброшенных самим Другом владельцу.
+  - `CompanionInventoryContainer` (`ChestMenu.threeRows`, 27 слотов: слот 1 = живая рука `EquipmentSlot.MAINHAND`, слоты 2–27 = персистентный рюкзак `InventoryComponent`), пакет `OpenInventoryC2SPayload` (`soulmate:open_inventory`), отдельная кнопка **`Inventory`** в `CompanionMenuScreen` и команда `/companion inventory`.
+- **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — `BUILD SUCCESSFUL` (23 JUnit 5 теста; в реальном клиенте проверен автоподбор 3 брошенных факелов в состоянии idle и визуально проверен скриншот `0003_stage4_companion_inventory.png` — все предметы Друга видны в 27-слотовом инвентаре).
