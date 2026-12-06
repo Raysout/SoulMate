@@ -1,0 +1,178 @@
+# Архитектура мода SoulMate (Minecraft 26.3, Fabric)
+
+> Живой документ (Single Source of Truth). Обновляется при любых изменениях пакетов, реестров, ключей `Blackboard`, сетевых пакетов или контрактов расширений.
+
+---
+
+## 1. Главные архитектурные принципы
+
+1. **Thin Entity Pattern:** `CompanionEntity` хранит только ссылки на компоненты (`ProfileComponent`, `InventoryComponent`, `SkillComponent`, `MoodComponent`, `TaskQueueComponent`), `BehaviorTreeRunner` и стандартные хуки сущности Minecraft. Вся бизнес-логика живёт в BT-узлах, сервисах и реестрах.
+2. **Behavior Tree (BT) + Typed Blackboard — единственный мозг Друга:**
+   - Решения принимаются только в BT-узлах.
+   - Обмен данными между сенсорами, приказами, запросами, навыками, чатом и BT идёт через типизированный `Blackboard` по ключам `MemoryKey<T>` (с namespace-ID). Никаких скрытых ссылок между узлами.
+3. **Registry-First (Единый источник правды):**
+   - Описание каждого действия в `CompanionTaskRegistry` одновременно управляет:
+     1. построением BT-поддерева выполнения (`buildSubtree`);
+     2. отображением кнопки и параметров в UI;
+     3. проверкой требований в дереве навыков;
+     4. генерацией схемы инструментов (Tool Schema) для ИИ-чата.
+   - Добавление нового действия в реестр автоматически делает его доступным в BT, UI и ИИ-чате.
+4. **Addon-Friendly Foundation (в духе Create, без преждевременного мультимодульного Gradle):**
+   - Fabric entrypoint `"soulmate_addon"` → интерфейс `com.soulmate.api.SoulMateAddon`.
+   - `SoulMate` регистрирует свои встроенные фичи через тот же `SoulMateRegistries`, что и внешние аддоны (dogfooding).
+   - Везде используются namespace-идентификаторы (`soulmate:...`), пакет `com.soulmate.api.*` полностью изолирован от внутренних реализаций (`core/`, `feature/`, `client/`).
+   - Data-driven контент загружается из `data/<namespace>/soulmate/...`, а задачи опираются на теги Minecraft (`#minecraft:logs`, `#soulmate:companion_edible` и т.п.) для автоматической совместимости с другими модами.
+5. **Строгое разделение `common` / `client` / `compat`:**
+   - Серверная и общая логика не ссылаются на клиентские классы.
+   - Клиент ↔ сервер общаются через версионированные `CustomPacketPayload` (с явной версией протокола).
+   - Опциональные интеграции (`compat/gender`) полностью изолированы.
+
+---
+
+## 2. Структура пакетов
+
+```text
+src/main/java/com/soulmate/
+├── SoulMateMod.java                      // Common entrypoint: реестры, сущность, пакеты, события, загрузка soulmate_addon
+├── api/                                  // ПУБЛИЧНЫЕ КОНТРАКТЫ ДЛЯ АДДОНОВ (без ссылок на core/feature/client)
+│   ├── SoulMateAddon.java                // Точка входа для аддонов (Fabric entrypoint "soulmate_addon")
+│   ├── SoulMateRegistries.java           // Публичный фасад регистрации для ядра и сторонних аддонов
+│   ├── event/                            // SoulMateEvents (спавн, до/после задачи, XP, до/после ответа ИИ)
+│   ├── bt/                               // BtNode, BtStatus, BtContext, MemoryKey<T>, BehaviorBranch, CompanionSensor
+│   ├── task/                             // CompanionTaskDefinition, TaskParamSchema, TaskInstance
+│   ├── request/                          // CompanionRequestHandler, RequestContext, RequestResult
+│   ├── skill/                            // SkillDefinition, SkillEffect, SkillXpEvent, SkillModifierQuery
+│   ├── dialogue/                         // DialogueProvider, DialogueContext, DialogueResponse, ActionIntent
+│   └── appearance/                       // GenderProfile, VoicePack, SkinSource
+├── core/                                 // Ядро и персистентность
+│   ├── entity/                           // CompanionEntity (ТОНКАЯ сущность), CompanionDataAttachments
+│   ├── state/                            // WorldCompanionManager (Player UUID -> CompanionRecord{UUID, GlobalPos, state})
+│   ├── component/                        // ProfileComponent, InventoryComponent, SkillComponent, MoodComponent, TaskQueueComponent
+│   └── util/                             // BudgetedBlockScanner, ServerTaskScheduler
+├── ai/                                   // Мозг на Дереве Поведения
+│   ├── bt/
+│   │   ├── engine/                       // BehaviorTreeRunner (LOD-троттлинг + delta-time), Blackboard, BtDebugger
+│   │   ├── composite/                    // SelectorNode, SequenceNode, ParallelNode, PrioritySelectorNode
+│   │   ├── decorator/                    // CooldownNode, TimeoutNode, ConditionGuardNode, InverterNode, RepeatUntilNode
+│   │   ├── leaf/                         // Атомарные листья: MoveToPosNode, BreakBlockNode, PickupNearbyItemsNode, LookAtOwnerNode, FollowOwnerNode, EatFoodNode...
+│   │   └── RootCompanionTreeFactory.java // Динамическая сборка главного дерева из BehaviorBranchRegistry
+│   └── sensor/                           // Периодические сенсоры мира (обновляют Blackboard по расписанию)
+├── registry/                             // Центральные реестры (ключи — namespace ID)
+│   ├── BehaviorBranchRegistry.java       // Ветки главного BT с числовым приоритетом
+│   ├── SensorRegistry.java               // Сенсоры мира
+│   ├── CompanionTaskRegistry.java        // Реестр приказов (BT + UI + Skills + AI schema)
+│   ├── RequestHandlerRegistry.java       // Реестр сценариев функции «Попросить»
+│   ├── SkillRegistry.java                // Data-driven реестр навыков (data/<namespace>/soulmate/skills/) + SkillEffect
+│   ├── GenderProfileRegistry.java        // Реестр полов и привязанных VoicePack
+│   └── SkinSourceRegistry.java           // Реестр источников скинов (preset, local file, player/url)
+├── feature/                              // Изолированные реализации фич
+│   ├── tasks/                            // Независимые классы/подпакеты приказов:
+│   │   ├── ChopWoodTask.java             // soulmate:chop_wood — «Нарубить древесины»
+│   │   ├── FindFoodTask.java             // soulmate:find_food — «Найти еду»
+│   │   └── MineBlocksTask.java           // soulmate:mine_blocks — «Добыть определённые блоки»
+│   ├── requests/                         // Сценарии функции «Попросить»:
+│   │   ├── AskForItemRequest.java        // Попросить предмет/еду из инвентаря
+│   │   ├── AskForHelpRequest.java        // Позвать на помощь / следовать рядом
+│   │   └── AskToGatherRequest.java       // Вежливая просьба добыть ресурс (мост Request -> TaskQueue)
+│   ├── skills/                           // SkillEventBus, XP-слушатели игрока и Друга, модификаторы
+│   └── dialogue/                         // Чат и ИИ:
+│       ├── DialogueService.java          // Асинхронный оркестратор (ExecutorService + server.execute + rate-limit)
+│       ├── IntentBridge.java             // Парсинг + валидация ActionIntent -> TaskQueue / RequestHandler
+│       └── providers/
+│           ├── LocalLlmProvider.java     // Локальный LLM (Ollama / llama.cpp / LM Studio OpenAI-compatible HTTP)
+│           ├── OpenAiCompatProvider.java // Любой OpenAI-compatible endpoint
+│           └── OfflineFallbackProvider.java // Встроенный быстрый парсер ключевых слов + шаблоны реплик
+├── network/                              // Payloads C2S и S2C (Onboarding, Orders, Requests, Skins, Skills, Chat, BT Debug)
+├── config/                               // Конфиг мода (LOD, бюджет сканера, ai.mode, endpoint, геймплейные флаги)
+├── command/                              // Команды отладки (/companion debug, /companion recall, /companion task, /companion reset)
+├── compat/                               // Изолированная опциональная совместимость (common)
+│   └── gender/                           // WildfireGenderCompat.java (только при наличии мода)
+
+src/client/java/com/soulmate/client/      // Строго клиентский код (splitEnvironmentSourceSets() в Loom!)
+├── SoulMateClientMod.java
+├── render/
+│   ├── CompanionEntityRenderer.java      // Базовый рендер гуманоида (classic + slim + все внешние слои)
+│   ├── CompanionVisualLayerRegistry.java // Расширяемый реестр слоёв модели
+│   └── layers/
+│       ├── BuiltinFemaleChestLayer.java  // Встроенный настраиваемый женский слой (учитывает броню)
+│       └── FemaleGenderCompatLayer.java  // Мост к Wildfire's Female Gender Mod
+├── skin/                                 // AsyncSkinManager (кэш DynamicTexture по SHA-256, валидация 64x64, slim/wide)
+└── screen/                               // OnboardingScreen, CompanionMenuScreen, SkillTreeScreen, SkinPickerScreen
+```
+
+---
+
+## 3. Приоритетная структура главного BT (`RootCompanionTreeFactory`)
+
+Главное дерево собирается динамически из `BehaviorBranchRegistry` в `PrioritySelectorNode`, отсортированный по числовому приоритету. Верхние ветки могут прерывать нижние при появлении критического события с обязательным вызовом `onStop()` у прерванного узла. Интервалы `100..500` оставляют место для сторонних аддонов:
+
+| Приоритет | Ветка | Назначение |
+|---:|---|---|
+| **100** | Самосохранение (`Survival`) | Уклонение от лавы/утопления, поедание еды при низком HP, телепорт/возврат к игроку при критической дистанции. |
+| **200** | Срочный запрос (`ActiveRequest`) | Обработка активного запроса «Попросить» (подойти, передать предмет, проиграть эмоцию/звук). |
+| **300** | Активный приказ (`ActiveTask`) | Динамически запускает BT-поддерево из `CompanionTaskRegistry.buildSubtree(activeTask)`. |
+| **400** | Сопровождение (`FollowOwner`) | Держится на комфортной дистанции от игрока, не толкает и не мешает строить. |
+| **500** | Живой Idle (`AmbientBehavior`) | Осматривается, смотрит на игрока, реагирует на время суток/погоду/окружение. |
+
+---
+
+## 4. Жизненный цикл Друга и краевые случаи (Lifecycle & Edge Cases)
+
+Чтобы избежать дублирования сущностей, потери компаньона и багов в мультиплеере/переходах, зафиксированы следующие контракты:
+
+1. **Привязка и защита от дублирования (`WorldCompanionManager`):**
+   - Хранит на уровне мира (`SavedData`) запись `CompanionRecord` для каждого `Player UUID`: `companionUuid`, последнее известное `GlobalPos` (измерение + координаты чанка), сериализованную резервную копию профиля/навыков/инвентаря и статус (`ALIVE`, `RESPAWNING`).
+   - Если `level.getEntity(companionUuid)` возвращает `null` — это **не** повод сразу спавнить нового Друга (чанк может быть просто выгружен!). Сначала проверяется `GlobalPos` / загрузка чанка или выполняется безопасный перенос/пересоздание со снятием старой сущности при её загрузке (проверка актуальности UUID/generation ID).
+2. **Смена измерения (Overworld ↔ Nether ↔ End):**
+   - При переходе игрока в другое измерение Друг безопасно переносится рядом с игроком (с короткой задержкой после смены измерения, если он не в режиме ожидания/оставлен на базе).
+3. **Смерть Друга (по умолчанию — не перманентная):**
+   - При гибели Друг **не** теряется навсегда: его профиль, навыки и (по умолчанию) инвентарь сохраняются в `WorldCompanionManager`, а сам Друг возрождается рядом с игроком после короткого кулдауна (настраивается в конфиге; при желании позже можно включить дроп инвентаря).
+4. **Перезаход в мир и очередь приказов (`TaskQueueComponent`):**
+   - Профиль, навыки, настроение и инвентарь **персистентны** (сохраняются в мире).
+   - Активная очередь приказов на Этапах 1–4 считается **эфемерой** (чисто сбрасывается при перезаходе/перезапуске сервера, чтобы не восстанавливать битые позиции блоков/сущностей); при необходимости в будущем может быть добавлена `Codec`-сериализация.
+5. **Хранение и синхронизация скинов (`AsyncSkinManager`):**
+   - Пресеты хранятся в ресурсах мода (`assets/soulmate/textures/entity/skins/...`).
+   - Пользовательские локальные скины валидируются и пережимаются на клиенте в `64×64` PNG (≤ 24 КБ), отправляются на сервер, сохраняются на сервере по хешу SHA-256 (`<world>/soulmate/skins/<hash>.png`) и рассылаются клиентам по запросу/хешу с локальным кэшированием `DynamicTexture`.
+6. **Женская модель и броня:**
+   - `BuiltinFemaleChestLayer` берёт UV-текстуру прямо с текущего скина Друга, корректно анимируется с торсом и автоматически скрывается/упрощается при надетом нагруднике (`EquipmentSlot.CHEST`), чтобы исключить клиппинг.
+
+---
+
+## 5. Платформенные особенности Minecraft 26.3 Fabric (Java 25)
+
+> Все конкретные версии (`fabric-loom`, `fabric-loader`, `fabric-api`) и точные имена классов **обязательно проверяются на Этапе 0** и фиксируются в `MODLOG.md` и в этом разделе.
+
+1. **Java 25 и необфусцированный Minecraft (26.1+):**
+   - Начиная с 26.1+, Minecraft поставляется без обфускации с официальными именами Mojang.
+   - Используй актуальный `fabric-loom` под 26.3 из свежего шаблона `https://fabricmc.net/develop/template/`.
+   - **НЕ добавляй блок `mappings`** (иначе Gradle упадёт), используй стандартные `implementation` / `compileOnly` вместо устаревших `modImplementation` и стандартную задачу `jar` вместо `remapJar` (перепроверить по шаблону 26.3 на Этапе 0).
+   - Целевой тулчейн Gradle: **Java 25**.
+2. **Уточнение имени класса namespace-идентификатора:**
+   - На Этапе 0 проверь в зависимостях Minecraft 26.3 точное имя класса (`net.minecraft.resources.Identifier` vs `net.minecraft.resources.ResourceLocation`), зафиксируй его в `MODLOG.md` и используй единообразно по всей кодовой базе.
+3. **Известная ловушка события `JOIN` в Fabric на 26.3:**
+   - Событие входа игрока срабатывает до полной инициализации игрока в списке сервера. Спавн/проверку Друга и отправку пакета `Onboarding UI` **откладывай на ~10 тиков** через `ServerTaskScheduler`.
+4. **Сетевые лимиты:**
+   - Максимальный размер C2S `CustomPacketPayload` в Minecraft — 32 КБ (`32767` байт). Проектируй пакеты скинов и конфигов с учётом этого лимита (≤ 24 КБ).
+5. **Звуки:**
+   - Только **mono `.ogg`** для корректного 3D-позиционирования и затухания.
+
+---
+
+## 6. Живые таблицы реестров и ключей Blackboard
+
+*(Заполняется и обновляется агентом начиная с Этапа 1)*
+
+### Зафиксированные версии (Этап 0, подтверждено 2026-12-06)
+- Minecraft: `26.3` (unobfuscated, Mojang names)
+- Fabric Loader: `0.20.1`
+- Fabric API: `0.169.0+26.3`
+- Fabric Loom: `1.19.7` (`net.fabricmc.fabric-loom`, `splitEnvironmentSourceSets()`)
+- Gradle Wrapper: `9.8.2`
+- Java Toolchain: `Java 25` (проверено на OpenJDK `25.0.5.1+2`)
+- Класс ID: `net.minecraft.resources.Identifier` (`Identifier.fromNamespaceAndPath`)
+
+### Ключи `Blackboard` (`MemoryKey<T>`)
+- *(будет дополняться с Этапа 1)*
+
+### Зарегистрированные точки расширения
+- *(будет дополняться с Этапа 1)*

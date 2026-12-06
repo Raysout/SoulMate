@@ -1,0 +1,34 @@
+# Gradle
+.gradle/
+build/
+out/
+
+# Dev client & server runtime
+run/
+*.log
+hs_err_pid*.log
+*.hprof
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+bin/
+
+# Local secrets & machine-specific overrides
+.env
+.env.*
+local.properties
+gradle-local.properties
+*.secret
+*api_key*
+*apikey*
+
+# OS
+.DS_Store
+Thumbs.db

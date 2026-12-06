@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "soulmate",
+  "version": "${version}",
+  "name": "SoulMate",
+  "description": "Living, extensible NPC companion mod for Minecraft 26.3 (Fabric).",
+  "authors": [
+    "SoulMate Team"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.soulmate.SoulMateMod"
+    ],
+    "client": [
+      "com.soulmate.client.SoulMateClientMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
