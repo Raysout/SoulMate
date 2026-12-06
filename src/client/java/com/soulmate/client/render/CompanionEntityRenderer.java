@@ -7,14 +7,17 @@ import com.soulmate.client.skin.AsyncSkinManager;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.registry.SoulMateRegistriesImpl;
+import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
+import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.HumanoidArm;
 
 import java.util.List;
 
@@ -33,6 +36,9 @@ public final class CompanionEntityRenderer
 		this.wideModel = this.model;
 		this.slimModel = new CompanionModel(context.bakeLayer(ModelLayers.PLAYER_SLIM));
 
+		// Render held tools, weapons, blocks, and food in 3D in the companion's hands
+		this.addLayer(new ItemInHandLayer<>(this));
+
 		List<CompanionVisualLayerRegistry.LayerFactory> factories = CompanionVisualLayerRegistry.all();
 		for (int i = 0; i < factories.size(); i++) {
 			this.addLayer(factories.get(i).create(this, context));
@@ -48,6 +54,12 @@ public final class CompanionEntityRenderer
 	public void extractRenderState(CompanionEntity entity, CompanionRenderState state, float partialTick) {
 		super.extractRenderState(entity, state, partialTick);
 		HumanoidMobRenderer.extractHumanoidRenderState(entity, state, partialTick, this.itemModelResolver);
+		state.rightArmPose = entity.getItemHeldByArm(HumanoidArm.RIGHT).isEmpty()
+				? HumanoidModel.ArmPose.EMPTY
+				: HumanoidModel.ArmPose.ITEM;
+		state.leftArmPose = entity.getItemHeldByArm(HumanoidArm.LEFT).isEmpty()
+				? HumanoidModel.ArmPose.EMPTY
+				: HumanoidModel.ArmPose.ITEM;
 
 		ProfileComponent profile = SoulMateClientNetworking.resolveClientProfile(entity);
 		GenderProfile gender = SoulMateRegistriesImpl.instance()

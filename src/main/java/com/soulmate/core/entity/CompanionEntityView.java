@@ -213,7 +213,9 @@ final class CompanionEntityView implements CompanionView {
 		if (!(entity.level() instanceof ServerLevel level)) {
 			return Optional.empty();
 		}
-		return BudgetedBlockScanner.stepScan(level, cursor, budget, BudgetedBlockScanner::isNaturalTreeLog);
+		Optional<BlockPos3i> found = BudgetedBlockScanner.stepScan(
+				level, cursor, budget, BudgetedBlockScanner::isNaturalTreeLog);
+		return found.map(pos -> BudgetedBlockScanner.resolveLowestExposedTrunkLog(level, pos));
 	}
 
 	@Override

@@ -189,3 +189,12 @@
   - `CompanionEntity.customServerAiStep`: лёгкий пассивный подбор (раз в `8` тиков, радиус `1.8` блока, `respectPickupDelay = true`) с ванильной анимацией `entity.take(...)`, звуком `ITEM_PICKUP` и защитой от обратного подбора предметов, сброшенных самим Другом владельцу.
   - `CompanionInventoryContainer` (`ChestMenu.threeRows`, 27 слотов: слот 1 = живая рука `EquipmentSlot.MAINHAND`, слоты 2–27 = персистентный рюкзак `InventoryComponent`), пакет `OpenInventoryC2SPayload` (`soulmate:open_inventory`), отдельная кнопка **`Inventory`** в `CompanionMenuScreen` и команда `/companion inventory`.
 - **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — `BUILD SUCCESSFUL` (23 JUnit 5 теста; в реальном клиенте проверен автоподбор 3 брошенных факелов в состоянии idle и визуально проверен скриншот `0003_stage4_companion_inventory.png` — все предметы Друга видны в 27-слотовом инвентаре).
+
+### Хотфикс #7: Рендер инструментов/оружия в руках (`ItemInHandLayer`) + рубка ствола строго снизу вверх
+- **Причины (по отчёту пользователя):**
+  1. `CompanionEntityRenderer` наследовал `LivingEntityRenderer` напрямую и не добавлял `ItemInHandLayer` и позу `ArmPose.ITEM`, поэтому предметы в руках не рисовались в 3D.
+  2. На склонах сканер мог сначала срубить среднее бревно (`dy = 0`), оторвав нижний пенёк (`dy = -1`) от листвы, из-за чего `isNaturalTreeLog` пропускал оставшийся нижний блок.
+- **Фикс:**
+  - `CompanionEntityRenderer`: добавлен `new ItemInHandLayer<>(this)` и установка `rightArmPose`/`leftArmPose = ArmPose.ITEM` при наличии предмета в руке.
+  - `BudgetedBlockScanner.resolveLowestExposedTrunkLog`: при обнаружении любого бревна естественного дерева сканер всегда спускается до самого нижнего открытого бревна ствола, чтобы дерево рубилось строго снизу вверх без пропусков.
+- **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — `BUILD SUCCESSFUL` (23 JUnit 5 теста, визуально проверен скриншот `0004_stage4_companion_holding_tool.png` с железной киркой в руке и `0003_stage4_companion_inventory.png`).

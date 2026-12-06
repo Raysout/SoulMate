@@ -289,6 +289,11 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 			});
 
 			// MineBlocks(minecraft:dirt, 1): MUST mine the exposed dirt and NEVER break buried dirt through grass_block!
+			// Re-place exposedDirt right before issuing the order so vanilla grass spread cannot convert it mid-test.
+			singleplayer.getServer().runOnServer(server -> {
+				ServerLevel level = firstPlayer(server).level();
+				level.setBlock(mineTargets[3], Blocks.DIRT.defaultBlockState(), Block.UPDATE_ALL);
+			});
 			context.runOnClient(mc -> ClientPlayNetworking.send(new IssueTaskC2SPayload(
 					SoulMateNetworking.PROTOCOL_VERSION,
 					MineBlocksTask.ID,
@@ -423,6 +428,8 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 				ServerLevel level = player.level();
 				CompanionEntity companion = WorldCompanionManager.get(server)
 						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				// Place companion 3.5 blocks in front of player so Player0's own pickup hitbox doesn't steal the test drop
+				companion.teleportTo(player.getX(), player.getY(), player.getZ() + 3.5);
 				ItemEntity drop = new ItemEntity(
 						level, companion.getX(), companion.getY() + 0.2, companion.getZ(),
 						new ItemStack(Items.TORCH, 3));
@@ -447,6 +454,18 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 			context.takeScreenshot("stage4_companion_inventory");
 			context.runOnClient(mc -> mc.gui.setScreen(null));
 			SoulMateMod.LOGGER.info("[Stage4GameTest] Passive pickup & 27-slot Companion Inventory GUI verified");
+
+			// Position companion right in front of player holding its iron pickaxe to visually verify ItemInHandLayer
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				companion.teleportTo(player.getX(), player.getY(), player.getZ() + 2.6);
+				player.setYRot(0.0f);
+				player.setXRot(8.0f);
+			});
+			context.waitTicks(8);
+			context.takeScreenshot("stage4_companion_holding_tool");
 
 			// === STAGE 1 REGRESSION: FollowOwner + /companion recall ===
 			double initialDistSq = singleplayer.getServer().computeOnServer(server -> {

@@ -104,6 +104,30 @@ public final class BudgetedBlockScanner {
 	}
 
 	/**
+	 * Walks down a detected natural tree trunk so the companion always chops from the bottom exposed log upward,
+	 * preventing mid-trunk cuts on slopes from severing the bottom stump from the upper leaves.
+	 */
+	public static BlockPos3i resolveLowestExposedTrunkLog(ServerLevel level, BlockPos3i foundLog) {
+		BlockPos.MutableBlockPos below = new BlockPos.MutableBlockPos(foundLog.x(), foundLog.y(), foundLog.z());
+		int lowestY = foundLog.y();
+		for (int down = 1; down <= 6; down++) {
+			int nextY = foundLog.y() - down;
+			if (nextY < level.getMinY()) {
+				break;
+			}
+			below.set(foundLog.x(), nextY, foundLog.z());
+			if (!level.getBlockState(below).is(BlockTags.LOGS)) {
+				break;
+			}
+			if (!CompanionWorldOps.isBlockExposed(level, below)) {
+				break;
+			}
+			lowestY = nextY;
+		}
+		return lowestY == foundLog.y() ? foundLog : new BlockPos3i(foundLog.x(), lowestY, foundLog.z());
+	}
+
+	/**
 	 * Matches a {@link BlockState} against either a block tag ({@code #minecraft:iron_ores})
 	 * or a concrete block ID ({@code minecraft:stone} / {@code stone}).
 	 */
