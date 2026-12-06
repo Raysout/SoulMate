@@ -16,13 +16,19 @@ import java.util.Optional;
 public final class BreakBlockNode implements BtNode {
 	private final MemoryKey<BlockPos3i> targetKey;
 	private final boolean requireHarvestableTool;
+	private final boolean allowThroughLeaves;
 
 	private BlockPos3i activePos;
 	private float progress = 0.0f;
 
 	public BreakBlockNode(MemoryKey<BlockPos3i> targetKey, boolean requireHarvestableTool) {
+		this(targetKey, requireHarvestableTool, false);
+	}
+
+	public BreakBlockNode(MemoryKey<BlockPos3i> targetKey, boolean requireHarvestableTool, boolean allowThroughLeaves) {
 		this.targetKey = targetKey;
 		this.requireHarvestableTool = requireHarvestableTool;
+		this.allowThroughLeaves = allowThroughLeaves;
 	}
 
 	@Override
@@ -37,6 +43,10 @@ public final class BreakBlockNode implements BtNode {
 		if (view.isBlockAirOrReplaceable(pos.x(), pos.y(), pos.z())) {
 			clearCracks(view);
 			return BtStatus.SUCCESS;
+		}
+		if (!view.hasLineOfSightToBlock(pos.x(), pos.y(), pos.z(), allowThroughLeaves)) {
+			clearCracks(view);
+			return BtStatus.FAILURE;
 		}
 
 		if (!pos.equals(activePos)) {

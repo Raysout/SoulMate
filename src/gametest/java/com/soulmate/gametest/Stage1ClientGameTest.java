@@ -209,15 +209,24 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 				SoulMateMod.LOGGER.info("[Stage3GameTest] FindFood verified: ownerApples={}", apples);
 			});
 
-			// === STAGE 3D: MineBlocksTask (stone + iron pickaxe) ===
-			BlockPos stonePos = singleplayer.getServer().computeOnServer(server -> {
+			// === STAGE 3D: MineBlocksTask (stone + anti-xray buried dirt under grass_block) ===
+			BlockPos[] mineTargets = singleplayer.getServer().computeOnServer(server -> {
 				ServerPlayer player = firstPlayer(server);
 				ServerLevel level = player.level();
 				BlockPos s1 = player.blockPosition().offset(0, 0, -4);
 				BlockPos s2 = player.blockPosition().offset(1, 0, -4);
 				level.setBlock(s1, Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
 				level.setBlock(s2, Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
-				return s1;
+
+				// Buried dirt underneath grass_block (in flat world y=-61 is already dirt under y=-60 grass_block;
+				// verify buried dirt at (0, -2, -4) under grass_block at (0, -1, -4) is NEVER broken through grass!)
+				BlockPos buriedDirt = player.blockPosition().offset(0, -2, -3);
+				BlockPos grassCap = buriedDirt.above();
+				level.setBlock(buriedDirt, Blocks.DIRT.defaultBlockState(), Block.UPDATE_ALL);
+				level.setBlock(grassCap, Blocks.GRASS_BLOCK.defaultBlockState(), Block.UPDATE_ALL);
+				BlockPos exposedDirt = player.blockPosition().offset(2, 0, -3);
+				level.setBlock(exposedDirt, Blocks.DIRT.defaultBlockState(), Block.UPDATE_ALL);
+				return new BlockPos[] {s1, buriedDirt, grassCap, exposedDirt};
 			});
 
 			context.runOnClient(mc -> ClientPlayNetworking.send(new IssueTaskC2SPayload(
@@ -230,10 +239,29 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 			singleplayer.getServer().runOnServer(server -> {
 				ServerPlayer player = firstPlayer(server);
 				ServerLevel level = player.level();
-				assertTrue(level.getBlockState(stonePos).isAir(), "Expected stone block to be mined");
+				assertTrue(level.getBlockState(mineTargets[0]).isAir(), "Expected stone block to be mined");
 				int cobble = player.getInventory().countItem(Items.COBBLESTONE);
 				assertTrue(cobble >= 1, "Expected owner to receive mined cobblestone, got " + cobble);
 				SoulMateMod.LOGGER.info("[Stage3GameTest] MineBlocks verified: ownerCobble={}", cobble);
+			});
+
+			// MineBlocks(minecraft:dirt, 1): MUST mine the exposed dirt and NEVER break buried dirt through grass_block!
+			context.runOnClient(mc -> ClientPlayNetworking.send(new IssueTaskC2SPayload(
+					SoulMateNetworking.PROTOCOL_VERSION,
+					MineBlocksTask.ID,
+					Map.of("target", "minecraft:dirt", "count", "1"))));
+
+			waitForTaskStartedAndCompleted(singleplayer, MineBlocksTask.ID, 300);
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				assertTrue(level.getBlockState(mineTargets[3]).isAir(), "Expected exposed surface dirt to be mined");
+				assertTrue(level.getBlockState(mineTargets[1]).is(Blocks.DIRT),
+						"Anti-xray FAILED: buried dirt under grass_block must NOT be broken through grass!");
+				assertTrue(level.getBlockState(mineTargets[2]).is(Blocks.GRASS_BLOCK),
+						"Grass block covering buried dirt must remain intact!");
+				SoulMateMod.LOGGER.info("[Stage3GameTest] MineBlocks anti-xray verified: exposedDirt=mined, buriedDirtUnderGrass=intact");
 			});
 
 			// === STAGE 3E: Cancel active order cleanly ===

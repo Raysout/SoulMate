@@ -5,6 +5,7 @@ import com.soulmate.api.bt.FoodTarget;
 import com.soulmate.core.component.InventoryComponent;
 import com.soulmate.core.entity.CompanionEntity;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
@@ -24,10 +25,13 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.SwingAnimation;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
@@ -271,5 +275,82 @@ public final class CompanionWorldOps {
 		return level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
 				&& level.getBlockState(head).getCollisionShape(level, head).isEmpty()
 				&& !level.getBlockState(below).getCollisionShape(level, below).isEmpty();
+	}
+
+	/**
+	 * Returns true only if at least one of the 6 adjacent faces is open (no collision),
+	 * preventing the scanner from x-ray targeting buried dirt/stone underneath grass or walls.
+	 */
+	public static boolean isBlockExposed(ServerLevel level, BlockPos pos) {
+		BlockPos.MutableBlockPos neighbor = new BlockPos.MutableBlockPos();
+		for (Direction dir : Direction.values()) {
+			neighbor.setWithOffset(pos, dir);
+			if (level.getBlockState(neighbor).getCollisionShape(level, neighbor).isEmpty()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Raycasts from the companion's eyes to the target block's center and exposed faces so the companion
+	 * never breaks blocks through grass, walls, or other solid obstructions.
+	 */
+	public static boolean hasLineOfSightToBlock(
+			CompanionEntity entity, ServerLevel level, BlockPos targetPos, boolean allowThroughLeaves) {
+		Vec3 eyePos = entity.getEyePosition();
+		if (rayHitsTarget(entity, level, eyePos, Vec3.atCenterOf(targetPos), targetPos, allowThroughLeaves)) {
+			return true;
+		}
+		BlockPos.MutableBlockPos neighbor = new BlockPos.MutableBlockPos();
+		for (Direction dir : Direction.values()) {
+			neighbor.setWithOffset(targetPos, dir);
+			BlockState nState = level.getBlockState(neighbor);
+			boolean passable = nState.getCollisionShape(level, neighbor).isEmpty()
+					|| (allowThroughLeaves && nState.is(BlockTags.LEAVES));
+			if (!passable) {
+				continue;
+			}
+			Vec3 facePoint = new Vec3(
+					targetPos.getX() + 0.5 + dir.getStepX() * 0.48,
+					targetPos.getY() + 0.5 + dir.getStepY() * 0.48,
+					targetPos.getZ() + 0.5 + dir.getStepZ() * 0.48);
+			if (rayHitsTarget(entity, level, eyePos, facePoint, targetPos, allowThroughLeaves)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean rayHitsTarget(
+			CompanionEntity entity,
+			ServerLevel level,
+			Vec3 from,
+			Vec3 to,
+			BlockPos targetPos,
+			boolean allowThroughLeaves) {
+		Vec3 currentFrom = from;
+		for (int step = 0; step < 3; step++) {
+			BlockHitResult hit = level.clip(new ClipContext(
+					currentFrom, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, entity));
+			if (hit.getType() == HitResult.Type.MISS) {
+				return true;
+			}
+			BlockPos hitPos = hit.getBlockPos();
+			if (hitPos.equals(targetPos)) {
+				return true;
+			}
+			if (allowThroughLeaves && level.getBlockState(hitPos).is(BlockTags.LEAVES)) {
+				Vec3 dir = to.subtract(currentFrom);
+				double len = dir.length();
+				if (len < 0.25) {
+					return false;
+				}
+				currentFrom = hit.getLocation().add(dir.scale(0.15 / len));
+				continue;
+			}
+			return false;
+		}
+		return false;
 	}
 }

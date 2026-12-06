@@ -21,16 +21,30 @@ public final class MoveToPosNode implements BtNode {
 	private final double reachDistSq;
 	private final double speed;
 	private final long timeoutTicks;
+	private final boolean requireLineOfSight;
+	private final boolean allowThroughLeaves;
 
 	private long startedAtGameTime = Long.MIN_VALUE;
 	private long lastRepathGameTime = Long.MIN_VALUE;
 	private long stalledNearTicks = 0L;
 
 	public MoveToPosNode(MemoryKey<BlockPos3i> targetKey, double reachDistance, double speed, long timeoutTicks) {
+		this(targetKey, reachDistance, speed, timeoutTicks, false, false);
+	}
+
+	public MoveToPosNode(
+			MemoryKey<BlockPos3i> targetKey,
+			double reachDistance,
+			double speed,
+			long timeoutTicks,
+			boolean requireLineOfSight,
+			boolean allowThroughLeaves) {
 		this.targetKey = targetKey;
 		this.reachDistSq = reachDistance * reachDistance;
 		this.speed = speed;
 		this.timeoutTicks = Math.max(20L, timeoutTicks);
+		this.requireLineOfSight = requireLineOfSight;
+		this.allowThroughLeaves = allowThroughLeaves;
 	}
 
 	@Override
@@ -43,8 +57,10 @@ public final class MoveToPosNode implements BtNode {
 		BlockPos3i target = targetOpt.get();
 		CompanionView view = ctx.companion();
 
-		// Measure reach from eye position (just like Minecraft player reach), so overhead logs/blocks are reachable.
-		if (target.distanceSqTo(view.x(), view.eyeY(), view.z()) <= reachDistSq) {
+		// Measure reach from eye position (just like Minecraft player reach), and verify line of sight when required.
+		boolean withinReach = target.distanceSqTo(view.x(), view.eyeY(), view.z()) <= reachDistSq;
+		if (withinReach && (!requireLineOfSight
+				|| view.hasLineOfSightToBlock(target.x(), target.y(), target.z(), allowThroughLeaves))) {
 			view.stopNavigation();
 			reset();
 			return BtStatus.SUCCESS;

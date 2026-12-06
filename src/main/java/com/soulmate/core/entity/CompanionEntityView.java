@@ -203,6 +203,12 @@ final class CompanionEntityView implements CompanionView {
 	}
 
 	@Override
+	public boolean hasLineOfSightToBlock(int x, int y, int z, boolean allowThroughLeaves) {
+		return entity.level() instanceof ServerLevel level
+				&& CompanionWorldOps.hasLineOfSightToBlock(entity, level, new BlockPos(x, y, z), allowThroughLeaves);
+	}
+
+	@Override
 	public Optional<BlockPos3i> stepScanNaturalLog(BudgetedScanCursor cursor, int budget) {
 		if (!(entity.level() instanceof ServerLevel level)) {
 			return Optional.empty();
@@ -217,7 +223,8 @@ final class CompanionEntityView implements CompanionView {
 		}
 		return BudgetedBlockScanner.stepScan(
 				level, cursor, budget,
-				(lvl, pos) -> BudgetedBlockScanner.matchesBlockOrTag(lvl.getBlockState(pos), blockOrTagSpec));
+				(lvl, pos) -> BudgetedBlockScanner.matchesBlockOrTag(lvl.getBlockState(pos), blockOrTagSpec)
+						&& CompanionWorldOps.isBlockExposed(lvl, pos));
 	}
 
 	@Override

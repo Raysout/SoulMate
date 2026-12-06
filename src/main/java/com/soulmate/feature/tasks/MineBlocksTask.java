@@ -75,8 +75,8 @@ public final class MineBlocksTask {
 		MineBlocksLoopNode(String targetSpec, int targetCount) {
 			this.targetSpec = targetSpec;
 			this.targetCount = targetCount;
-			this.moveStep = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 4.6, 1.12, 140L);
-			this.breakStep = new BreakBlockNode(CompanionMemoryKeys.TASK_TARGET_POS, true);
+			this.moveStep = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 4.6, 1.12, 140L, true, false);
+			this.breakStep = new BreakBlockNode(CompanionMemoryKeys.TASK_TARGET_POS, true, false);
 			this.pickupStep = new PickupNearbyItemsNode(4.0);
 			this.deliverStep = new SequenceNode(List.of(
 					new ReturnToOwnerNode(3.2, 1.15, 160L),
@@ -114,7 +114,7 @@ public final class MineBlocksTask {
 						delivering = true;
 						return deliverStep.tick(ctx);
 					}
-					view.failActiveTask("Couldn't find any " + targetSpec + " nearby.");
+					view.failActiveTask("Couldn't find any exposed " + targetSpec + " nearby.");
 					return BtStatus.FAILURE;
 				} else {
 					return BtStatus.RUNNING;

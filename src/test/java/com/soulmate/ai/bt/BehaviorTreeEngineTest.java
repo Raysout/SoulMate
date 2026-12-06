@@ -202,6 +202,7 @@ public class BehaviorTreeEngineTest {
 		public int lookedAtCount = 0;
 		public int lastBreakStage = -99;
 		public boolean blockBroken = false;
+		public boolean lineOfSight = true;
 		public TaskInstance activeTask = null;
 		public ActiveRequest activeRequest = null;
 		public int matchingItemCount = 0;
@@ -256,6 +257,7 @@ public class BehaviorTreeEngineTest {
 		@Override public void showBreakStage(int bx, int by, int bz, int stage) { lastBreakStage = stage; }
 		@Override public boolean breakBlockWithDrops(int bx, int by, int bz) { blockBroken = true; return true; }
 		@Override public boolean isBlockAirOrReplaceable(int bx, int by, int bz) { return blockBroken; }
+		@Override public boolean hasLineOfSightToBlock(int bx, int by, int bz, boolean allowThroughLeaves) { return lineOfSight; }
 		@Override public Optional<BlockPos3i> stepScanNaturalLog(BudgetedScanCursor c, int b) { return Optional.empty(); }
 		@Override public Optional<BlockPos3i> stepScanTargetBlock(BudgetedScanCursor c, String s, int b) { return Optional.empty(); }
 		@Override public Optional<FoodTarget> findSafeFoodTarget(double r) { return Optional.empty(); }

@@ -88,6 +88,8 @@ public interface CompanionView {
 
 	boolean isBlockAirOrReplaceable(int x, int y, int z);
 
+	boolean hasLineOfSightToBlock(int x, int y, int z, boolean allowThroughLeaves);
+
 	// Budgeted scanning & safe food discovery
 	Optional<BlockPos3i> stepScanNaturalLog(BudgetedScanCursor cursor, int budget);
 

@@ -172,3 +172,8 @@
   3. При столкновении с реально недосягаемыми верхушками гигантских деревьев задача не помечала их в список пропусков.
 - **Фикс:** `CompanionEntity.getMaxHeadXRot() = 85` и `setLookAt(..., 24.0f, 85.0f)`; `CompanionView.eyeY()` + расчёт досягаемости `MoveToPosNode` от глаз (`4.6` блока) + ранний выход при остановке под недосягаемым блоком; `CompanionWorldOps.resolveWalkableTarget` (проекция возвышенных блоков на землю под/возле ствола); `unreachableLogs`/`unreachableBlocks` в `ChopWoodTask` и `MineBlocksTask`.
 - **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — `BUILD SUCCESSFUL` (21 JUnit 5 тест, реальный клиент с деревом высотой 5 блоков `dy=+0..+4` полностью срубил верхушку и доставил брёвна, 0 ошибок).
+
+### Хотфикс #4: Запрет добычи блоков сквозь дёрн/стены (Anti-Xray + Line-of-Sight raycast)
+- **Причина (по отчёту пользователя):** `MineBlocksTask` выбирал закопанные блоки (например, `minecraft:dirt` под `minecraft:grass_block`), а `MoveToPosNode` / `BreakBlockNode` не проверяли прямую видимость от глаз Друга.
+- **Фикс:** добавлены `CompanionWorldOps.isBlockExposed(...)` (в `stepScanTargetBlock` выбираются только блоки с хотя бы одной открытой гранью) и `CompanionWorldOps.hasLineOfSightToBlock(...)` (честный `level.clip` raycast от глаз к центру и открытым граням блока), обязательные в `MoveToPosNode` и `BreakBlockNode` (для `ChopWoodTask` допускается прохождение луча через `#minecraft:leaves`).
+- **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — `BUILD SUCCESSFUL` (22 JUnit 5 теста; в реальном клиенте тест `MineBlocks(minecraft:dirt, 1)` добыл открытую землю и оставил закопанную землю под `grass_block` нетронутой).

@@ -162,4 +162,16 @@ class Stage3OrdersTest {
 		}
 		assertEquals(BtStatus.FAILURE, last, "Unreachable sky-high log must fail quickly instead of freezing");
 	}
+
+	@Test
+	void breakBlockNodeRefusesToBreakThroughSolidObstruction() {
+		BehaviorTreeEngineTest.FakeCompanionView view = new BehaviorTreeEngineTest.FakeCompanionView();
+		view.lineOfSight = false;
+		Blackboard bb = new Blackboard();
+		bb.set(CompanionMemoryKeys.TASK_TARGET_POS, new BlockPos3i(0, 63, 0));
+
+		BreakBlockNode breakNode = new BreakBlockNode(CompanionMemoryKeys.TASK_TARGET_POS, false, false);
+		assertEquals(BtStatus.FAILURE, breakNode.tick(new BehaviorTreeEngineTest.TestCtx(view, bb, 4L, 4L)));
+		assertFalse(view.blockBroken, "Must NEVER break a block when line of sight is blocked");
+	}
 }
