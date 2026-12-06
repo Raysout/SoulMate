@@ -167,22 +167,25 @@ public class BehaviorTreeEngineTest {
 
 		runner.tick(view, 0L);
 		assertEquals(SoulMateMod.id("follow_owner"), runner.debugger().activeBranchId());
-		assertTrue(view.navigating);
 		assertEquals(4, runner.debugger().currentLodInterval());
 		assertTrue(runner.blackboard().has(CompanionMemoryKeys.OWNER_DISTANCE_SQ, 0L));
 
 		runner.tick(view, 2L);
 		assertEquals(0L, runner.debugger().lastTickGameTime());
 
+		// After the brief 5-tick natural reaction pause, companion smoothly starts navigating
+		runner.tick(view, 8L);
+		assertTrue(view.navigating);
+
 		view.ownerX = 2.0;
-		runner.tick(view, 4L);
+		runner.tick(view, 12L);
 		assertEquals(SoulMateMod.id("idle_look_around"), runner.debugger().activeBranchId());
 		assertFalse(view.navigating);
 		assertTrue(view.lookedAtCount > 0);
 		assertEquals(4L, runner.debugger().lastDeltaTicks());
 
 		view.ownerX = 50.0;
-		runner.tick(view, 8L);
+		runner.tick(view, 16L);
 		assertTrue(view.teleported);
 		assertEquals(12, runner.debugger().currentLodInterval());
 	}

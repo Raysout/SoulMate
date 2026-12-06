@@ -9,11 +9,11 @@ import net.minecraft.util.Mth;
  */
 public final class GazeController {
 	public enum Priority {
-		BLOCK_BREAK(10, 35.0f, 85.0f, false),
-		INTERACT_AND_TOSS(20, 24.0f, 85.0f, true),
-		COMBAT(30, 32.0f, 70.0f, true),
-		NAVIGATION_DEST(40, 16.0f, 35.0f, false),
-		IDLE(50, 18.0f, 55.0f, true);
+		BLOCK_BREAK(10, 22.0f, 45.0f, false),
+		INTERACT_AND_TOSS(20, 16.0f, 35.0f, true),
+		COMBAT(30, 24.0f, 45.0f, true),
+		NAVIGATION_DEST(40, 11.0f, 22.0f, false),
+		IDLE(50, 9.0f, 20.0f, true);
 
 		final int rank;
 		final float maxYaw;
@@ -88,7 +88,7 @@ public final class GazeController {
 				targetX, targetY, targetZ, activePriority.maxYaw, activePriority.maxPitch);
 		if (!locomotionActive && activePriority.rotateIdleShoulders) {
 			float bodyDiff = Mth.wrapDegrees(companion.yHeadRot - companion.yBodyRot);
-			companion.yBodyRot += Mth.clamp(bodyDiff, -14.0f, 14.0f);
+			companion.yBodyRot += Mth.clamp(bodyDiff, -7.5f, 7.5f);
 		}
 	}
 

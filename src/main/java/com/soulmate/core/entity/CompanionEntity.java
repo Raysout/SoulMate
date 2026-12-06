@@ -79,11 +79,11 @@ public final class CompanionEntity extends PathfinderMob {
 		super(entityType, level);
 		this.setPersistenceRequired();
 		this.getNavigation().setCanFloat(true);
-		// Smooth turn rate (45 deg/tick): prevents both vanilla 90-deg snaps and wide-arc waypoint orbiting
+		// Calm, natural turn rate (32 deg/tick) paired with corner-slowdown in TravelStepHandler
 		this.moveControl = new MoveControl<>(this) {
 			@Override
 			protected float rotlerp(float current, float target, float maxTurn) {
-				return super.rotlerp(current, target, Math.min(maxTurn, 45.0f));
+				return super.rotlerp(current, target, Math.min(maxTurn, 32.0f));
 			}
 		};
 		// Vanilla LookControl skips head clamping when getNavigation().isDone() is true (which is always true under A*)
@@ -92,7 +92,7 @@ public final class CompanionEntity extends PathfinderMob {
 			protected void clampHeadRotationToBody() {
 				if (brain.locomotion().isActive() || !this.mob.getNavigation().isDone()) {
 					if (this.lookAtCooldown <= 0) {
-						this.mob.yHeadRot = this.rotateTowards(this.mob.yHeadRot, this.mob.yBodyRot, 35.0f);
+						this.mob.yHeadRot = this.rotateTowards(this.mob.yHeadRot, this.mob.yBodyRot, 18.0f);
 					}
 					this.mob.yHeadRot = Mth.rotateIfNecessary(
 							this.mob.yHeadRot, this.mob.yBodyRot, (float) this.mob.getMaxHeadYRot());
@@ -104,7 +104,7 @@ public final class CompanionEntity extends PathfinderMob {
 	public static AttributeSupplier.Builder createAttributes() {
 		return Mob.createMobAttributes()
 				.add(Attributes.MAX_HEALTH, 20.0)
-				.add(Attributes.MOVEMENT_SPEED, 0.30)
+				.add(Attributes.MOVEMENT_SPEED, 0.28)
 				.add(Attributes.FOLLOW_RANGE, 48.0)
 				.add(Attributes.ATTACK_DAMAGE, 2.0);
 	}

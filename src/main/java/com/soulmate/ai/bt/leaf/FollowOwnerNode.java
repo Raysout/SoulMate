@@ -11,18 +11,22 @@ import com.soulmate.api.bt.BtStatus;
  * Throttles path recalculation to prevent navigation stuttering and handles airborne/unreachable owners smoothly.
  */
 public final class FollowOwnerNode implements BtNode {
-	private static final double START_FOLLOW_DIST_SQ = 4.5 * 4.5;
+	private static final double START_FOLLOW_DIST_SQ = 4.6 * 4.6;
 	private static final double STOP_FOLLOW_DIST_SQ = 2.8 * 2.8;
-	private static final double FAST_FOLLOW_DIST_SQ = 10.0 * 10.0;
+	private static final double JOG_FOLLOW_DIST_SQ = 7.0 * 7.0;
+	private static final double SPRINT_FOLLOW_DIST_SQ = 11.5 * 11.5;
 	private static final double TELEPORT_DIST_SQ = 28.0 * 28.0;
 	private static final double STUCK_TELEPORT_DIST_SQ = 12.0 * 12.0;
-	private static final double REPATH_MOVE_SQ = 1.5 * 1.5;
+	private static final double REPATH_MOVE_SQ = 1.6 * 1.6;
 	private static final long REPATH_INTERVAL_TICKS = 10L;
 	private static final long STUCK_RECOVERY_TICKS = 40L;
-	private static final double WALK_SPEED = 1.05;
-	private static final double CATCHUP_SPEED = 1.22;
+	private static final long START_REACTION_TICKS = 5L;
+	private static final double WALK_SPEED = 0.84;
+	private static final double JOG_SPEED = 0.98;
+	private static final double CATCHUP_SPEED = 1.12;
 
 	private boolean following = false;
+	private long noticedFarGameTime = Long.MIN_VALUE;
 	private long lastRepathGameTime = Long.MIN_VALUE;
 	private long unreachableSinceGameTime = Long.MIN_VALUE;
 	private double lastTargetX;
@@ -55,6 +59,18 @@ public final class FollowOwnerNode implements BtNode {
 				? 1.0
 				: (following ? STOP_FOLLOW_DIST_SQ : START_FOLLOW_DIST_SQ);
 		if (distSq > thresholdSq) {
+			// Brief natural reaction pause (~0.25s) before starting to follow from standstill (skipped on own scaffold or far away)
+			if (!following && !view.isStandingOnOwnScaffold() && distSq < SPRINT_FOLLOW_DIST_SQ) {
+				if (noticedFarGameTime == Long.MIN_VALUE) {
+					noticedFarGameTime = now;
+					view.lookAt(view.ownerX(), view.ownerEyeY(), view.ownerZ());
+					return BtStatus.RUNNING;
+				}
+				if (now - noticedFarGameTime < START_REACTION_TICKS) {
+					view.lookAt(view.ownerX(), view.ownerEyeY(), view.ownerZ());
+					return BtStatus.RUNNING;
+				}
+			}
 			following = true;
 			double ox = view.ownerX();
 			double oy = view.ownerY();
@@ -64,7 +80,9 @@ public final class FollowOwnerNode implements BtNode {
 			// LookControl fights MoveControl's path direction (and expires between throttled BT ticks),
 			// causing rapid left-right body oscillation while running.
 			if (shouldRepath(view, ox, oy, oz, now)) {
-				double speed = distSq > FAST_FOLLOW_DIST_SQ ? CATCHUP_SPEED : WALK_SPEED;
+				double speed = distSq > SPRINT_FOLLOW_DIST_SQ
+						? CATCHUP_SPEED
+						: (distSq > JOG_FOLLOW_DIST_SQ ? JOG_SPEED : WALK_SPEED);
 				boolean accepted = view.navigateToOwner(speed);
 				lastRepathGameTime = now;
 				lastTargetX = ox;
@@ -86,7 +104,7 @@ public final class FollowOwnerNode implements BtNode {
 			return BtStatus.RUNNING;
 		}
 
-		if (following) {
+		if (following || noticedFarGameTime != Long.MIN_VALUE) {
 			resetState();
 			view.stopNavigation();
 			view.lookAt(view.ownerX(), view.ownerEyeY(), view.ownerZ());
@@ -109,6 +127,7 @@ public final class FollowOwnerNode implements BtNode {
 
 	private void resetState() {
 		following = false;
+		noticedFarGameTime = Long.MIN_VALUE;
 		lastRepathGameTime = Long.MIN_VALUE;
 		unreachableSinceGameTime = Long.MIN_VALUE;
 	}

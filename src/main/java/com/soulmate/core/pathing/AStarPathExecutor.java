@@ -81,11 +81,15 @@ public final class AStarPathExecutor {
 		}
 	}
 
+	public void setMoveSpeed(double speed) {
+		this.moveSpeed = speed;
+	}
+
 	public void clearPath() {
 		terrainHandler.clearBreakState();
 		this.steps = List.of();
 		this.stepIndex = 0;
-		this.travelHandler.resetForStep();
+		this.travelHandler.resetMotion();
 	}
 
 	public boolean hasActivePath() {
@@ -181,6 +185,7 @@ public final class AStarPathExecutor {
 				&& (passedIntoNext || (horizSq <= effectiveArrivSq && verticalArrived && landedOrNotRequired))) {
 			advanceStep(now);
 			if (stepIndex >= steps.size()) {
+				travelHandler.resetMotion();
 				return ExecState.COMPLETED;
 			}
 			step = steps.get(stepIndex);

@@ -178,6 +178,8 @@ public final class CompanionNavigationService {
 
 	public PathStepStatus stepNavigateToOwner(ServerLevel level, ServerPlayer owner, double stopDistance, double speed) {
 		this.trackingOwner = true;
+		this.activeSpeed = speed;
+		this.executor.setMoveSpeed(speed);
 		BlockPos3i ownerFloor = projectOwnerFloor(level, owner);
 		AStarPathfinder.Goal goal = AStarPathfinder.Goal.near(
 				ownerFloor.x(), ownerFloor.y(), ownerFloor.z(), stopDistance);
