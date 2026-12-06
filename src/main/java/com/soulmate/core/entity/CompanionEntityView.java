@@ -94,6 +94,7 @@ final class CompanionEntityView implements CompanionView {
 
 	@Override
 	public void navigateTo(double x, double y, double z, double speedModifier) {
+		entity.clearLookTarget();
 		entity.getNavigation().moveTo(x, y, z, speedModifier);
 	}
 
@@ -103,6 +104,7 @@ final class CompanionEntityView implements CompanionView {
 		if (owner == null || owner.level() != entity.level()) {
 			return false;
 		}
+		entity.clearLookTarget();
 		if (owner.onGround() || owner.isInWater()) {
 			return entity.getNavigation().moveTo(owner, speedModifier);
 		}
@@ -134,7 +136,7 @@ final class CompanionEntityView implements CompanionView {
 
 	@Override
 	public void lookAt(double x, double y, double z) {
-		entity.getLookControl().setLookAt(x, y, z);
+		entity.setSmoothLookTarget(x, y, z, 12L);
 	}
 
 	@Override

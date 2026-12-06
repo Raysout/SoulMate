@@ -108,3 +108,8 @@
    - Причина: при `width = 7, depth = 2` и `texOffs(19, 20)` передняя грань читала `u = 21..28` вместо `20..28`, смещая галстук/рубашку на 1 пиксель вправо.
    - Фикс: `width = 8`, `texOffs(18, 19)` и `texOffs(18, 35)` с `CubeDeformation(-0.02f)` / `0.23f` — передняя грань ложится ровно `1:1` на `u = 20..28`.
 - **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — `BUILD SUCCESSFUL`, свежий jar в `build/libs/soulmate-0.1.0.jar`.
+
+### Хотфикс #2: Тряска тела влево-вправо при беге (`LookControl` vs `MoveControl`)
+- **Причина:** `FollowOwnerNode` вызывал `view.lookAt(owner)` на каждом 4-м тике (LOD BT), тогда как `LookControl.lookAtCooldown` истекает через 2 тика — в итоге `LookControl` и `MoveControl` боролись за поворот тела на 5 Hz, пока Друг бежал за игроком.
+- **Фикс:** убран `view.lookAt(...)` из `FollowOwnerNode` во время навигации; в `CompanionEntity` добавлен `setSmoothLookTarget` / `clearLookTarget`, плавно питающий `LookControl` каждый серверный тик только когда Друг стоит (и немедленно отключающийся при старте движения).
+- **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — `BUILD SUCCESSFUL`, 0 ошибок.

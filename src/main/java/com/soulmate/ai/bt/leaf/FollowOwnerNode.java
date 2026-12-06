@@ -57,8 +57,10 @@ public final class FollowOwnerNode implements BtNode {
 			double ox = view.ownerX();
 			double oy = view.ownerY();
 			double oz = view.ownerZ();
-			view.lookAt(ox, view.ownerEyeY(), oz);
 
+			// Do NOT call view.lookAt() while actively navigating:
+			// LookControl fights MoveControl's path direction (and expires between throttled BT ticks),
+			// causing rapid left-right body oscillation while running.
 			if (shouldRepath(view, ox, oy, oz, now)) {
 				double speed = distSq > FAST_FOLLOW_DIST_SQ ? CATCHUP_SPEED : WALK_SPEED;
 				boolean accepted = view.navigateToOwner(speed);

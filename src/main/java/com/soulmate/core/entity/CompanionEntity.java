@@ -44,6 +44,11 @@ public final class CompanionEntity extends PathfinderMob {
 	private final CompanionEntityView view = new CompanionEntityView(this);
 	private long lastPositionSyncTick = -1L;
 	private long lastHurtVoiceTick = -40L;
+	private boolean hasLookTarget = false;
+	private double lookTargetX;
+	private double lookTargetY;
+	private double lookTargetZ;
+	private long lookUntilGameTime = Long.MIN_VALUE;
 
 	public CompanionEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
 		super(entityType, level);
@@ -103,6 +108,19 @@ public final class CompanionEntity extends PathfinderMob {
 		return btRunner;
 	}
 
+	public void setSmoothLookTarget(double x, double y, double z, long holdTicks) {
+		this.lookTargetX = x;
+		this.lookTargetY = y;
+		this.lookTargetZ = z;
+		this.hasLookTarget = true;
+		this.lookUntilGameTime = this.level().getGameTime() + Math.max(1L, holdTicks);
+	}
+
+	public void clearLookTarget() {
+		this.hasLookTarget = false;
+		this.lookUntilGameTime = Long.MIN_VALUE;
+	}
+
 	@Override
 	protected void customServerAiStep(ServerLevel level) {
 		super.customServerAiStep(level);
@@ -125,6 +143,16 @@ public final class CompanionEntity extends PathfinderMob {
 		}
 
 		btRunner().tick(view, gameTime);
+
+		// Keep LookControl fed smoothly every tick when stationary so it never flickers between throttled BT ticks,
+		// and never fight MoveControl while actively walking along a path.
+		if (hasLookTarget) {
+			if (gameTime > lookUntilGameTime || getNavigation().isInProgress()) {
+				clearLookTarget();
+			} else {
+				getLookControl().setLookAt(lookTargetX, lookTargetY, lookTargetZ, 12.0f, 30.0f);
+			}
+		}
 	}
 
 	@Override
