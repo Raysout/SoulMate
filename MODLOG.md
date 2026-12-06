@@ -198,3 +198,8 @@
   - `CompanionEntityRenderer`: добавлен `new ItemInHandLayer<>(this)` и установка `rightArmPose`/`leftArmPose = ArmPose.ITEM` при наличии предмета в руке.
   - `BudgetedBlockScanner.resolveLowestExposedTrunkLog`: при обнаружении любого бревна естественного дерева сканер всегда спускается до самого нижнего открытого бревна ствола, чтобы дерево рубилось строго снизу вверх без пропусков.
 - **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — `BUILD SUCCESSFUL` (23 JUnit 5 теста, визуально проверен скриншот `0004_stage4_companion_holding_tool.png` с железной киркой в руке и `0003_stage4_companion_inventory.png`).
+
+### Хотфикс #8: Избирательная сдача только вновь добытых ресурсов (без сброса всего инвентаря Друга)
+- **Причина (по отчёту пользователя):** `DepositOrOfferItemsNode` вызывал `transferCollectedToOwner`, который сбрасывал все не-инструментальные предметы из сумки Друга после завершения `ChopWoodTask` / `FindFoodTask` / `MineBlocksTask` (включая `AskToGatherRequest`).
+- **Фикс:** добавлены `CompanionView.snapshotInventoryCounts()` и `offerGainedItemsToOwner(beforeCounts, optionalItemSpec)` (реализовано через `InventoryComponent.transferGainedToOwner`). Все 3 задачи снимают снимок сумки при старте и отдают владельцу **только новодобытые предметы** (`#minecraft:logs` для `ChopWoodTask`, `food` для `FindFoodTask`, любые новые дропы для `MineBlocksTask`), оставляя всё прежнее содержимое рюкзака нетронутым.
+- **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — `BUILD SUCCESSFUL` (23 JUnit 5 теста; в реальном клиенте подтверждено `beef=2, keptBagBread=2` — ранее лежавший в сумке хлеб остался у Друга).

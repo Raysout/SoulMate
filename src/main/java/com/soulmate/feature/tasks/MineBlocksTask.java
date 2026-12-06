@@ -22,6 +22,7 @@ import net.minecraft.resources.Identifier;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -67,6 +68,7 @@ public final class MineBlocksTask {
 
 		private BudgetedScanCursor scanCursor;
 		private final Set<BlockPos3i> unreachableBlocks = new HashSet<>();
+		private Map<String, Integer> initialBagSnapshot;
 		private BlockPos3i currentTarget;
 		private int minedCount = 0;
 		private boolean inBreakPhase = false;
@@ -80,13 +82,16 @@ public final class MineBlocksTask {
 			this.pickupStep = new PickupNearbyItemsNode(4.0);
 			this.deliverStep = new SequenceNode(List.of(
 					new ReturnToOwnerNode(3.2, 1.15, 160L),
-					new DepositOrOfferItemsNode(8, "Finished mining " + targetSpec)
+					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "", "Finished mining " + targetSpec)
 			));
 		}
 
 		@Override
 		public BtStatus tick(BtContext ctx) {
 			CompanionView view = ctx.companion();
+			if (initialBagSnapshot == null) {
+				initialBagSnapshot = view.snapshotInventoryCounts();
+			}
 			if (delivering) {
 				return deliverStep.tick(ctx);
 			}
@@ -170,6 +175,7 @@ public final class MineBlocksTask {
 			clearCurrentTarget(ctx);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
 			scanCursor = null;
+			initialBagSnapshot = null;
 			unreachableBlocks.clear();
 			delivering = false;
 		}

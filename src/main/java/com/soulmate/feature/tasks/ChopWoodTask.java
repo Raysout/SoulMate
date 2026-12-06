@@ -22,6 +22,7 @@ import net.minecraft.resources.Identifier;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -60,6 +61,7 @@ public final class ChopWoodTask {
 
 		private BudgetedScanCursor scanCursor;
 		private final Set<BlockPos3i> unreachableLogs = new HashSet<>();
+		private Map<String, Integer> initialBagSnapshot;
 		private BlockPos3i currentTarget;
 		private int choppedCount = 0;
 		private boolean delivering = false;
@@ -73,13 +75,16 @@ public final class ChopWoodTask {
 			));
 			this.deliverStep = new SequenceNode(List.of(
 					new ReturnToOwnerNode(3.2, 1.15, 160L),
-					new DepositOrOfferItemsNode(8, "Finished chopping wood")
+					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "#minecraft:logs", "Finished chopping wood")
 			));
 		}
 
 		@Override
 		public BtStatus tick(BtContext ctx) {
 			CompanionView view = ctx.companion();
+			if (initialBagSnapshot == null) {
+				initialBagSnapshot = view.snapshotInventoryCounts();
+			}
 			if (delivering) {
 				return deliverStep.tick(ctx);
 			}
@@ -138,6 +143,7 @@ public final class ChopWoodTask {
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
 			scanCursor = null;
+			initialBagSnapshot = null;
 			currentTarget = null;
 			unreachableLogs.clear();
 			delivering = false;

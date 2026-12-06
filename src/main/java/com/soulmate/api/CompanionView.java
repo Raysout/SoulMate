@@ -106,6 +106,10 @@ public interface CompanionView {
 
 	int offerCollectedItemsToOwner(int maxStacks);
 
+	Map<String, Integer> snapshotInventoryCounts();
+
+	int offerGainedItemsToOwner(Map<String, Integer> beforeCounts, String optionalItemSpec);
+
 	int inventoryItemCount();
 
 	int edibleItemCount();

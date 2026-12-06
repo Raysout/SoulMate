@@ -415,11 +415,17 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 
 			singleplayer.getServer().runOnServer(server -> {
 				ServerPlayer player = firstPlayer(server);
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
 				int beef = player.getInventory().countItem(Items.COOKED_BEEF);
+				int remainingBagBread = companion.inventory().countMatchingItems("minecraft:bread");
 				assertTrue(beef >= 2, "Expected AskToGather(food) bridge to deliver 2 cooked beef, got " + beef);
+				assertTrue(remainingBagBread == 2,
+						"AskToGather must NOT dump pre-existing bag items (expected 2 bread to stay in bag, got " + remainingBagBread + ")");
 				assertTrue(executeCommand(server, player, "companion ask ask_for_item diamond 1") == 1,
 						"/companion ask command failed");
-				SoulMateMod.LOGGER.info("[Stage4GameTest] AskToGather bridge & /companion ask verified: beef={}", beef);
+				SoulMateMod.LOGGER.info("[Stage4GameTest] AskToGather bridge & bag preservation verified: beef={}, keptBagBread={}",
+						beef, remainingBagBread);
 			});
 
 			// === STAGE 4E: Passive item pickup & Companion Inventory GUI (ChestMenu 27-slot) ===

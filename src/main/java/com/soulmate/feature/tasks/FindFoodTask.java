@@ -17,6 +17,7 @@ import com.soulmate.api.task.TaskParamSpec;
 import net.minecraft.resources.Identifier;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -55,6 +56,7 @@ public final class FindFoodTask {
 		private final BtNode deliverStep;
 
 		private FoodTarget activeTarget;
+		private Map<String, Integer> initialBagSnapshot;
 		private int startingEdibleCount = -1;
 		private long startedAtGameTime = Long.MIN_VALUE;
 		private int consecutiveFailures = 0;
@@ -65,7 +67,7 @@ public final class FindFoodTask {
 			this.moveToTarget = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 2.8, 1.12, 120L, true, true);
 			this.deliverStep = new SequenceNode(List.of(
 					new ReturnToOwnerNode(3.2, 1.15, 160L),
-					new DepositOrOfferItemsNode(8, "Finished gathering food")
+					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "food", "Finished gathering food")
 			));
 		}
 
@@ -74,6 +76,7 @@ public final class FindFoodTask {
 			CompanionView view = ctx.companion();
 			long now = ctx.gameTime();
 			if (startingEdibleCount < 0) {
+				initialBagSnapshot = view.snapshotInventoryCounts();
 				startingEdibleCount = view.edibleItemCount();
 				startedAtGameTime = now;
 			}
@@ -152,6 +155,7 @@ public final class FindFoodTask {
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
 			activeTarget = null;
+			initialBagSnapshot = null;
 			consecutiveFailures = 0;
 			delivering = false;
 		}

@@ -21,8 +21,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Persistent 26-slot companion backpack (paired with live main-hand slot 0 in {@link CompanionInventoryContainer}
@@ -250,6 +252,80 @@ public final class InventoryComponent {
 			}
 		}
 		return given;
+	}
+
+	public Map<String, Integer> snapshotItemCounts() {
+		Map<String, Integer> counts = new HashMap<>();
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack stack = slots.get(i);
+			if (!stack.isEmpty()) {
+				String key = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+				counts.merge(key, stack.getCount(), Integer::sum);
+			}
+		}
+		return counts;
+	}
+
+	/**
+	 * Hands over ONLY items gained since {@code beforeCounts} (optionally filtered by {@code itemSpec}),
+	 * so completing a gather order never dumps pre-existing food, torches, blocks, or tools from the companion's bag.
+	 */
+	public int transferGainedToOwner(
+			CompanionEntity companion,
+			ServerPlayer owner,
+			Map<String, Integer> beforeCounts,
+			String optionalItemSpec) {
+		Map<String, Integer> currentCounts = snapshotItemCounts();
+		Map<String, Integer> remainingToGive = new HashMap<>();
+		for (Map.Entry<String, Integer> entry : currentCounts.entrySet()) {
+			int prev = beforeCounts != null ? beforeCounts.getOrDefault(entry.getKey(), 0) : 0;
+			int gained = entry.getValue() - prev;
+			if (gained > 0) {
+				remainingToGive.put(entry.getKey(), gained);
+			}
+		}
+		if (remainingToGive.isEmpty()) {
+			return 0;
+		}
+		boolean hasFilter = optionalItemSpec != null && !optionalItemSpec.isBlank();
+		int totalGiven = 0;
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack stack = slots.get(i);
+			if (stack.isEmpty() || isEquipmentOrTool(stack)) {
+				continue;
+			}
+			if (hasFilter && !matchesItemSpec(stack, optionalItemSpec)) {
+				continue;
+			}
+			String key = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+			int allowed = remainingToGive.getOrDefault(key, 0);
+			if (allowed <= 0) {
+				continue;
+			}
+			int take = Math.min(allowed, stack.getCount());
+			ItemStack toGive = stack.copyWithCount(take);
+			int before = toGive.getCount();
+			int moved;
+			if (owner.getInventory().add(toGive)) {
+				moved = before;
+			} else if (toGive.getCount() < before) {
+				moved = before - toGive.getCount();
+			} else {
+				ItemEntity drop = new ItemEntity(
+						owner.level(), owner.getX(), owner.getY() + 0.5, owner.getZ(), toGive);
+				drop.setThrower(companion);
+				drop.setPickUpDelay(40);
+				owner.level().addFreshEntity(drop);
+				moved = before;
+			}
+			stack.shrink(moved);
+			if (stack.isEmpty()) {
+				slots.set(i, ItemStack.EMPTY);
+			}
+			remainingToGive.put(key, allowed - moved);
+			totalGiven += moved;
+		}
+		return totalGiven;
 	}
 
 	public static boolean matchesItemSpec(ItemStack stack, String rawSpec) {

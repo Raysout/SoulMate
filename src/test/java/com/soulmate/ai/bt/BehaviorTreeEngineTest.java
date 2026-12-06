@@ -265,6 +265,8 @@ public class BehaviorTreeEngineTest {
 		@Override public boolean huntWildFoodTarget(int entityId) { return false; }
 		@Override public int pickupNearbyItems(double radius) { return 0; }
 		@Override public int offerCollectedItemsToOwner(int maxStacks) { return 0; }
+		@Override public Map<String, Integer> snapshotInventoryCounts() { return Map.of(); }
+		@Override public int offerGainedItemsToOwner(Map<String, Integer> beforeCounts, String optionalItemSpec) { return 0; }
 		@Override public int inventoryItemCount() { return matchingItemCount; }
 		@Override public int edibleItemCount() { return matchingItemCount; }
 		@Override public int countMatchingItems(String spec) { return matchingItemCount; }

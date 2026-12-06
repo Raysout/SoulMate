@@ -261,6 +261,19 @@ final class CompanionEntityView implements CompanionView {
 		return owner != null ? entity.inventory().transferCollectedToOwner(entity, owner, maxStacks) : 0;
 	}
 
+	@Override
+	public Map<String, Integer> snapshotInventoryCounts() {
+		return entity.inventory().snapshotItemCounts();
+	}
+
+	@Override
+	public int offerGainedItemsToOwner(Map<String, Integer> beforeCounts, String optionalItemSpec) {
+		ServerPlayer owner = resolveOwner();
+		return owner != null
+				? entity.inventory().transferGainedToOwner(entity, owner, beforeCounts, optionalItemSpec)
+				: 0;
+	}
+
 	@Override public int inventoryItemCount() { return entity.inventory().countTotalItems(); }
 	@Override public int edibleItemCount() { return entity.inventory().countEdibleItems(); }
 	@Override public int countMatchingItems(String spec) { return entity.inventory().countMatchingItems(spec); }
