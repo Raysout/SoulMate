@@ -200,7 +200,7 @@ final class CompanionEntityView implements CompanionView {
 			return 1.0f;
 		}
 		ItemStack tool = entity.getMainHandItem();
-		float speed = Math.max(1.0f, tool.getDestroySpeed(state));
+		float speed = Math.max(1.0f, tool.getDestroySpeed(state)) * entity.brain().skillModifiers().breakSpeedMultiplier();
 		float divisor = (!state.requiresCorrectToolForDrops() || tool.isCorrectToolForDrops(state)) ? 30.0f : 100.0f;
 		return speed / hardness / divisor;
 	}

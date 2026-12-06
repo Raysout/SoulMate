@@ -3,6 +3,7 @@ package com.soulmate.core.brain;
 import com.soulmate.ai.bt.RootCompanionTreeFactory;
 import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
 import com.soulmate.ai.bt.engine.BtDebugger;
+import com.soulmate.api.skill.SkillModifierQuery;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.pathing.CompanionNavigationService;
 import com.soulmate.core.util.CompanionWorldOps;
@@ -24,6 +25,7 @@ public final class CompanionBrain {
 	private final CompanionEntity companion;
 	private final CompanionNavigationService locomotion;
 	private final GazeController gaze;
+	private SkillModifierQuery skillModifiers = SkillModifierQuery.IDENTITY;
 	private BehaviorTreeRunner btRunner;
 	private long lastPassivePickupTick = -1L;
 
@@ -39,6 +41,14 @@ public final class CompanionBrain {
 
 	public GazeController gaze() {
 		return gaze;
+	}
+
+	public SkillModifierQuery skillModifiers() {
+		return skillModifiers;
+	}
+
+	public void setSkillModifiers(SkillModifierQuery query) {
+		this.skillModifiers = query != null ? query : SkillModifierQuery.IDENTITY;
 	}
 
 	public BehaviorTreeRunner btRunner() {

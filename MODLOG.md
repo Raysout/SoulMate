@@ -352,3 +352,24 @@
   - **Честный физический сбор дропа (`CollectDropsNode` + `CompanionWorldOps.findNearestCollectibleDrop`):** вертикальный радиус `pickupNearbyItems` зажат до естественного `<= 2.0`, пассивный контактный подбор работает каждые 4 тика в радиусе `1.5`. Новый лист BT `CollectDropsNode` физически подходит по 3D A* (`reach = 1.30`) к каждому выпавшему предмету (проектируя падающие сверху брёвна на пол под ними и при необходимости разбирая собственную подпорку через `DESCEND_BREAK`) и подбирает дроп только в радиусе касания `1.65`.
   - Подключено во все задачи и сбор земли под подпорку: `ChopWoodTask`, `MineBlocksTask`, `FindFoodTask`, `AskForItemRequest`, `MoveToPosNode`.
 - **Проверка:** `.\gradlew.bat runClientGameTest` + `.\gradlew.bat build --no-daemon` — **`BUILD SUCCESSFUL`**, все **53 JUnit 5 теста** и все живые сценарии реального клиента MC 26.3 (рубка обычной и 7-блоковой берёзы, добыча камня/земли/изумруда, поиск еды, просьбы `AskForItem`/`AskToGather`) пройдены с реальным сбором дропа ногами и физическим броском игроку (`tossed 5 / 3 / 2 / 7 item(s)`).
+
+---
+
+## 2026-12-06 — Полный рефакторинг ядра в единый 4-слойный «Мозг» (`CompanionBrain`, фазы R1–R5)
+
+### Выполненные фазы и коммиты
+- **R1 (`b156fc5`):** Создан единый оркестратор `CompanionBrain` (`core/brain/CompanionBrain.java`) и приоритетный контроллер взгляда `GazeController` (`BLOCK_BREAK > INTERACT_AND_TOSS > COMBAT > NAVIGATION_DEST > IDLE`). `CompanionEntity` сведён к одному вызову `brain.tick(level)`; `/companion debug` и `describeStateForDialogue()` читают единый срез состояния мозга.
+- **R2 (`459632d`):** `CompanionWorldOps` (645 → 92 LOC) разбит на `WorldPerceptionService` и `WorldInteractionService`; политика предметов вынесена из `InventoryComponent` (416 → 309 LOC) в `ItemPolicy`.
+- **R3 (`5f3fdc0`):** Модульный 3D A*:
+  - `TerrainAnalyzer` (537 → 92 LOC) переведён на `MovementRuleRegistry` (zero-allocation кэш-массив) и 5 независимых чистых правил (`WalkAndDiagonalRule`, `VerticalParkourRule`, `FluidAndClimbRule`, `DoorAndGateRule`, `TerrainModifyRule`), зарегистрированных через `SoulMateCoreAddon`.
+  - `AStarPathExecutor` (720 → 224 LOC) разделён на лёгкий координатор и 3 обработчика (`TravelStepHandler`, `DoorGateStepHandler`, `TerrainActionStepHandler`); частицы отладки вынесены в `PathDebugRenderer`.
+- **R4 (`1fefcac`):** Единый контур тактик и рефлексов:
+  - `TacticalPlan` теперь несёт исполняемую фабрику `Supplier<BtNode>`; `GatherScaffoldActionNode` вынесен из `MoveToPosNode` (332 → 235 LOC — снова чистый атомарный лист без хардкода земли).
+  - Введены `CompanionReflex`, `ReflexRegistry`, `ReflexBranchNode` (приоритет `80`), `ReflexPerceptionService` и 3 встроенных рефлекса Фазы B: `ExtinguishFireReflex` (бежит в воду при горении), `YieldToBuilderReflex` (вежливо отходит из блока прицела строящегося игрока), `EscapeEnclosureReflex` (выбирается из замкнутых ям/коробок).
+- **R5:** Добавлен шов для Этапа 5 `SkillModifierQuery` (привязан в `CompanionBrain.skillModifiers()` и `destroyProgressPerTick`), актуализированы `ARCHITECTURE.md`, `EXTENDING.md` (рецепты добавления рефлекса, тактики и правила A* одним классом) и `MODLOG.md`.
+
+### Итоговые проверки
+- **JUnit 5:** **55 тестов** (включая `MovementRuleRegistry`, исполняемый `TacticalPlan`, вытеснение рефлексов в `ReflexBranchNode`) — **`BUILD SUCCESSFUL`**.
+- **Реальный клиент Minecraft 26.3 (`runClientGameTest`):** **`BUILD SUCCESSFUL`**, 0 ошибок мода — пройдены все сценарии Этапов 1–4, 3D A*, высокой 7-блоковой берёзы, 6-блокового столба, физического сбора/броска лута, плюс 2 новых живых теста рефлексов:
+  - `[ReflexGameTest] ExtinguishFireReflex verified: onFire=false, inWater=true, tactical=reflex:extinguish_fire`
+  - `[ReflexGameTest] YieldToBuilderReflex verified: blockingAim=false`

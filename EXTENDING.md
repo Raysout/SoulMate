@@ -160,3 +160,44 @@ public final class AskStatusRequest implements CompanionRequestHandler {
 3. Используй только публичный пакет `com.soulmate.api.*` и всегда указывай свой namespace (`myaddon:...`).
 4. Подписывайся на жизненный цикл через `SoulMateEvents` (`onCompanionSpawned`, `onCompanionDied`, `onTaskStarted`, `onTaskCompleted`, `onTaskFailed`, `onRequestHandled`).
 5. Для добавления совместимых с Другом съедобных предметов из других модов расширяй датапак-тег `data/soulmate/tags/item/companion_edible.json`.
+
+---
+
+## 5. Как расширить единый «Мозг» (`CompanionBrain`) за 3 минуты
+
+После объединения ядра в 4-слойный `CompanionBrain` любую новую «умную» реакцию, тактику обхода или способ передвижения можно подключить **одним классом** без правок в `CompanionEntity`, `MoveToPosNode` или `TerrainAnalyzer`:
+
+### А. Новый проактивный рефлекс (`CompanionReflex`)
+Рефлексы выполняются в ветке `ReflexBranchNode` (приоритет `80`) поверх обычных приказов (например: тушение огня, уступание дороги строящемуся игроку, выход из ямы):
+```java
+registries.registerReflex(new CompanionReflex() {
+    @Override public Identifier id() { return Identifier.fromNamespaceAndPath("myaddon", "dodge_tnt"); }
+    @Override public int priority() { return 15; } // 10 = огонь, 40 = стройка, 60 = яма
+    @Override public boolean shouldTrigger(CompanionView view, long now) { return /* условие */; }
+    @Override public BtNode createAction(CompanionView view, long now) { return new MyDodgeNode(); }
+});
+```
+
+### Б. Новая тактика обхода преграды (`TacticalAdvisor`)
+Вызывается автоматически из `MoveToPosNode`, когда 3D A* возвращает `UNREACHABLE`. Возвращает готовый исполняемый `BtNode`:
+```java
+registries.registerTacticalAdvisor(new TacticalAdvisor() {
+    @Override public Identifier id() { return Identifier.fromNamespaceAndPath("myaddon", "place_ladder"); }
+    @Override public int priority() { return 90; }
+    @Override public Optional<TacticalPlan> advise(TacticalContext ctx) {
+        return Optional.of(TacticalPlan.custom("place_ladder", () -> new MyPlaceLadderNode(ctx.goalTarget())));
+    }
+});
+```
+
+### В. Новое правило движения в 3D A* (`MovementRule`)
+Чистая Java без зависимостей от клиента — автоматически кэшируется в отсортированном массиве (`MovementRuleRegistry`) без аллокаций в горячем цикле A*:
+```java
+registries.registerMovementRule(new MovementRule() {
+    @Override public Identifier id() { return Identifier.fromNamespaceAndPath("myaddon", "parkour_sprint"); }
+    @Override public int priority() { return 25; }
+    @Override public void generate(MovementContext ctx, NeighborConsumer out) {
+        // Генерирует дополнительные MoveStep переходы
+    }
+});
+```
