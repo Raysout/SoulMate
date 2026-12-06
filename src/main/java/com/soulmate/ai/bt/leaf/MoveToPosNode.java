@@ -7,6 +7,7 @@ import com.soulmate.api.bt.BtNode;
 import com.soulmate.api.bt.BtStatus;
 import com.soulmate.api.bt.MemoryKey;
 import com.soulmate.api.pathing.PathStepStatus;
+import com.soulmate.api.tactical.TacticalPlan;
 
 import java.util.Optional;
 
@@ -21,6 +22,10 @@ public final class MoveToPosNode implements BtNode {
 	private static final long UNREACHABLE_SETTLE_TICKS = 16L;
 	private static final long STUCK_NO_PROGRESS_TICKS = 60L;
 	private static final double STUCK_MIN_MOVE_SQ = 0.25 * 0.25;
+	private static final double SCAFFOLD_NAV_REACH = 2.6;
+	private static final double SCAFFOLD_BREAK_REACH_SQ = 3.2 * 3.2;
+	private static final long MAX_SCAFFOLD_TICKS = 140L;
+	private static final int MAX_TACTICAL_ATTEMPTS = 1;
 
 	private final MemoryKey<BlockPos3i> targetKey;
 	private final double reachDistance;
@@ -38,6 +43,11 @@ public final class MoveToPosNode implements BtNode {
 	private double lastPosX = Double.NaN;
 	private double lastPosY = Double.NaN;
 	private double lastPosZ = Double.NaN;
+	private BlockPos3i activeScaffoldPos;
+	private int scaffoldRemaining = 0;
+	private float scaffoldBreakProgress = 0f;
+	private long scaffoldElapsedTicks = 0L;
+	private int tacticalAttempts = 0;
 
 	public MoveToPosNode(MemoryKey<BlockPos3i> targetKey, double reachDistance, double speed, long timeoutTicks) {
 		this(targetKey, reachDistance, speed, timeoutTicks, false, false, true);
@@ -84,14 +94,22 @@ public final class MoveToPosNode implements BtNode {
 		// Measure reach from eye position (vertical reach up to 4.8) AND walk close horizontally (<= 2.8) like a real player.
 		if (isWithinNaturalReach(view, target)
 				&& (!requireLineOfSight || view.hasLineOfSightToBlock(target.x(), target.y(), target.z(), allowThroughLeaves))) {
+			clearScaffoldState(view);
 			view.stopNavigation();
 			reset();
 			return BtStatus.SUCCESS;
 		}
 
+		long dt = Math.max(1L, ctx.deltaTicks());
+		if (activeScaffoldPos != null) {
+			tickScaffoldGathering(view, dt);
+			return BtStatus.RUNNING;
+		}
+
 		if (startedAtGameTime == Long.MIN_VALUE) {
 			startedAtGameTime = now;
 		} else if (now - startedAtGameTime >= timeoutTicks) {
+			clearScaffoldState(view);
 			view.stopNavigation();
 			reset();
 			return BtStatus.FAILURE;
@@ -103,11 +121,28 @@ public final class MoveToPosNode implements BtNode {
 				requireLineOfSight, allowThroughLeaves, allowModifyTerrain);
 
 		if (stepStatus == PathStepStatus.UNREACHABLE) {
+			if (allowModifyTerrain && tacticalAttempts < MAX_TACTICAL_ATTEMPTS) {
+				Optional<TacticalPlan> planOpt = view.consultTacticalAdvisors(target);
+				if (planOpt.isPresent()
+						&& planOpt.get().action() == TacticalPlan.Action.GATHER_SCAFFOLD
+						&& planOpt.get().focusPos() != null) {
+					TacticalPlan plan = planOpt.get();
+					tacticalAttempts++;
+					activeScaffoldPos = plan.focusPos();
+					scaffoldRemaining = Math.max(1, plan.desiredCount());
+					scaffoldBreakProgress = 0f;
+					scaffoldElapsedTicks = 0L;
+					startedAtGameTime = now;
+					noProgressTicks = 0L;
+					stalledNearTicks = 0L;
+					view.stopNavigation();
+					return BtStatus.RUNNING;
+				}
+			}
 			view.stopNavigation();
 			reset();
 			return BtStatus.FAILURE;
 		}
-		long dt = Math.max(1L, ctx.deltaTicks());
 		if (stepStatus == PathStepStatus.ARRIVED) {
 			if (isWithinNaturalReach(view, target)
 					&& (!requireLineOfSight || view.hasLineOfSightToBlock(target.x(), target.y(), target.z(), allowThroughLeaves))) {
@@ -166,6 +201,77 @@ public final class MoveToPosNode implements BtNode {
 		return BtStatus.RUNNING;
 	}
 
+	private void tickScaffoldGathering(CompanionView view, long dt) {
+		scaffoldElapsedTicks += dt;
+		if (scaffoldElapsedTicks >= MAX_SCAFFOLD_TICKS || scaffoldRemaining <= 0) {
+			clearScaffoldState(view);
+			view.stopNavigation();
+			return;
+		}
+		BlockPos3i pos = activeScaffoldPos;
+		if (view.isBlockAirOrReplaceable(pos.x(), pos.y(), pos.z())) {
+			view.pickupNearbyItems(4.5);
+			advanceScaffoldQueue(view);
+			return;
+		}
+		if (pos.distanceSqTo(view.x(), view.eyeY(), view.z()) <= SCAFFOLD_BREAK_REACH_SQ) {
+			view.stopNavigation();
+			view.lookAt(pos.x() + 0.5, pos.y() + 0.5, pos.z() + 0.5);
+			view.equipBestToolFor(pos.x(), pos.y(), pos.z());
+			float perTick = view.destroyProgressPerTick(pos.x(), pos.y(), pos.z());
+			if (perTick <= 0.0f) {
+				advanceScaffoldQueue(view);
+				return;
+			}
+			scaffoldBreakProgress += perTick * dt;
+			int stage = Math.min(9, (int) (scaffoldBreakProgress * 10.0f));
+			view.showBreakStage(pos.x(), pos.y(), pos.z(), stage);
+			view.swingHand();
+			if (scaffoldBreakProgress >= 1.0f) {
+				view.showBreakStage(pos.x(), pos.y(), pos.z(), -1);
+				view.breakBlockWithDrops(pos.x(), pos.y(), pos.z());
+				view.pickupNearbyItems(4.5);
+				advanceScaffoldQueue(view);
+			}
+			return;
+		}
+		PathStepStatus nav = view.stepAStarToBlock(
+				pos.x(), pos.y(), pos.z(),
+				SCAFFOLD_NAV_REACH, speed,
+				false, true, false);
+		if (nav == PathStepStatus.UNREACHABLE) {
+			clearScaffoldState(view);
+			view.stopNavigation();
+		}
+	}
+
+	private void advanceScaffoldQueue(CompanionView view) {
+		if (activeScaffoldPos != null) {
+			view.showBreakStage(activeScaffoldPos.x(), activeScaffoldPos.y(), activeScaffoldPos.z(), -1);
+		}
+		scaffoldBreakProgress = 0f;
+		scaffoldRemaining--;
+		if (scaffoldRemaining <= 0) {
+			activeScaffoldPos = null;
+			view.stopNavigation();
+			return;
+		}
+		activeScaffoldPos = view.findSafeScaffoldSourceBlock(6).orElse(null);
+		if (activeScaffoldPos == null) {
+			view.stopNavigation();
+		}
+	}
+
+	private void clearScaffoldState(CompanionView view) {
+		if (activeScaffoldPos != null) {
+			view.showBreakStage(activeScaffoldPos.x(), activeScaffoldPos.y(), activeScaffoldPos.z(), -1);
+			activeScaffoldPos = null;
+		}
+		scaffoldRemaining = 0;
+		scaffoldBreakProgress = 0f;
+		scaffoldElapsedTicks = 0L;
+	}
+
 	private boolean isWithinNaturalReach(CompanionView view, BlockPos3i target) {
 		if (target.distanceSqTo(view.x(), view.eyeY(), view.z()) > reachDistSq) {
 			return false;
@@ -186,10 +292,16 @@ public final class MoveToPosNode implements BtNode {
 		lastPosX = Double.NaN;
 		lastPosY = Double.NaN;
 		lastPosZ = Double.NaN;
+		activeScaffoldPos = null;
+		scaffoldRemaining = 0;
+		scaffoldBreakProgress = 0f;
+		scaffoldElapsedTicks = 0L;
+		tacticalAttempts = 0;
 	}
 
 	@Override
 	public void onStop(BtContext ctx) {
+		clearScaffoldState(ctx.companion());
 		reset();
 		ctx.companion().stopNavigation();
 	}

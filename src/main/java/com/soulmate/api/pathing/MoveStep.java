@@ -28,7 +28,8 @@ public record MoveStep(
 		ACTIVATE_DOOR,
 		PLACE_BRIDGE,
 		PILLAR_UP,
-		BREAK_WALK
+		BREAK_WALK,
+		DESCEND_BREAK
 	}
 
 	public MoveStep {

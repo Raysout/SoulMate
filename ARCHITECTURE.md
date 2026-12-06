@@ -39,6 +39,8 @@ src/main/java/com/soulmate/
 │   ├── SoulMateRegistries.java           // Публичный фасад регистрации для ядра и сторонних аддонов
 │   ├── event/                            // SoulMateEvents (спавн, до/после задачи, XP, до/после ответа ИИ)
 │   ├── bt/                               // BtNode, BtStatus, BtContext, MemoryKey<T>, BehaviorBranch, CompanionSensor
+│   ├── pathing/                          // MoveStep (incl. PILLAR_UP, DESCEND_BREAK), PathCapabilities, TerrainView
+│   ├── tactical/                         // TacticalAdvisor, TacticalContext, TacticalPlan (мини-мозг)
 │   ├── task/                             // CompanionTaskDefinition, TaskParamSchema, TaskInstance
 │   ├── request/                          // CompanionRequestHandler, RequestContext, RequestResult
 │   ├── skill/                            // SkillDefinition, SkillEffect, SkillXpEvent, SkillModifierQuery
@@ -48,8 +50,11 @@ src/main/java/com/soulmate/
 │   ├── entity/                           // CompanionEntity (ТОНКАЯ сущность), CompanionDataAttachments
 │   ├── state/                            // WorldCompanionManager (Player UUID -> CompanionRecord{UUID, GlobalPos, state})
 │   ├── component/                        // ProfileComponent, InventoryComponent, SkillComponent, MoodComponent, TaskQueueComponent
-│   └── util/                             // BudgetedBlockScanner, ServerTaskScheduler
-├── ai/                                   // Мозг на Дереве Поведения
+│   ├── pathing/                          // CompanionNavigationService, AStarPathExecutor, MinecraftTerrainView, ScaffoldTracker
+│   └── util/                             // BudgetedBlockScanner, CompanionWorldOps, ServerTaskScheduler
+├── ai/                                   // Мозг на Дереве Поведения + 3D A* + тактические советники
+│   ├── pathing/                          // AStarPathfinder, TerrainAnalyzer, PathCosts (pure Java)
+│   ├── tactical/                         // GatherScaffoldBlocksAdvisor (ядерные тактики мини-мозга)
 │   ├── bt/
 │   │   ├── engine/                       // BehaviorTreeRunner (LOD-троттлинг + delta-time), Blackboard, BtDebugger
 │   │   ├── composite/                    // SelectorNode, SequenceNode, ParallelNode, PrioritySelectorNode
@@ -62,6 +67,7 @@ src/main/java/com/soulmate/
 │   ├── SensorRegistry.java               // Сенсоры мира
 │   ├── CompanionTaskRegistry.java        // Реестр приказов (BT + UI + Skills + AI schema)
 │   ├── RequestHandlerRegistry.java       // Реестр сценариев функции «Попросить»
+│   ├── TacticalAdvisorRegistry.java      // Приоритетный реестр тактических советников мини-мозга
 │   ├── SkillRegistry.java                // Data-driven реестр навыков (data/<namespace>/soulmate/skills/) + SkillEffect
 │   ├── GenderProfileRegistry.java        // Реестр полов и привязанных VoicePack
 │   └── SkinSourceRegistry.java           // Реестр источников скинов (preset, local file, player/url)

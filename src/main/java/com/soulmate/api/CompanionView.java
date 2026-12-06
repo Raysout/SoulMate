@@ -6,9 +6,11 @@ import com.soulmate.api.bt.BudgetedScanCursor;
 import com.soulmate.api.bt.FoodTarget;
 import com.soulmate.api.pathing.PathStepStatus;
 import com.soulmate.api.request.ActiveRequest;
+import com.soulmate.api.tactical.TacticalPlan;
 import com.soulmate.api.task.TaskInstance;
 import net.minecraft.resources.Identifier;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -152,4 +154,25 @@ public interface CompanionView {
 	void notifyOwner(String message);
 
 	void playVoice(VoiceEvent event);
+
+	// Tactical mini-brain & scaffolding support (defaults keep unit-test mocks lightweight)
+	default int countPlaceableBlocks() {
+		return 0;
+	}
+
+	default boolean isStandingOnOwnScaffold() {
+		return false;
+	}
+
+	default Optional<BlockPos3i> findSafeScaffoldSourceBlock(int radius) {
+		return Optional.empty();
+	}
+
+	default Optional<TacticalPlan> consultTacticalAdvisors(BlockPos3i goalTarget) {
+		return Optional.empty();
+	}
+
+	default List<BlockPos3i> collectConnectedTreeLogs(BlockPos3i origin, int maxLogs) {
+		return origin != null ? List.of(origin) : List.of();
+	}
 }

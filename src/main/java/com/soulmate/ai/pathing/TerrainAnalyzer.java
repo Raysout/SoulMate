@@ -77,16 +77,51 @@ public final class TerrainAnalyzer {
 			out.accept(MoveStep.simple(x, y - 1, z, MoveStep.Kind.CLIMB), PathCosts.CLIMB);
 		}
 
-		// 4. Pillar up (place block beneath feet to climb ledges or escape pits when carrying blocks)
+		// 4. Pillar up (place block beneath feet to climb ledges, pits, or through tree canopies)
 		if (remainingPlaceBlocks > 0
 				&& currentFloor == CellType.SOLID
 				&& currentFeet == CellType.AIR
 				&& terrain.cellAt(x, y + 1, z) == CellType.AIR
-				&& terrain.cellAt(x, y + 2, z) == CellType.AIR
 				&& (goalY > y || hasAdjacentObstacle(terrain, x, y, z))) {
-			out.accept(
-					MoveStep.withInteract(x, y + 1, z, MoveStep.Kind.PILLAR_UP, new BlockPos3i(x, y, z)),
-					PathCosts.PILLAR_UP + hazardPenalty(terrain, x, y + 1, z));
+			CellType aboveHead = terrain.cellAt(x, y + 2, z);
+			boolean clearAbove = aboveHead == CellType.AIR;
+			double overheadCost = 0.0;
+			BlockPos3i overheadTarget = null;
+			if (!clearAbove && aboveHead == CellType.SOLID && caps.canBreakBlocks()) {
+				double c = terrain.breakCostAt(x, y + 2, z);
+				if (Double.isFinite(c) && c <= 3.0) {
+					clearAbove = true;
+					overheadCost = c;
+					overheadTarget = new BlockPos3i(x, y + 2, z);
+				}
+			}
+			if (clearAbove) {
+				MoveStep step = overheadTarget != null
+						? MoveStep.withTwoTargets(
+								x, y + 1, z, MoveStep.Kind.PILLAR_UP, new BlockPos3i(x, y, z), overheadTarget)
+						: MoveStep.withInteract(
+								x, y + 1, z, MoveStep.Kind.PILLAR_UP, new BlockPos3i(x, y, z));
+				out.accept(step, PathCosts.PILLAR_UP + overheadCost + hazardPenalty(terrain, x, y + 1, z));
+			}
+		}
+
+		// 5. Safe vertical descent (break block directly beneath feet to descend tall pillars/cliffs with 0 fall damage)
+		if (caps.canBreakBlocks()
+				&& currentFloor == CellType.SOLID
+				&& !standingOnPlacedBlock
+				&& terrain.isLoaded(x, y - 1, z)) {
+			double floorBreakCost = terrain.breakCostAt(x, y - 1, z);
+			if (Double.isFinite(floorBreakCost)) {
+				int landingY = findSafeDescentLandingY(terrain, caps, x, y - 1, z);
+				if (landingY != Integer.MIN_VALUE) {
+					// Own scaffold blocks (breakCost <= 0.5) are cheap to dismantle so the companion cleans up its pillar
+					double base = floorBreakCost <= 0.5 ? 0.45 : PathCosts.DESCEND_BREAK_BASE;
+					double dropExtra = PathCosts.DROP_PER_BLOCK * Math.max(0, (y - 1) - landingY);
+					out.accept(
+							MoveStep.withInteract(x, landingY, z, MoveStep.Kind.DESCEND_BREAK, new BlockPos3i(x, y - 1, z)),
+							base + floorBreakCost + dropExtra + hazardPenalty(terrain, x, landingY, z));
+				}
+			}
 		}
 	}
 
@@ -148,7 +183,8 @@ public final class TerrainAnalyzer {
 		// E. DROP_DOWN (1..maxDropHeight, zero fall damage, safe landing)
 		if (targetFeet.isFreelyPassable() && targetHead.isFreelyPassable() && !targetFloor.isSolidFloor()
 				&& targetFloor != CellType.FENCE && targetFloor != CellType.HAZARD) {
-			tryDropDown(terrain, caps, nx, y, nz, out);
+			boolean onOwnScaffold = currentFloor == CellType.SOLID && terrain.breakCostAt(x, y - 1, z) <= 0.5;
+			tryDropDown(terrain, caps, nx, y, nz, onOwnScaffold, out);
 		}
 
 		// F. JUMP_GAP (1-block or 2-block safe air/water gap jump, landing at y or y-1; NEVER jump over lava/HAZARD!)
@@ -247,6 +283,7 @@ public final class TerrainAnalyzer {
 			int nx,
 			int y,
 			int nz,
+			boolean onOwnScaffold,
 			NeighborConsumer out) {
 		int maxDrop = Math.max(1, caps.maxDropHeight());
 		for (int drop = 1; drop <= maxDrop; drop++) {
@@ -269,7 +306,9 @@ public final class TerrainAnalyzer {
 				return;
 			}
 			if (below == CellType.SOLID) {
-				double cost = PathCosts.DROP_BASE + PathCosts.DROP_PER_BLOCK * drop + hazardPenalty(terrain, nx, landY, nz);
+				double abandonScaffoldPenalty = onOwnScaffold ? 1.25 * drop : 0.0;
+				double cost = PathCosts.DROP_BASE + PathCosts.DROP_PER_BLOCK * drop
+						+ abandonScaffoldPenalty + hazardPenalty(terrain, nx, landY, nz);
 				out.accept(MoveStep.simple(nx, landY, nz, MoveStep.Kind.DROP_DOWN), cost);
 				return;
 			}
@@ -448,6 +487,41 @@ public final class TerrainAnalyzer {
 			}
 		}
 		return false;
+	}
+
+	private static int findSafeDescentLandingY(
+			TerrainView terrain, PathCapabilities caps, int x, int brokenY, int z) {
+		int maxDrop = Math.max(1, caps.maxDropHeight());
+		// Total drop from current feet (brokenY + 1) to landY must stay <= maxDrop (zero fall damage)
+		for (int drop = 1; drop <= maxDrop; drop++) {
+			int landY = (brokenY + 1) - drop;
+			if (!terrain.isLoaded(x, landY, z) || !terrain.isLoaded(x, landY - 1, z)) {
+				return Integer.MIN_VALUE;
+			}
+			if (landY < brokenY) {
+				CellType mid = terrain.cellAt(x, landY, z);
+				if (mid == CellType.HAZARD || mid == CellType.FENCE) {
+					return Integer.MIN_VALUE;
+				}
+				if (mid == CellType.WATER) {
+					return landY;
+				}
+				if (!mid.isFreelyPassable()) {
+					return Integer.MIN_VALUE;
+				}
+			}
+			CellType below = terrain.cellAt(x, landY - 1, z);
+			if (below == CellType.HAZARD || below == CellType.FENCE) {
+				return Integer.MIN_VALUE;
+			}
+			if (below == CellType.WATER) {
+				return landY - 1;
+			}
+			if (below == CellType.SOLID) {
+				return landY;
+			}
+		}
+		return Integer.MIN_VALUE;
 	}
 
 	private static double hazardPenalty(TerrainView terrain, int x, int y, int z) {

@@ -29,6 +29,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.pathfinder.Node;
@@ -38,8 +39,13 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Safe world interaction helpers (block harvesting, loot pickup, anti-griefing food discovery).
@@ -388,5 +394,155 @@ public final class CompanionWorldOps {
 			return false;
 		}
 		return false;
+	}
+
+	/**
+	 * Locates a safe, exposed natural earth block nearby (dirt/grass/coarse dirt with open air above and no fluid/player on top)
+	 * that the companion can temporarily borrow as scaffolding without damaging player structures.
+	 */
+	public static Optional<BlockPos3i> findSafeScaffoldSourceBlock(
+			CompanionEntity entity, ServerLevel level, int radius) {
+		int r = Math.max(2, Math.min(8, radius));
+		int bx = entity.getBlockX();
+		int by = entity.getBlockY();
+		int bz = entity.getBlockZ();
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		BlockPos.MutableBlockPos check = new BlockPos.MutableBlockPos();
+		BlockPos3i best = null;
+		double bestDistSq = Double.POSITIVE_INFINITY;
+
+		for (int dy = 1; dy >= -2; dy--) {
+			int y = by + dy;
+			if (y <= level.getMinY() + 1 || y >= level.getMaxY() - 2) {
+				continue;
+			}
+			for (int dx = -r; dx <= r; dx++) {
+				for (int dz = -r; dz <= r; dz++) {
+					int x = bx + dx;
+					int z = bz + dz;
+					// Never dig out the exact block supporting the companion's own feet
+					if (dx == 0 && dz == 0 && dy == -1) {
+						continue;
+					}
+					pos.set(x, y, z);
+					if (!level.isLoaded(pos)) {
+						continue;
+					}
+					BlockState state = level.getBlockState(pos);
+					if (!isSafeNaturalEarth(state)) {
+						continue;
+					}
+					// Must have open non-fluid space above so we never undermine walls, doors, fences, chests, or trunks
+					check.set(x, y + 1, z);
+					BlockState above = level.getBlockState(check);
+					if (!above.getCollisionShape(level, check).isEmpty() || !above.getFluidState().isEmpty()) {
+						continue;
+					}
+					if (hasAdjacentFluid(level, pos, check) || isPlayerStandingAbove(level, pos)) {
+						continue;
+					}
+					double dSq = entity.distanceToSqr(x + 0.5, y + 0.5, z + 0.5);
+					if (dSq < bestDistSq) {
+						bestDistSq = dSq;
+						best = new BlockPos3i(x, y, z);
+					}
+				}
+			}
+		}
+		return Optional.ofNullable(best);
+	}
+
+	private static boolean isSafeNaturalEarth(BlockState state) {
+		return state.is(Blocks.DIRT)
+				|| state.is(Blocks.GRASS_BLOCK)
+				|| state.is(Blocks.COARSE_DIRT)
+				|| state.is(Blocks.ROOTED_DIRT)
+				|| state.is(Blocks.PODZOL);
+	}
+
+	private static boolean hasAdjacentFluid(ServerLevel level, BlockPos pos, BlockPos.MutableBlockPos check) {
+		for (Direction dir : Direction.values()) {
+			check.setWithOffset(pos, dir);
+			if (!level.getFluidState(check).isEmpty()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean isPlayerStandingAbove(ServerLevel level, BlockPos pos) {
+		AABB aboveBox = new AABB(pos).expandTowards(0.0, 1.5, 0.0);
+		for (ServerPlayer player : level.players()) {
+			if (!player.isSpectator() && player.getBoundingBox().intersects(aboveBox)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Collects all connected same-species log blocks belonging to one natural tree (bounded BFS, ordered bottom-to-top),
+	 * enabling {@code ChopWoodTask} to finish tall trunks cleanly without abandoning floating treetops.
+	 */
+	public static List<BlockPos3i> collectConnectedTreeLogs(ServerLevel level, BlockPos3i origin, int maxLogs) {
+		if (origin == null || maxLogs <= 0) {
+			return List.of();
+		}
+		BlockPos3i base = BudgetedBlockScanner.resolveLowestExposedTrunkLog(level, origin);
+		BlockPos basePos = new BlockPos(base.x(), base.y(), base.z());
+		BlockState baseState = level.getBlockState(basePos);
+		if (!baseState.is(BlockTags.LOGS)) {
+			return List.of();
+		}
+		Block species = baseState.getBlock();
+		int limit = Math.max(1, Math.min(64, maxLogs));
+
+		List<BlockPos3i> collected = new ArrayList<>(Math.min(16, limit));
+		Set<BlockPos3i> visited = new HashSet<>(32);
+		ArrayDeque<BlockPos3i> queue = new ArrayDeque<>(32);
+		BlockPos.MutableBlockPos check = new BlockPos.MutableBlockPos();
+
+		visited.add(base);
+		queue.add(base);
+
+		while (!queue.isEmpty() && collected.size() < limit) {
+			BlockPos3i cur = queue.poll();
+			collected.add(cur);
+			for (int dy = -1; dy <= 1; dy++) {
+				int ny = cur.y() + dy;
+				if (ny < base.y() - 1 || ny > base.y() + 18 || ny < level.getMinY() || ny >= level.getMaxY()) {
+					continue;
+				}
+				for (int dx = -1; dx <= 1; dx++) {
+					int nx = cur.x() + dx;
+					if (Math.abs(nx - base.x()) > 4) {
+						continue;
+					}
+					for (int dz = -1; dz <= 1; dz++) {
+						if (dx == 0 && dy == 0 && dz == 0) {
+							continue;
+						}
+						int nz = cur.z() + dz;
+						if (Math.abs(nz - base.z()) > 4) {
+							continue;
+						}
+						BlockPos3i next = new BlockPos3i(nx, ny, nz);
+						if (visited.contains(next)) {
+							continue;
+						}
+						check.set(nx, ny, nz);
+						if (!level.isLoaded(check) || !level.getBlockState(check).is(species)) {
+							continue;
+						}
+						visited.add(next);
+						queue.add(next);
+					}
+				}
+			}
+		}
+
+		collected.sort(Comparator.comparingInt(BlockPos3i::y)
+				.thenComparingInt(p -> Math.abs(p.x() - base.x()) + Math.abs(p.z() - base.z())));
+		return List.copyOf(collected);
 	}
 }

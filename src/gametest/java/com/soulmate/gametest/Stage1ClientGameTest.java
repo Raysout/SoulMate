@@ -796,6 +796,173 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 						companion.distanceToSqr(player));
 			});
 
+			// === TACTICAL MINI-BRAIN TEST 6: Tall 7-block birch tree + thick canopy with 0 building blocks ===
+			// Exact reproduction of user video: companion starts with 0 dirt/blocks and a diamond axe in hand.
+			// Must autonomously dig safe natural dirt (GatherScaffoldBlocksAdvisor), pillar up through canopy leaves,
+			// chop the entire 7-block birch trunk (including top log at surfY+6), safely descend via DESCEND_BREAK
+			// taking ZERO fall damage, and deliver the birch logs to the owner!
+			BlockPos[] tallTreeTop = new BlockPos[1];
+			int[] tallTreeSurfY = new int[1];
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				companion.inventory().loadFromList(List.of());
+				companion.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIAMOND_AXE, 1));
+				companion.setHealth(companion.getMaxHealth());
+				companion.navigationService().clear();
+				companion.navigationService().scaffolds().clear();
+
+				// Remove any existing birch logs from player inventory for a clean count
+				for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+					if (player.getInventory().getItem(i).is(Items.BIRCH_LOG)) {
+						player.getInventory().setItem(i, ItemStack.EMPTY);
+					}
+				}
+
+				int tx = pitOrigin[0] + 24;
+				int tz = pitOrigin[1] + 24;
+				int surfY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz);
+				tallTreeSurfY[0] = surfY;
+				tallTreeTop[0] = new BlockPos(tx, surfY + 6, tz);
+
+				// Clean flat grass pad with solid dirt underneath
+				for (int dx = -6; dx <= 6; dx++) {
+					for (int dz = -6; dz <= 6; dz++) {
+						level.setBlockAndUpdate(new BlockPos(tx + dx, surfY - 2, tz + dz), Blocks.DIRT.defaultBlockState());
+						level.setBlockAndUpdate(new BlockPos(tx + dx, surfY - 1, tz + dz), Blocks.GRASS_BLOCK.defaultBlockState());
+						for (int dy = 0; dy <= 9; dy++) {
+							level.setBlockAndUpdate(new BlockPos(tx + dx, surfY + dy, tz + dz), Blocks.AIR.defaultBlockState());
+						}
+					}
+				}
+				// 7-block tall birch trunk (surfY .. surfY + 6)
+				for (int dy = 0; dy <= 6; dy++) {
+					level.setBlockAndUpdate(new BlockPos(tx, surfY + dy, tz), Blocks.BIRCH_LOG.defaultBlockState());
+				}
+				// Natural non-persistent birch leaf canopy around surfY + 4 .. surfY + 7
+				var naturalBirchLeaves = Blocks.BIRCH_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, false);
+				for (int dy = 4; dy <= 6; dy++) {
+					int r = (dy == 6) ? 1 : 2;
+					for (int dx = -r; dx <= r; dx++) {
+						for (int dz = -r; dz <= r; dz++) {
+							if (dx == 0 && dz == 0) {
+								continue;
+							}
+							level.setBlockAndUpdate(new BlockPos(tx + dx, surfY + dy, tz + dz), naturalBirchLeaves);
+						}
+					}
+				}
+				level.setBlockAndUpdate(new BlockPos(tx, surfY + 7, tz), naturalBirchLeaves);
+
+				companion.teleportTo(tx - 2.5, surfY + 0.0, tz + 0.5);
+				player.teleportTo(tx + 4.5, surfY + 0.1, tz + 0.5);
+			});
+
+			context.runOnClient(mc -> ClientPlayNetworking.send(new IssueTaskC2SPayload(
+					SoulMateNetworking.PROTOCOL_VERSION,
+					ChopWoodTask.ID,
+					Map.of("count", "7"))));
+
+			waitForTaskStartedAndCompleted(singleplayer, ChopWoodTask.ID, 640);
+
+			// Allow brief settle ticks if companion is stepping off its last scaffold block
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null && companion.getBlockY() <= tallTreeSurfY[0] && companion.onGround();
+			}, 120);
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				assertTrue(level.getBlockState(tallTreeTop[0]).isAir(),
+						"Expected top log of 7-block birch tree at " + tallTreeTop[0] + " to be chopped!");
+				assertTrue(companion.getHealth() >= companion.getMaxHealth(),
+						"Expected 0 fall damage after pillaring & safe descent, health="
+								+ companion.getHealth() + "/" + companion.getMaxHealth());
+				int ownerBirch = player.getInventory().countItem(Items.BIRCH_LOG);
+				assertTrue(ownerBirch >= 7, "Expected owner to receive >= 7 birch logs, got " + ownerBirch);
+				SoulMateMod.LOGGER.info(
+						"[TacticalGameTest] Tall 7-block birch tree + canopy pillar + safe descent verified: topAir={}, hp={}/{}, ownerBirch={}, nav={}",
+						level.getBlockState(tallTreeTop[0]).isAir(),
+						companion.getHealth(), companion.getMaxHealth(),
+						ownerBirch, companion.navigationService().debugSummary());
+			});
+
+			// === TACTICAL MINI-BRAIN TEST 7: Safe vertical descent from 6-block dirt pillar (DESCEND_BREAK) ===
+			BlockPos[] pillarTop = new BlockPos[1];
+			int[] pillarSurfY = new int[1];
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				companion.inventory().loadFromList(List.of());
+				companion.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+				companion.setHealth(companion.getMaxHealth());
+				companion.navigationService().clear();
+				companion.navigationService().scaffolds().clear();
+
+				int px = pitOrigin[0] + 40;
+				int pz = pitOrigin[1] + 24;
+				int surfY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, px, pz);
+				pillarSurfY[0] = surfY;
+				pillarTop[0] = new BlockPos(px, surfY + 5, pz);
+
+				for (int dx = -4; dx <= 8; dx++) {
+					for (int dz = -4; dz <= 4; dz++) {
+						level.setBlockAndUpdate(new BlockPos(px + dx, surfY - 1, pz + dz), Blocks.GRASS_BLOCK.defaultBlockState());
+						for (int dy = 0; dy <= 9; dy++) {
+							level.setBlockAndUpdate(new BlockPos(px + dx, surfY + dy, pz + dz), Blocks.AIR.defaultBlockState());
+						}
+					}
+				}
+				// 6-block tall 1x1 dirt pillar (surfY .. surfY + 5), companion starts on top at surfY + 6
+				for (int dy = 0; dy <= 5; dy++) {
+					level.setBlockAndUpdate(new BlockPos(px, surfY + dy, pz), Blocks.DIRT.defaultBlockState());
+				}
+				companion.teleportTo(px + 0.5, surfY + 6.0, pz + 0.5);
+				player.teleportTo(px + 6.0, surfY + 0.1, pz + 0.5);
+			});
+
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null
+						&& companion.getBlockY() <= pillarSurfY[0]
+						&& companion.onGround()
+						&& companion.distanceToSqr(player) <= 16.0;
+			}, 260);
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				assertTrue(level.getBlockState(pillarTop[0]).isAir(),
+						"Expected top dirt block of 6-block pillar to be broken via DESCEND_BREAK");
+				assertTrue(level.getBlockState(pillarTop[0].below()).isAir(),
+						"Expected second dirt block of 6-block pillar to be broken via DESCEND_BREAK");
+				assertTrue(companion.getHealth() >= companion.getMaxHealth(),
+						"Expected ZERO fall damage descending 6-block pillar, health="
+								+ companion.getHealth() + "/" + companion.getMaxHealth());
+				SoulMateMod.LOGGER.info(
+						"[TacticalGameTest] 6-block pillar DESCEND_BREAK verified: hp={}/{}, companionY={}, surfY={}",
+						companion.getHealth(), companion.getMaxHealth(), companion.getBlockY(), pillarSurfY[0]);
+			});
+
 			// === STAGE 1 REGRESSION: FollowOwner + /companion recall ===
 			double initialDistSq = singleplayer.getServer().computeOnServer(server -> {
 				ServerPlayer player = firstPlayer(server);

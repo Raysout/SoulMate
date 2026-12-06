@@ -51,7 +51,9 @@ public final class FollowOwnerNode implements BtNode {
 			return view.teleportNearOwner() ? BtStatus.SUCCESS : BtStatus.FAILURE;
 		}
 
-		double thresholdSq = following ? STOP_FOLLOW_DIST_SQ : START_FOLLOW_DIST_SQ;
+		double thresholdSq = view.isStandingOnOwnScaffold()
+				? 1.0
+				: (following ? STOP_FOLLOW_DIST_SQ : START_FOLLOW_DIST_SQ);
 		if (distSq > thresholdSq) {
 			following = true;
 			double ox = view.ownerX();

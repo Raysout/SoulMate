@@ -9,11 +9,14 @@ import com.soulmate.api.bt.FoodTarget;
 import com.soulmate.api.event.SoulMateEvents;
 import com.soulmate.api.pathing.PathStepStatus;
 import com.soulmate.api.request.ActiveRequest;
+import com.soulmate.api.tactical.TacticalContext;
+import com.soulmate.api.tactical.TacticalPlan;
 import com.soulmate.api.task.TaskInstance;
 import com.soulmate.core.audio.CompanionVoiceService;
 import com.soulmate.core.state.WorldCompanionManager;
 import com.soulmate.core.util.BudgetedBlockScanner;
 import com.soulmate.core.util.CompanionWorldOps;
+import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -25,6 +28,7 @@ import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -433,6 +437,47 @@ final class CompanionEntityView implements CompanionView {
 	}
 
 	@Override public void playVoice(VoiceEvent event) { CompanionVoiceService.play(entity, event); }
+
+	@Override
+	public int countPlaceableBlocks() {
+		return entity.inventory().countPlaceableBlocks(entity);
+	}
+
+	@Override
+	public boolean isStandingOnOwnScaffold() {
+		return entity.level() instanceof ServerLevel level
+				&& entity.navigationService().scaffolds().isStandingOnOwnScaffold(entity.blockPosition(), level.getGameTime());
+	}
+
+	@Override
+	public Optional<BlockPos3i> findSafeScaffoldSourceBlock(int radius) {
+		return entity.level() instanceof ServerLevel level
+				? CompanionWorldOps.findSafeScaffoldSourceBlock(entity, level, radius)
+				: Optional.empty();
+	}
+
+	@Override
+	public Optional<TacticalPlan> consultTacticalAdvisors(BlockPos3i goalTarget) {
+		if (!(entity.level() instanceof ServerLevel level)) {
+			return Optional.empty();
+		}
+		TacticalContext ctx = new TacticalContext(
+				this,
+				goalTarget,
+				countPlaceableBlocks(),
+				isStandingOnOwnScaffold(),
+				level.getGameTime());
+		Optional<TacticalPlan> plan = SoulMateRegistriesImpl.instance().tacticalAdvisors().advise(ctx);
+		plan.ifPresent(p -> entity.navigationService().setLastTacticalNote(p.reason()));
+		return plan;
+	}
+
+	@Override
+	public List<BlockPos3i> collectConnectedTreeLogs(BlockPos3i origin, int maxLogs) {
+		return entity.level() instanceof ServerLevel level
+				? CompanionWorldOps.collectConnectedTreeLogs(level, origin, maxLogs)
+				: List.of();
+	}
 
 	private ServerPlayer resolveOwner() {
 		UUID ownerId = entity.ownerUuid();

@@ -410,6 +410,94 @@ class AStarPathfinderTest {
 				"First break target must clear the overhang directly above head");
 	}
 
+	@Test
+	void pillarsUpThroughTreeLeavesToReachHighLog() {
+		// 7-block-tall tree trunk at (4, 1..7, 4) with a canopy of soft leaves (breakCost=0.5) at y=4..6
+		TestGridTerrain terrain = TestGridTerrain.flatFloor(9, 9);
+		for (int y = 1; y <= 7; y++) {
+			terrain.set(4, y, 4, CellType.SOLID);
+		}
+		// Thick leaf canopy at y=3..5 directly above the companion standing beside the trunk at (3, 1, 4)
+		for (int x = 2; x <= 6; x++) {
+			for (int z = 2; z <= 6; z++) {
+				if (x == 4 && z == 4) {
+					continue;
+				}
+				terrain.setBreakable(x, 3, z, 0.5);
+				terrain.setBreakable(x, 4, z, 0.5);
+				terrain.setBreakable(x, 5, z, 0.5);
+			}
+		}
+
+		PathCapabilities caps = PathCapabilities.FULL_DEFAULT.withPlaceBlocks(3);
+		AStarPathfinder.Goal topLogGoal = AStarPathfinder.Goal.blockReach(4, 7, 4, 4.8, false, true);
+		PathResult res = AStarPathfinder.findPath(terrain, new BlockPos3i(3, 1, 4), topLogGoal, caps);
+
+		assertTrue(res.isFound(), "Companion with 3 scaffold blocks must pillar up through canopy leaves to reach y=7 log");
+		assertTrue(res.steps().stream().anyMatch(s -> s.kind() == MoveStep.Kind.PILLAR_UP),
+				"Must emit PILLAR_UP to gain height for the high log");
+		assertTrue(res.steps().stream().anyMatch(s -> s.kind() == MoveStep.Kind.PILLAR_UP && s.secondaryPos() != null),
+				"Must record overhead canopy leaf break target in secondaryPos during PILLAR_UP");
+	}
+
+	@Test
+	void descendsFiveBlockPillarByBreakingBlocksBeneathWithoutFallDamage() {
+		// 5-block tall breakable dirt column at (4, 1..5, 4); companion starts on top at (4, 6, 4)
+		// Dropping 5 blocks straight down exceeds maxDropHeight=3 (fall damage), so A* must DESCEND_BREAK!
+		TestGridTerrain terrain = TestGridTerrain.flatFloor(9, 9);
+		for (int y = 1; y <= 5; y++) {
+			terrain.setBreakable(4, y, 4, 1.8);
+		}
+
+		PathCapabilities caps = PathCapabilities.FULL_DEFAULT.withPlaceBlocks(0);
+		PathResult res = AStarPathfinder.findPath(
+				terrain, new BlockPos3i(4, 6, 4), AStarPathfinder.Goal.exact(7, 1, 4), caps);
+
+		assertTrue(res.isFound(), "Must find safe vertical descent from 5-block pillar");
+		long descendCount = res.steps().stream().filter(s -> s.kind() == MoveStep.Kind.DESCEND_BREAK).count();
+		assertTrue(descendCount >= 2, "Must break at least 2 blocks beneath feet so remaining drop <= 3, got " + descendCount);
+		// Verify no single step drops more than maxDropHeight (3)
+		int prevY = 6;
+		for (MoveStep step : res.steps()) {
+			assertTrue(prevY - step.y() <= caps.maxDropHeight(),
+					"Step dropped " + (prevY - step.y()) + " blocks (fall damage!): " + step);
+			prevY = step.y();
+		}
+	}
+
+	@Test
+	void forbidsDescendBreakIntoLavaOrBottomlessChasm() {
+		// Companion on a 1-block breakable dirt slab at (4, 6, 4) over a lava pool at y=1 (5-block drop into lava)
+		TestGridTerrain terrain = TestGridTerrain.flatFloor(9, 9);
+		terrain.setBreakable(4, 5, 4, 1.5);
+		terrain.set(4, 1, 4, CellType.HAZARD);
+
+		PathCapabilities caps = PathCapabilities.FULL_DEFAULT.withPlaceBlocks(0);
+		PathResult res = AStarPathfinder.findPath(
+				terrain, new BlockPos3i(4, 6, 4), AStarPathfinder.Goal.exact(7, 1, 4), caps);
+
+		assertEquals(PathResult.Status.UNREACHABLE, res.status(),
+				"Must NEVER emit DESCEND_BREAK over lava or a >maxDropHeight chasm");
+	}
+
+	@Test
+	void prefersDismantlingOwnScaffoldOverNaturalTerrain() {
+		// 4-block pillar of companion's own scaffold (discounted breakCost = 0.35) at (4, 1..4, 4), feet at y=5
+		TestGridTerrain terrain = TestGridTerrain.flatFloor(9, 9);
+		for (int y = 1; y <= 4; y++) {
+			terrain.setBreakable(4, y, 4, PathCosts.SCAFFOLD_BREAK_COST);
+		}
+
+		PathCapabilities caps = PathCapabilities.FULL_DEFAULT.withPlaceBlocks(0);
+		PathResult res = AStarPathfinder.findPath(
+				terrain, new BlockPos3i(4, 5, 4), AStarPathfinder.Goal.exact(7, 1, 4), caps);
+
+		assertTrue(res.isFound());
+		long descendCount = res.steps().stream().filter(s -> s.kind() == MoveStep.Kind.DESCEND_BREAK).count();
+		assertEquals(4, descendCount,
+				"Own scaffold discount should cause companion to cleanly dismantle all 4 scaffold blocks down to ground");
+	}
+
 	private static void assertPathNeverTouchesHazard(TestGridTerrain terrain, PathResult res) {
 		for (MoveStep step : res.steps()) {
 			assertFalse(terrain.cellAt(step.x(), step.y(), step.z()) == CellType.HAZARD,

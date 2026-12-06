@@ -7,6 +7,7 @@ import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.api.bt.CompanionSensor;
 import com.soulmate.api.request.CompanionRequestHandler;
+import com.soulmate.api.tactical.TacticalAdvisor;
 import com.soulmate.api.task.CompanionTaskDefinition;
 
 public final class SoulMateRegistriesImpl implements SoulMateRegistries {
@@ -19,6 +20,7 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 	private final SkinSourceRegistry skinSources = new SkinSourceRegistry();
 	private final CompanionTaskRegistry tasks = new CompanionTaskRegistry();
 	private final RequestHandlerRegistry requests = new RequestHandlerRegistry();
+	private final TacticalAdvisorRegistry tacticalAdvisors = new TacticalAdvisorRegistry();
 
 	public static SoulMateRegistriesImpl instance() {
 		return INSTANCE;
@@ -59,6 +61,11 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 		requests.register(requestHandler);
 	}
 
+	@Override
+	public void registerTacticalAdvisor(TacticalAdvisor advisor) {
+		tacticalAdvisors.register(advisor);
+	}
+
 	public BehaviorBranchRegistry behaviorBranches() {
 		return behaviorBranches;
 	}
@@ -85,5 +92,9 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 
 	public RequestHandlerRegistry requests() {
 		return requests;
+	}
+
+	public TacticalAdvisorRegistry tacticalAdvisors() {
+		return tacticalAdvisors;
 	}
 }

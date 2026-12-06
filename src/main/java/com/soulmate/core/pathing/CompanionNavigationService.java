@@ -26,6 +26,7 @@ public final class CompanionNavigationService {
 	private static final int NODES_PER_SERVER_TICK = 128;
 
 	private final CompanionEntity companion;
+	private final ScaffoldTracker scaffolds = new ScaffoldTracker();
 	private final AStarPathExecutor executor;
 
 	private AStarPathfinder.Goal activeGoal;
@@ -34,13 +35,27 @@ public final class CompanionNavigationService {
 	private double activeSpeed = 1.12;
 	private boolean activeAllowModifyTerrain = false;
 	private boolean trackingOwner = false;
+	private boolean lastJobFailed = false;
+	private String lastTacticalNote = "idle";
 	private long lastPlanGameTime = Long.MIN_VALUE;
 	private long lastParticleGameTime = Long.MIN_VALUE;
 	private boolean pathDebugEnabled = false;
 
 	public CompanionNavigationService(CompanionEntity companion) {
 		this.companion = companion;
-		this.executor = new AStarPathExecutor(companion);
+		this.executor = new AStarPathExecutor(companion, scaffolds);
+	}
+
+	public ScaffoldTracker scaffolds() {
+		return scaffolds;
+	}
+
+	public void setLastTacticalNote(String note) {
+		this.lastTacticalNote = (note == null || note.isBlank()) ? "idle" : note;
+	}
+
+	public String lastTacticalNote() {
+		return lastTacticalNote;
 	}
 
 	public boolean isPathDebugEnabled() {
@@ -62,8 +77,10 @@ public final class CompanionNavigationService {
 			if (result.status() != PathResult.Status.IN_PROGRESS) {
 				activeJob = null;
 				if (result.isFound() && !result.steps().isEmpty()) {
+					lastJobFailed = false;
 					executor.setPath(result.steps(), activeSpeed, level.getGameTime());
 				} else if (!result.isFound()) {
+					lastJobFailed = true;
 					executor.clearPath();
 				}
 			}
@@ -126,18 +143,26 @@ public final class CompanionNavigationService {
 			}
 			activeJob = null;
 			if (result.isFound()) {
+				lastJobFailed = false;
 				if (result.steps().isEmpty()) {
 					return PathStepStatus.ARRIVED;
 				}
 				executor.setPath(result.steps(), speed, level.getGameTime());
 				return PathStepStatus.MOVING;
 			}
+			lastJobFailed = false;
+			activeGoal = null;
 			executor.clearPath();
 			return PathStepStatus.UNREACHABLE;
 		}
 
 		if (executor.hasActivePath()) {
 			return PathStepStatus.MOVING;
+		}
+		if (lastJobFailed) {
+			lastJobFailed = false;
+			activeGoal = null;
+			return PathStepStatus.UNREACHABLE;
 		}
 
 		// Path finished executing — verify arrival or replan once
@@ -186,6 +211,7 @@ public final class CompanionNavigationService {
 		activeGoal = null;
 		activeJob = null;
 		trackingOwner = false;
+		lastJobFailed = false;
 		executor.clearPath();
 	}
 
@@ -231,17 +257,20 @@ public final class CompanionNavigationService {
 		}
 		return String.format(
 				Locale.ROOT,
-				"%s | steps=%d (rem=%d) | expanded=%d | %.2fms | debugParticles=%s",
+				"%s | steps=%d (rem=%d) | expanded=%d | %.2fms | scaffolds=%d | tactical=%s | debugParticles=%s",
 				lastResult.status(),
 				lastResult.steps().size(),
 				executor.remainingSteps().size(),
 				lastResult.expandedNodes(),
 				lastResult.elapsedMillis(),
+				scaffolds.size(),
+				lastTacticalNote,
 				pathDebugEnabled ? "on" : "off");
 	}
 
 	private void startJob(ServerLevel level, AStarPathfinder.Goal goal, boolean allowModifyTerrain) {
 		lastPlanGameTime = level.getGameTime();
+		lastJobFailed = false;
 		MinecraftTerrainView terrain = new MinecraftTerrainView(companion, level);
 		BlockPos3i start = resolveStartPos(level);
 		activeJob = new AStarPathfinder.BudgetedJob(terrain, start, goal, buildCapabilities(allowModifyTerrain));
@@ -308,7 +337,7 @@ public final class CompanionNavigationService {
 				case DROP_DOWN -> ParticleTypes.MYCELIUM;
 				case SWIM -> ParticleTypes.SPLASH;
 				case OPEN_DOOR, OPEN_GATE, ACTIVATE_DOOR -> ParticleTypes.ENCHANT;
-				case PLACE_BRIDGE, PILLAR_UP, BREAK_WALK -> ParticleTypes.FLAME;
+				case PLACE_BRIDGE, PILLAR_UP, BREAK_WALK, DESCEND_BREAK -> ParticleTypes.FLAME;
 			};
 			level.sendParticles(particle, step.x() + 0.5, step.y() + 0.35, step.z() + 0.5, 1, 0.05, 0.05, 0.05, 0.0);
 		}

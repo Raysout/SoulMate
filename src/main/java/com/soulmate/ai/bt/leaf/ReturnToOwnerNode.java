@@ -28,7 +28,7 @@ public final class ReturnToOwnerNode implements BtNode {
 			reset();
 			return BtStatus.FAILURE;
 		}
-		if (view.distanceToOwnerSq() <= stopDistSq) {
+		if (!view.isStandingOnOwnScaffold() && view.distanceToOwnerSq() <= stopDistSq) {
 			view.stopNavigation();
 			reset();
 			return BtStatus.SUCCESS;

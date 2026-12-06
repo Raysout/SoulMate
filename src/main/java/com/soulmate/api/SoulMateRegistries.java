@@ -6,6 +6,7 @@ import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.api.bt.CompanionSensor;
 import com.soulmate.api.request.CompanionRequestHandler;
+import com.soulmate.api.tactical.TacticalAdvisor;
 import com.soulmate.api.task.CompanionTaskDefinition;
 
 /**
@@ -25,4 +26,6 @@ public interface SoulMateRegistries {
 	void registerTask(CompanionTaskDefinition taskDefinition);
 
 	void registerRequestHandler(CompanionRequestHandler requestHandler);
+
+	void registerTacticalAdvisor(TacticalAdvisor advisor);
 }

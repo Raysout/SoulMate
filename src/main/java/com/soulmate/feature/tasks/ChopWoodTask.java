@@ -20,6 +20,8 @@ import com.soulmate.api.task.TaskParamSpec;
 import com.soulmate.core.util.BudgetedBlockScanner;
 import net.minecraft.resources.Identifier;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -60,6 +62,7 @@ public final class ChopWoodTask {
 		private final BtNode deliverStep;
 
 		private BudgetedScanCursor scanCursor;
+		private final Deque<BlockPos3i> activeTreeQueue = new ArrayDeque<>();
 		private final Set<BlockPos3i> unreachableLogs = new HashSet<>();
 		private Map<String, Integer> initialBagSnapshot;
 		private BlockPos3i currentTarget;
@@ -70,12 +73,12 @@ public final class ChopWoodTask {
 		ChopWoodLoopNode(int targetCount) {
 			this.targetCount = targetCount;
 			this.harvestOneStep = new SequenceNode(List.of(
-					new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 4.8, 1.12, 140L, true, true),
+					new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 4.8, 1.12, 240L, true, true),
 					new BreakBlockNode(CompanionMemoryKeys.TASK_TARGET_POS, false, true),
 					new PickupNearbyItemsNode(4.5)
 			));
 			this.deliverStep = new SequenceNode(List.of(
-					new ReturnToOwnerNode(3.2, 1.15, 160L),
+					new ReturnToOwnerNode(3.2, 1.15, 260L),
 					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "#minecraft:logs", "Finished chopping wood")
 			));
 		}
@@ -95,18 +98,30 @@ public final class ChopWoodTask {
 			}
 
 			if (currentTarget == null) {
-				// 1. Continue chopping the same tree trunk immediately (zero scanning delay!)
-				if (lastChoppedTarget != null) {
+				// 1. Drain the connected tree-trunk queue (bottom-to-top) so tall trunks & branches are felled completely
+				while (!activeTreeQueue.isEmpty() && currentTarget == null) {
+					BlockPos3i queued = activeTreeQueue.pollFirst();
+					if (!unreachableLogs.contains(queued) && !view.isBlockAirOrReplaceable(queued.x(), queued.y(), queued.z())) {
+						currentTarget = queued;
+						ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
+					}
+				}
+
+				// 2. Fallback: adjacent log of the last chopped block
+				if (currentTarget == null && lastChoppedTarget != null) {
 					Optional<BlockPos3i> adjacent = view.findAdjacentNaturalLog(lastChoppedTarget);
 					if (adjacent.isPresent() && !unreachableLogs.contains(adjacent.get())) {
-						currentTarget = adjacent.get();
-						ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
+						enqueueTreeLogs(view, adjacent.get());
+						currentTarget = activeTreeQueue.pollFirst();
+						if (currentTarget != null) {
+							ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
+						}
 					} else {
 						lastChoppedTarget = null;
 					}
 				}
 
-				// 2. Otherwise scan outward, skipping any already-marked unreachable logs immediately within budget
+				// 3. Otherwise scan outward, queueing the entire connected trunk of the first discovered tree
 				if (currentTarget == null) {
 					if (scanCursor == null) {
 						scanCursor = new BudgetedScanCursor(
@@ -121,8 +136,11 @@ public final class ChopWoodTask {
 							break;
 						}
 						if (!unreachableLogs.contains(found.get())) {
-							currentTarget = found.get();
-							ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
+							enqueueTreeLogs(view, found.get());
+							currentTarget = activeTreeQueue.pollFirst();
+							if (currentTarget != null) {
+								ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
+							}
 						}
 					}
 					if (currentTarget == null) {
@@ -162,6 +180,15 @@ public final class ChopWoodTask {
 			return BtStatus.RUNNING;
 		}
 
+		private void enqueueTreeLogs(CompanionView view, BlockPos3i seed) {
+			activeTreeQueue.clear();
+			for (BlockPos3i log : view.collectConnectedTreeLogs(seed, 48)) {
+				if (!unreachableLogs.contains(log)) {
+					activeTreeQueue.addLast(log);
+				}
+			}
+		}
+
 		@Override
 		public void onStop(BtContext ctx) {
 			harvestOneStep.onStop(ctx);
@@ -169,6 +196,7 @@ public final class ChopWoodTask {
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
 			scanCursor = null;
+			activeTreeQueue.clear();
 			initialBagSnapshot = null;
 			currentTarget = null;
 			lastChoppedTarget = null;

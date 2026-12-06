@@ -1,6 +1,7 @@
 package com.soulmate.core.pathing;
 
 import com.soulmate.ai.pathing.AStarPathfinder;
+import com.soulmate.ai.pathing.PathCosts;
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.pathing.CellType;
 import com.soulmate.api.pathing.TerrainView;
@@ -42,12 +43,20 @@ import java.util.Optional;
 public final class MinecraftTerrainView implements TerrainView {
 	private final CompanionEntity companion;
 	private final ServerLevel level;
+	private final ScaffoldTracker scaffolds;
+	private final long gameTime;
 	private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 	private final Map<Long, CellType> cache = new HashMap<>(512);
 
 	public MinecraftTerrainView(CompanionEntity companion, ServerLevel level) {
+		this(companion, level, companion.navigationService().scaffolds());
+	}
+
+	public MinecraftTerrainView(CompanionEntity companion, ServerLevel level, ScaffoldTracker scaffolds) {
 		this.companion = companion;
 		this.level = level;
+		this.scaffolds = scaffolds;
+		this.gameTime = level.getGameTime();
 	}
 
 	@Override
@@ -149,6 +158,10 @@ public final class MinecraftTerrainView implements TerrainView {
 		}
 		if (state.requiresCorrectToolForDrops() && !hasHarvestTool(state)) {
 			return Double.POSITIVE_INFINITY;
+		}
+		// Companion's own temporary pillar/bridge blocks are heavily discounted so it cleans up behind itself
+		if (scaffolds != null && scaffolds.contains(x, y, z, gameTime)) {
+			return PathCosts.SCAFFOLD_BREAK_COST;
 		}
 		// Leaves/foliage are fast and safe to clear when walking through dense forests/jungles
 		if (state.is(BlockTags.LEAVES)) {

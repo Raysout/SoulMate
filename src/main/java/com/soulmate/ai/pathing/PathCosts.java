@@ -21,6 +21,8 @@ public final class PathCosts {
 	public static final double PLACE_BRIDGE = 7.50;
 	public static final double BREAK_WALK_BASE = 8.00;
 	public static final double PILLAR_UP = 9.00;
+	public static final double DESCEND_BREAK_BASE = 6.50;
+	public static final double SCAFFOLD_BREAK_COST = 0.35;
 	public static final double HAZARD_ADJACENT_PENALTY = 0.80;
 
 	private PathCosts() {

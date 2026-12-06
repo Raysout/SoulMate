@@ -6,6 +6,7 @@ import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.util.CompanionWorldOps;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.component.SwingAnimation;
@@ -16,6 +17,7 @@ import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -51,6 +53,7 @@ public final class AStarPathExecutor {
 	private static final long CLOSE_SAFETY_TIMEOUT_TICKS = 80L;
 
 	private final CompanionEntity companion;
+	private final ScaffoldTracker scaffolds;
 	private final List<PendingClose> pendingCloses = new ArrayList<>(4);
 
 	private List<MoveStep> steps = List.of();
@@ -61,8 +64,9 @@ public final class AStarPathExecutor {
 	private BlockPos activeBreakPos = null;
 	private float breakProgress = 0.0f;
 
-	public AStarPathExecutor(CompanionEntity companion) {
+	public AStarPathExecutor(CompanionEntity companion, ScaffoldTracker scaffolds) {
 		this.companion = companion;
+		this.scaffolds = scaffolds;
 	}
 
 	public void setPath(List<MoveStep> newSteps, double speed, long gameTime) {
@@ -123,6 +127,7 @@ public final class AStarPathExecutor {
 		}
 		MoveStep.Kind kind = steps.get(stepIndex).kind();
 		if (kind == MoveStep.Kind.PILLAR_UP
+				|| kind == MoveStep.Kind.DESCEND_BREAK
 				|| kind == MoveStep.Kind.PLACE_BRIDGE
 				|| kind == MoveStep.Kind.ACTIVATE_DOOR) {
 			return true;
@@ -147,7 +152,10 @@ public final class AStarPathExecutor {
 		}
 
 		MoveStep step = steps.get(stepIndex);
-		if (now - stepStartedTick > MAX_STEP_STALL_TICKS && step.kind() != MoveStep.Kind.BREAK_WALK) {
+		if (now - stepStartedTick > MAX_STEP_STALL_TICKS
+				&& step.kind() != MoveStep.Kind.BREAK_WALK
+				&& step.kind() != MoveStep.Kind.DESCEND_BREAK
+				&& activeBreakPos == null) {
 			clearPath();
 			return ExecState.NEEDS_REPLAN;
 		}
@@ -175,8 +183,12 @@ public final class AStarPathExecutor {
 		boolean actionPending = isActionPending(level, step);
 		boolean requireLanding = step.kind() == MoveStep.Kind.STEP_UP
 				|| step.kind() == MoveStep.Kind.PILLAR_UP
-				|| step.kind() == MoveStep.Kind.JUMP_GAP;
-		boolean upwardStep = requireLanding || step.kind() == MoveStep.Kind.BREAK_WALK;
+				|| step.kind() == MoveStep.Kind.JUMP_GAP
+				|| step.kind() == MoveStep.Kind.DESCEND_BREAK;
+		boolean upwardStep = step.kind() == MoveStep.Kind.STEP_UP
+				|| step.kind() == MoveStep.Kind.PILLAR_UP
+				|| step.kind() == MoveStep.Kind.JUMP_GAP
+				|| step.kind() == MoveStep.Kind.BREAK_WALK;
 		boolean verticalArrived = upwardStep
 				? (companion.getY() >= ty - 0.18 && companion.getY() <= ty + 0.85)
 				: (Math.abs(dy) <= 0.65);
@@ -314,7 +326,7 @@ public final class AStarPathExecutor {
 				if (step.interactPos() != null) {
 					BlockPos placePos = toBlockPos(step.interactPos());
 					if (level.getBlockState(placePos).getCollisionShape(level, placePos).isEmpty()) {
-						if (!placeBlockFromBag(level, placePos)) {
+						if (!placeBlockFromBag(level, placePos, now)) {
 							clearPath();
 							return ExecState.NEEDS_REPLAN;
 						}
@@ -326,6 +338,15 @@ public final class AStarPathExecutor {
 				if (step.interactPos() == null) {
 					advanceStep(now);
 					return ExecState.EXECUTING;
+				}
+				if (step.secondaryPos() != null) {
+					BlockPos overheadPos = toBlockPos(step.secondaryPos());
+					if (!level.getBlockState(overheadPos).getCollisionShape(level, overheadPos).isEmpty()) {
+						ExecState overheadBreak = breakSingleTarget(level, overheadPos, false);
+						if (overheadBreak != ExecState.COMPLETED) {
+							return overheadBreak;
+						}
+					}
 				}
 				BlockPos underPos = toBlockPos(step.interactPos());
 				double cx = underPos.getX() + 0.5;
@@ -350,7 +371,7 @@ public final class AStarPathExecutor {
 						}
 						return ExecState.EXECUTING;
 					}
-					if (!placeBlockFromBag(level, underPos)) {
+					if (!placeBlockFromBag(level, underPos, now)) {
 						clearPath();
 						return ExecState.NEEDS_REPLAN;
 					}
@@ -371,6 +392,41 @@ public final class AStarPathExecutor {
 				} else {
 					companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
 				}
+			}
+			case DESCEND_BREAK -> {
+				if (step.interactPos() == null) {
+					advanceStep(now);
+					return ExecState.EXECUTING;
+				}
+				BlockPos floorPos = toBlockPos(step.interactPos());
+				if (!level.getBlockState(floorPos).getCollisionShape(level, floorPos).isEmpty()) {
+					if (isAnyPlayerStandingOn(level, floorPos)) {
+						clearPath();
+						return ExecState.NEEDS_REPLAN;
+					}
+					double cx = floorPos.getX() + 0.5;
+					double cz = floorPos.getZ() + 0.5;
+					double hSq = (cx - companion.getX()) * (cx - companion.getX())
+							+ (cz - companion.getZ()) * (cz - companion.getZ());
+					if (hSq > 0.30 * 0.30 && companion.onGround()) {
+						companion.getMoveControl().setWantedPosition(cx, companion.getY(), cz, moveSpeed);
+						return ExecState.EXECUTING;
+					}
+					Vec3 vel = companion.getDeltaMovement();
+					companion.setDeltaMovement(
+							clamp((cx - companion.getX()) * 0.30, -0.08, 0.08),
+							vel.y,
+							clamp((cz - companion.getZ()) * 0.30, -0.08, 0.08));
+					ExecState breakState = breakSingleTarget(level, floorPos, true);
+					if (breakState != ExecState.COMPLETED) {
+						return breakState;
+					}
+				}
+				Vec3 vel = companion.getDeltaMovement();
+				companion.setDeltaMovement(
+						clamp((tx - companion.getX()) * 0.25, -0.08, 0.08),
+						vel.y,
+						clamp((tz - companion.getZ()) * 0.25, -0.08, 0.08));
 			}
 		}
 		return ExecState.EXECUTING;
@@ -418,6 +474,16 @@ public final class AStarPathExecutor {
 			clearBreakState();
 			return ExecState.COMPLETED;
 		}
+		return breakSingleTarget(level, target, false);
+	}
+
+	private ExecState breakSingleTarget(ServerLevel level, BlockPos target, boolean lookOffsetForward) {
+		if (level.getBlockState(target).getCollisionShape(level, target).isEmpty()) {
+			if (target.equals(activeBreakPos)) {
+				clearBreakState();
+			}
+			return ExecState.COMPLETED;
+		}
 		if (!target.equals(activeBreakPos)) {
 			clearBreakState();
 			activeBreakPos = target;
@@ -430,13 +496,24 @@ public final class AStarPathExecutor {
 			clearPath();
 			return ExecState.NEEDS_REPLAN;
 		}
-		companion.getLookControl().setLookAt(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5, 24.0f, 85.0f);
+		if (lookOffsetForward) {
+			double yawRad = Math.toRadians(companion.getYHeadRot());
+			companion.getLookControl().setLookAt(
+					target.getX() + 0.5 - Math.sin(yawRad) * 0.30,
+					target.getY() + 0.90,
+					target.getZ() + 0.5 + Math.cos(yawRad) * 0.30,
+					20.0f, 85.0f);
+		} else {
+			companion.getLookControl().setLookAt(
+					target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5, 24.0f, 85.0f);
+		}
 		companion.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
 		breakProgress += perTick;
 		if (breakProgress >= 1.0f) {
 			level.destroyBlockProgress(companion.getId(), target, -1);
 			CompanionWorldOps.breakBlockWithDrops(companion, level, target);
-			CompanionWorldOps.pickupNearbyItems(companion, level, 3.0, false);
+			scaffolds.remove(target);
+			CompanionWorldOps.pickupNearbyItems(companion, level, 3.2, false);
 			activeBreakPos = null;
 			breakProgress = 0.0f;
 			stepStartedTick = level.getGameTime();
@@ -445,6 +522,16 @@ public final class AStarPathExecutor {
 		int stage = Math.min(9, Math.max(0, (int) (breakProgress * 10.0f)));
 		level.destroyBlockProgress(companion.getId(), target, stage);
 		return ExecState.EXECUTING;
+	}
+
+	private static boolean isAnyPlayerStandingOn(ServerLevel level, BlockPos blockPos) {
+		AABB topBox = new AABB(blockPos).expandTowards(0.0, 1.0, 0.0);
+		for (ServerPlayer player : level.players()) {
+			if (!player.isSpectator() && player.getBoundingBox().intersects(topBox)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private BlockPos resolveNextBreakTarget(ServerLevel level, MoveStep step) {
@@ -501,7 +588,16 @@ public final class AStarPathExecutor {
 	private boolean isActionPending(ServerLevel level, MoveStep step) {
 		return switch (step.kind()) {
 			case BREAK_WALK -> resolveNextBreakTarget(level, step) != null;
-			case PILLAR_UP, PLACE_BRIDGE -> step.interactPos() != null
+			case DESCEND_BREAK -> step.interactPos() != null
+					&& !level.getBlockState(toBlockPos(step.interactPos()))
+							.getCollisionShape(level, toBlockPos(step.interactPos())).isEmpty();
+			case PILLAR_UP -> (step.secondaryPos() != null
+					&& !level.getBlockState(toBlockPos(step.secondaryPos()))
+							.getCollisionShape(level, toBlockPos(step.secondaryPos())).isEmpty())
+					|| (step.interactPos() != null
+							&& level.getBlockState(toBlockPos(step.interactPos()))
+									.getCollisionShape(level, toBlockPos(step.interactPos())).isEmpty());
+			case PLACE_BRIDGE -> step.interactPos() != null
 					&& level.getBlockState(toBlockPos(step.interactPos()))
 							.getCollisionShape(level, toBlockPos(step.interactPos())).isEmpty();
 			case OPEN_DOOR -> step.interactPos() != null && !isDoorOpen(level, toBlockPos(step.interactPos()));
@@ -521,7 +617,7 @@ public final class AStarPathExecutor {
 		return !(st.getBlock() instanceof FenceGateBlock) || st.getValue(FenceGateBlock.OPEN);
 	}
 
-	private boolean placeBlockFromBag(ServerLevel level, BlockPos pos) {
+	private boolean placeBlockFromBag(ServerLevel level, BlockPos pos, long gameTime) {
 		Optional<BlockState> blockOpt = companion.inventory().consumePlaceableBlock(companion);
 		if (blockOpt.isEmpty()) {
 			return false;
@@ -530,6 +626,7 @@ public final class AStarPathExecutor {
 		level.setBlock(pos, placed, Block.UPDATE_ALL);
 		level.playSound(null, pos, placed.getSoundType().getPlaceSound(), SoundSource.BLOCKS, 0.8f, 1.0f);
 		companion.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
+		scaffolds.recordPlaced(pos, gameTime);
 		return true;
 	}
 

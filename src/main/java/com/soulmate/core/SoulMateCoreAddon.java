@@ -7,6 +7,7 @@ import com.soulmate.ai.bt.leaf.FollowOwnerNode;
 import com.soulmate.ai.bt.leaf.IdleLookAroundNode;
 import com.soulmate.ai.bt.leaf.SurvivalNode;
 import com.soulmate.ai.sensor.OwnerSensor;
+import com.soulmate.ai.tactical.GatherScaffoldBlocksAdvisor;
 import com.soulmate.api.SoulMateAddon;
 import com.soulmate.api.SoulMateRegistries;
 import com.soulmate.api.appearance.GenderProfile;
@@ -62,6 +63,9 @@ public final class SoulMateCoreAddon implements SoulMateAddon {
 		registries.registerRequestHandler(new AskForItemRequest());
 		registries.registerRequestHandler(new AskForHelpRequest());
 		registries.registerRequestHandler(new AskToGatherRequest());
+
+		// Core tactical mini-brain advisors (dogfooded via SoulMateRegistries)
+		registries.registerTacticalAdvisor(new GatherScaffoldBlocksAdvisor());
 
 		registries.registerVoicePack(new VoicePack(
 				ProfileComponent.VOICE_MALE_DEFAULT,

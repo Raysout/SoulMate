@@ -306,3 +306,31 @@
 ### Полировка A* #4: Привязка взгляда Друга к игроку / конечной точке маршрута
 - **По предложению пользователя:** в `CompanionNavigationService.tickSteering` добавлена 20 Hz привязка взгляда `updateDestinationGaze(level)` — при следовании взгляд держится на глазах владельца (`owner.getEyeY()`), при выполнении приказа — на конечной точке/блоке `activeGoal` (уступая приоритет ломаемому блоку, пока `executor.isActivelyBreaking()`), при этом `CompanionEntity.lookControl` ограничивает поворот шеи естественными `±65°` от корпуса.
 - **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL`** (47 JUnit 5 тестов, полный прогон реального клиента, 0 ошибок мода).
+
+---
+
+## 2026-12-06 — Ядро «Мини-мозга» (Фаза A): Тактические советники + вертикальное строительство и безопасный спуск без урона от падения
+
+### Что реализовано (100% оригинальный код на базе ядра SoulMate)
+1. **Расширение ядра 3D A* (`MoveStep.Kind.DESCEND_BREAK` + `PILLAR_UP` сквозь листву):**
+   - `MoveStep`, `PathCosts`, `TerrainAnalyzer`:
+     - `PILLAR_UP` научился проламывать мягкую листву/блоки прямо над головой (`(x, y+2, z)` с `breakCost <= 3.0`, сохраняя цель в `secondaryPos`), чтобы Друг мог строиться вверх сквозь густую крону деревьев.
+     - Добавлен безопасный вертикальный спуск `DESCEND_BREAK` — Друг ломает блок прямо под ногами, только если ниже нет `HAZARD`/`FENCE` и безопасная площадка/вода находится в пределах `<= maxDropHeight` (0 урона от падения). На естественных скалах ломается минимум блоков до высоты безопасного прыжка (`<= 3`), а собственные временные подпорки (`SCAFFOLD_BREAK_COST = 0.35`, `base = 0.45`) разбираются сверху вниз полностью, чтобы не оставлять земляные столбы в мире и возвращать блоки в рюкзак.
+2. **Учёт собственных подпорок и исполнение (`ScaffoldTracker` + `AStarPathExecutor` + `CompanionNavigationService`):**
+   - `ScaffoldTracker`: кольцевой буфер до 24 блоков с TTL 2400 тиков, фиксирующий блоки, поставленные самим Другом (`PILLAR_UP` / `PLACE_BRIDGE`).
+   - `MinecraftTerrainView`: выдаёт скидку `SCAFFOLD_BREAK_COST = 0.35` для собственных подпорок.
+   - `AStarPathExecutor`: в `PILLAR_UP` сначала сбивает `secondaryPos` (листву над головой), затем прыгает и ставит блок под ноги; в `DESCEND_BREAK` проверяет, что на блоке не стоит игрок (`isAnyPlayerStandingOn`), центрируется, ломает блок под ногами (со смещённым вперёд взглядом против `atan2(0,0)`-спина головы) и дожидается приземления `onGround()`.
+   - `CompanionNavigationService`: исправлено немедленное возвращение `PathStepStatus.UNREACHABLE`, если многотиковый поиск A* завершился неудачей во время `tickSteering()`; в `/companion debug` добавлены поля `scaffolds=<n> | tactical=<note>`.
+3. **Реестр тактических советников (`TacticalAdvisorRegistry`) и `GatherScaffoldBlocksAdvisor`:**
+   - Публичный API в `com.soulmate.api.tactical.*` (`TacticalAdvisor`, `TacticalContext`, `TacticalPlan`) + `SoulMateRegistries.tacticalAdvisors()` + dogfooding-регистрация в `SoulMateCoreAddon`.
+   - `GatherScaffoldBlocksAdvisor` (приоритет `100`): когда цель находится на высоте `dy >= 4`, а в сумке не хватает строительных блоков, ищет безопасный природный блок земли/дёрна в радиусе 6 блоков (под открытым небом, без соседней жидкости, не под ногами игрока и не под ногами Друга) и формирует план `GATHER_SCAFFOLD(pos, 1..4)`.
+4. **Интеграция в BT-узлы (`MoveToPosNode`, `ChopWoodTask`, `FollowOwnerNode`, `ReturnToOwnerNode`):**
+   - `MoveToPosNode`: при `UNREACHABLE` запрашивает `consultTacticalAdvisors(target)`, при получении `GATHER_SCAFFOLD` сам подходит, выкапывает 1–4 безопасных блока земли, подбирает дроп и продолжает путь к исходной высокой цели через `PILLAR_UP`.
+   - `ChopWoodTask`: добавлена очередь связанного ствола `activeTreeQueue` (`collectConnectedTreeLogs`, ограниченный BFS до 48 брёвен одного вида снизу вверх), чтобы высокие берёзы/дубы срубались полностью без висячих верхушек.
+   - `ReturnToOwnerNode` и `FollowOwnerNode`: при нахождении на собственной подпорке (`isStandingOnOwnScaffold()`) Друг сначала разбирает столб и спускается на землю перед сдачей ресурсов или остановкой.
+
+### Проверки
+- **JUnit 5 (`.\gradlew.bat test --no-daemon`):** **53 теста** (добавлены 4 теста в `AStarPathfinderTest` и 2 теста в `TacticalPlannerTest`) — **`BUILD SUCCESSFUL`**.
+- **Реальный клиент Minecraft 26.3 (`.\gradlew.bat build runClientGameTest --no-daemon`):** **`BUILD SUCCESSFUL`**, 0 ошибок мода.
+  - `[TacticalGameTest] Tall 7-block birch tree + canopy pillar + safe descent verified: topAir=true, hp=20.0/20.0, ownerBirch=7, nav=FOUND | steps=2 (rem=0) | expanded=3 | 0.10ms | scaffolds=0 | tactical=gather_scaffold(3 earth)` (пройдено за ~7 секунд при 0 строительных блоков на старте!).
+  - `[TacticalGameTest] 6-block pillar DESCEND_BREAK verified: hp=20.0/20.0, companionY=-60, surfY=-60` (спуск с 6-блокового столба с 0 урона от падения за ~4 секунды!).
