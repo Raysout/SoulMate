@@ -62,8 +62,8 @@ src/main/java/com/soulmate/
 │   ├── bt/
 │   │   ├── engine/                       // BehaviorTreeRunner (LOD-троттлинг + delta-time), Blackboard, BtDebugger
 │   │   ├── composite/                    // SelectorNode, SequenceNode, ParallelNode, PrioritySelectorNode
-│   │   ├── decorator/                    // CooldownNode, TimeoutNode, ConditionGuardNode, InverterNode, RepeatUntilNode
-│   │   ├── leaf/                         // Атомарные листья: MoveToPosNode, BreakBlockNode, PickupNearbyItemsNode, LookAtOwnerNode, FollowOwnerNode, EatFoodNode...
+│   │   ├── decorator/                    // CooldownNode, TimeoutNode
+│   │   ├── leaf/                         // Атомарные листья: MoveToPosNode, BreakBlockNode, CollectDropsNode, ReturnToOwnerNode, DepositOrOfferItemsNode, FollowOwnerNode...
 │   │   └── RootCompanionTreeFactory.java // Динамическая сборка главного дерева из BehaviorBranchRegistry
 │   └── sensor/                           // Периодические сенсоры мира (обновляют Blackboard по расписанию)
 ├── registry/                             // Центральные реестры (ключи — namespace ID)
@@ -98,18 +98,19 @@ src/main/java/com/soulmate/
 ├── config/                               // Конфиг мода (LOD, бюджет сканера, ai.mode, endpoint, геймплейные флаги)
 ├── command/                              // Команды отладки (/companion debug, /companion recall, /companion task, /companion reset)
 ├── compat/                               // Изолированная опциональная совместимость (common)
-│   └── gender/                           // WildfireGenderCompat.java (только при наличии мода)
+│   └── gender/                           // WildfireGenderCompat (mod_id "female_gender_mod"), FemaleGenderCompatConfig (JSON)
 
 src/client/java/com/soulmate/client/      // Строго клиентский код (splitEnvironmentSourceSets() в Loom!)
 ├── SoulMateClientMod.java
+├── compat/gender/                        // WildfireGenderBridge (zero-compile-dep MethodHandle мост к Female Gender Mod 5.0.0+)
 ├── render/
 │   ├── CompanionEntityRenderer.java      // Базовый рендер гуманоида (classic + slim + все внешние слои)
 │   ├── CompanionVisualLayerRegistry.java // Расширяемый реестр слоёв модели
 │   └── layers/
-│       ├── BuiltinFemaleChestLayer.java  // Встроенный настраиваемый женский слой (учитывает броню)
-│       └── FemaleGenderCompatLayer.java  // Мост к Wildfire's Female Gender Mod
+│       ├── BuiltinFemaleChestLayer.java  // Встроенный настраиваемый женский слой (уступает при активном мосте FGM)
+│       └── FemaleGenderCompatLayer.java  // Делегирует рендер нативным GenderLayer + GenderArmorLayer мода Female Gender Mod
 ├── skin/                                 // AsyncSkinManager (кэш DynamicTexture по SHA-256, валидация 64x64, slim/wide)
-└── screen/                               // OnboardingScreen, CompanionMenuScreen, SkillTreeScreen, SkinPickerScreen
+└── screen/                               // OnboardingScreen, FemaleGenderCompatScreen, CompanionMenuScreen
 ```
 
 ---

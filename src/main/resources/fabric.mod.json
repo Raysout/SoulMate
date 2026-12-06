@@ -25,5 +25,8 @@
     "minecraft": "~26.3",
     "java": ">=25",
     "fabric-api": "*"
+  },
+  "suggests": {
+    "female_gender_mod": ">=5.0.0"
   }
 }

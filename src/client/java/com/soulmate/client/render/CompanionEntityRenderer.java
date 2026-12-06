@@ -2,6 +2,7 @@ package com.soulmate.client.render;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.soulmate.api.appearance.GenderProfile;
+import com.soulmate.client.compat.gender.WildfireGenderBridge;
 import com.soulmate.client.network.SoulMateClientNetworking;
 import com.soulmate.client.skin.AsyncSkinManager;
 import com.soulmate.core.component.ProfileComponent;
@@ -70,6 +71,7 @@ public final class CompanionEntityRenderer
 		state.skinModelType = profile.skinRef().modelType();
 		state.femaleModel = gender.femaleModel();
 		state.wearingChestplate = !entity.getItemBySlot(EquipmentSlot.CHEST).isEmpty();
+		WildfireGenderBridge.prepareRenderState(entity, state, partialTick);
 	}
 
 	@Override

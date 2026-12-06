@@ -9,6 +9,7 @@ import com.soulmate.api.appearance.VoiceEvent;
 import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.client.audio.CustomVoiceAudioPlayer;
 import com.soulmate.client.skin.AsyncSkinManager;
+import com.soulmate.compat.gender.WildfireGenderCompat;
 import com.soulmate.core.audio.CustomVoicePackLoader;
 import com.soulmate.core.audio.SoulMateSounds;
 import com.soulmate.core.component.ProfileComponent;
@@ -54,6 +55,7 @@ public final class OnboardingScreen extends Screen {
 	private EditBox nameBox;
 	private EditBox skinInputBox;
 	private Button genderButton;
+	private Button genderCompatButton;
 	private Button voiceButton;
 	private Button skinSourceButton;
 	private Button skinModelButton;
@@ -117,9 +119,21 @@ public final class OnboardingScreen extends Screen {
 		addRenderableWidget(this.nameBox);
 		y += 26;
 
+		boolean genderCompatActive = WildfireGenderCompat.isBridgeActive();
+		int genderBtnW = genderCompatActive ? 156 : panelW;
 		this.genderButton = addRenderableWidget(Button.builder(genderLabel(), btn -> cycleGender())
-				.bounds(left, y, panelW, 20)
+				.bounds(left, y, genderBtnW, 20)
 				.build());
+		if (genderCompatActive) {
+			this.genderCompatButton = addRenderableWidget(Button.builder(
+							Component.translatable("screen.soulmate.onboarding.gender_compat"),
+							btn -> this.minecraft.gui.setScreen(new FemaleGenderCompatScreen(this)))
+					.bounds(left + 160, y, 80, 20)
+					.build());
+			this.genderCompatButton.active = genders.get(genderIndex).femaleModel();
+		} else {
+			this.genderCompatButton = null;
+		}
 		y += 24;
 
 		this.voiceButton = addRenderableWidget(Button.builder(voiceLabel(), btn -> cycleVoice())
@@ -170,6 +184,9 @@ public final class OnboardingScreen extends Screen {
 			}
 		}
 		genderButton.setMessage(genderLabel());
+		if (genderCompatButton != null) {
+			genderCompatButton.active = selected.femaleModel();
+		}
 		voiceButton.setMessage(voiceLabel());
 		skinModelButton.setMessage(skinModelLabel());
 	}
