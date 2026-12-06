@@ -39,6 +39,7 @@ public final class CompanionCommands {
 				.then(Commands.literal("customize").executes(CompanionCommands::runCustomize))
 				.then(Commands.literal("menu").executes(CompanionCommands::runMenu))
 				.then(Commands.literal("inventory").executes(CompanionCommands::runInventory))
+				.then(Commands.literal("pathdebug").executes(CompanionCommands::runPathDebug))
 				.then(Commands.literal("cancel").executes(CompanionCommands::runCancel))
 				.then(Commands.literal("voices").executes(CompanionCommands::runVoices))
 				.then(Commands.literal("ask")
@@ -100,6 +101,7 @@ public final class CompanionCommands {
 			sb.append("  Status: ").append(dbg.lastStatus())
 					.append(" | LOD: ").append(dbg.currentLodInterval()).append("t")
 					.append(" | dt: ").append(dbg.lastDeltaTicks()).append("t\n");
+			sb.append("  AStar: ").append(companion.navigationService().debugSummary()).append('\n');
 			Map<Identifier, String> bb = runner.blackboard().snapshot(gameTime);
 			sb.append("  Blackboard (").append(bb.size()).append("): ").append(bb);
 		} else {
@@ -160,6 +162,21 @@ public final class CompanionCommands {
 			return 0;
 		}
 		return companion.openInventoryMenu(player) ? 1 : 0;
+	}
+
+	private static int runPathDebug(CommandContext<CommandSourceStack> ctx) {
+		ServerPlayer player = ctx.getSource().getPlayer();
+		if (player == null) {
+			return 0;
+		}
+		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).ensureCompanionForPlayer(player);
+		if (companion == null) {
+			return 0;
+		}
+		boolean enabled = companion.navigationService().togglePathDebug();
+		ctx.getSource().sendSuccess(
+				() -> Component.literal("[SoulMate] A* path debug particles: " + (enabled ? "ON" : "OFF")), false);
+		return 1;
 	}
 
 	private static int runCancel(CommandContext<CommandSourceStack> ctx) {

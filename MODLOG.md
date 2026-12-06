@@ -203,3 +203,23 @@
 - **Причина (по отчёту пользователя):** `DepositOrOfferItemsNode` вызывал `transferCollectedToOwner`, который сбрасывал все не-инструментальные предметы из сумки Друга после завершения `ChopWoodTask` / `FindFoodTask` / `MineBlocksTask` (включая `AskToGatherRequest`).
 - **Фикс:** добавлены `CompanionView.snapshotInventoryCounts()` и `offerGainedItemsToOwner(beforeCounts, optionalItemSpec)` (реализовано через `InventoryComponent.transferGainedToOwner`). Все 3 задачи снимают снимок сумки при старте и отдают владельцу **только новодобытые предметы** (`#minecraft:logs` для `ChopWoodTask`, `food` для `FindFoodTask`, любые новые дропы для `MineBlocksTask`), оставляя всё прежнее содержимое рюкзака нетронутым.
 - **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — `BUILD SUCCESSFUL` (23 JUnit 5 теста; в реальном клиенте подтверждено `beef=2, keptBagBread=2` — ранее лежавший в сумке хлеб остался у Друга).
+
+---
+
+## 2026-12-06 — Ядровый 3D-алгоритм A* и анализатор местности (Core Navigation Engine)
+
+### Что реализовано и проверено
+- **Чистый Pure-Java модуль `com.soulmate.api.pathing` + `com.soulmate.ai.pathing`:**
+  - `CellType` (9 классов местности: `AIR`, `SOLID`, `WATER`, `HAZARD`, `FENCE`, `WOODEN_DOOR`, `FENCE_GATE`, `IRON_DOOR`, `CLIMBABLE`), `MoveStep` (13 явных действий: `WALK`, `DIAGONAL`, `STEP_UP`, `DROP_DOWN`, `JUMP_GAP`, `SWIM`, `CLIMB`, `OPEN_DOOR`, `OPEN_GATE`, `ACTIVATE_DOOR`, `PLACE_BRIDGE`, `PILLAR_UP`, `BREAK_WALK`), `PathCapabilities`, `PathResult`, `PathStepStatus`, `TerrainView`.
+  - `PathCosts` (явная таблица весов + штраф близости к лаве/опасностям) и `TerrainAnalyzer` (проверка 2-блочного роста, запрет диагонального срезания углов, безопасные спуски ≤ 3 блока, запрет прыжка над лавой, учёт точного запаса блоков для `PLACE_BRIDGE`/`PILLAR_UP`, защита сундуков/бедрока/кроватей при `BREAK_WALK`).
+  - `AStarPathfinder` + возобновляемый `BudgetedJob` (`long`-упаковка координат, допустимая 3D Octile-эвристика, цели по точке и по досягаемости от глаз `eyeY` + `lineOfSight`).
+- **Адаптер мира и 20 Hz исполнитель (`com.soulmate.core.pathing`):**
+  - `MinecraftTerrainView` (локальный кэш `CellType`, `MutableBlockPos`, поиск ближайшей кнопки/рычага `findDoorActivator` рядом с железной дверью).
+  - `AStarPathExecutor` (плавное движение, прыжки через 1-блочные ямы, плавание, лестницы, открывание деревянных дверей, калиток и железных дверей через кнопки/рычаги с **гарантированным закрытием за собой** после выхода из проёма, установка строительных блоков из сумки для мостов/столбов, честное проламывание преград с трещинами и выбором инструмента).
+  - `CompanionNavigationService` — встроен в `CompanionEntity` как **основной движок навигации** для `MoveToPosNode`, `FollowOwnerNode`, `ReturnToOwnerNode` и `CompanionWorldOps.isPathReachable` (64 узла/серверный тик без фризов TPS); добавлена команда `/companion pathdebug` (частицы маршрута) и метрики `AStar:` в `/companion debug`.
+- **Проверки:**
+  - JUnit 5: **45 тестов** (включая **22 новых теста** в `AStarPathfinderTest` на ASCII 3D-картах — стены, U-ловушки, диагональные углы, холмы, обрывы, ямы, низкие потолки, реки/мосты, лава, заборы, калитки, деревянные и железные двери с кнопкой/рычагом, мосты над лавой, столбы вверх, проламывание тупика, закрытая пещера, многотиковый бюджет).
+  - Реальный клиент `.\gradlew.bat build runClientGameTest --no-daemon`: **`BUILD SUCCESSFUL`**, 0 ошибок мода:
+    - Полоса препятствий #1 (`FenceGate`): Друг открыл калитку, зашёл в загон за арбузом, вернулся к игроку и **закрыл калитку за собой** (`melons=2, gateClosed=true`).
+    - Полоса препятствий #2 (`IronDoor + Lever`): Друг переключил рычаг рядом с железной дверью в бедроковой комнате, прошёл внутрь, добыл `emerald_block` и принёс игроку (`ownerEmeraldBlocks=1`).
+    - Проверена команда `/companion pathdebug` + вся регрессия Этапов 1–4.

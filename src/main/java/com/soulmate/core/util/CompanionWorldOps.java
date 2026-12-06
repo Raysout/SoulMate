@@ -166,21 +166,8 @@ public final class CompanionWorldOps {
 				&& hasLineOfSightToBlock(entity, level, targetPos, true)) {
 			return true;
 		}
-		Path path = entity.getNavigation().createPath(targetPos, 1);
-		if (path == null) {
-			return false;
-		}
-		if (path.canReach()) {
-			return true;
-		}
-		Node end = path.getEndNode();
-		if (end == null) {
-			return false;
-		}
-		double dx = (end.x + 0.5) - (targetPos.getX() + 0.5);
-		double dy = (end.y + 0.5) - (targetPos.getY() + 0.5);
-		double dz = (end.z + 0.5) - (targetPos.getZ() + 0.5);
-		return dx * dx + dy * dy + dz * dz <= maxEndDistSq;
+		return entity.navigationService().isReachable(
+				level, targetPos.getX(), targetPos.getY(), targetPos.getZ(), Math.sqrt(maxEndDistSq), false);
 	}
 
 	public static boolean isSafeWildFoodAnimal(ServerLevel level, Animal animal) {

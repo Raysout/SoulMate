@@ -184,9 +184,13 @@ src/client/java/com/soulmate/client/      // Строго клиентский �
 - **Публичные интерфейсы `com.soulmate.api.*`:**
   - `CompanionView`, `SoulMateRegistries`, `SoulMateEvents` (`onCompanionSpawned`, `onCompanionDied`, `onTaskStarted`, `onTaskCompleted`, `onTaskFailed`, `onRequestHandled`)
   - `bt`: `BtNode`, `BtContext`, `BtBlackboard`, `MemoryKey<T>`, `BehaviorBranch`, `CompanionSensor`, `BlockPos3i`, `BudgetedScanCursor`, `FoodTarget`
+  - `pathing`: `CellType`, `MoveStep` (13 явных типов переходов), `PathCapabilities`, `PathResult`, `PathStepStatus`, `TerrainView`
   - `task`: `CompanionTaskDefinition`, `TaskParamSpec`, `TaskInstance`
   - `request`: `CompanionRequestHandler`, `RequestContext`, `RequestInstance`, `RequestResult`, `ActiveRequest`
   - `appearance`: `GenderProfile`, `VoicePack`, `VoiceEvent`, `SkinModelType`, `SkinRef`, `SkinSource`
+- **Ядровая 3D A* навигация (`com.soulmate.ai.pathing.*` + `com.soulmate.core.pathing.*`):**
+  - Pure-Java ядро: `PathCosts`, `TerrainAnalyzer` (анализ 2-блочного роста, углов, обрывов ≤ 3, опасностей, дверей/калиток/кнопок/рычагов, мостов, столбов, проламывания), `AStarPathfinder` + `BudgetedJob` (64 узла/серверный тик, 3D Octile-эвристика, `long`-упаковка координат).
+  - Интеграция в ядро: `MinecraftTerrainView` (кэш + `MutableBlockPos`), `AStarPathExecutor` (плавное 20 Hz исполнение, авто-закрытие дверей/калиток/рычагов за собой), `CompanionNavigationService` (основная навигация для `MoveToPosNode`, `FollowOwnerNode`, `ReturnToOwnerNode`, `FindFoodTask`, диагностика в `/companion debug` и частицы `/companion pathdebug`).
 - **Реестр `BehaviorBranchRegistry`:**
   - `soulmate:survival` (приоритет `100`, `SurvivalNode`)
   - `soulmate:active_request` (приоритет `200`, `ActiveRequestBranchNode`)

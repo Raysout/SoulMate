@@ -1,0 +1,240 @@
+package com.soulmate.core.pathing;
+
+import com.soulmate.ai.pathing.AStarPathfinder;
+import com.soulmate.api.bt.BlockPos3i;
+import com.soulmate.api.pathing.MoveStep;
+import com.soulmate.api.pathing.PathCapabilities;
+import com.soulmate.api.pathing.PathResult;
+import com.soulmate.api.pathing.PathStepStatus;
+import com.soulmate.core.entity.CompanionEntity;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Core navigation service embedded in SoulMate's kernel: owns budgeted 3D A* planning,
+ * smooth 20 Hz path execution via {@link AStarPathExecutor}, replanning, and {@code /companion pathdebug} particles.
+ */
+public final class CompanionNavigationService {
+	private static final long REPLAN_COOLDOWN_TICKS = 10L;
+	private static final long PARTICLE_INTERVAL_TICKS = 6L;
+	private static final int NODES_PER_SERVER_TICK = 64;
+
+	private final CompanionEntity companion;
+	private final AStarPathExecutor executor;
+
+	private AStarPathfinder.Goal activeGoal;
+	private AStarPathfinder.BudgetedJob activeJob;
+	private PathResult lastResult;
+	private double activeSpeed = 1.12;
+	private boolean activeAllowModifyTerrain = false;
+	private long lastPlanGameTime = Long.MIN_VALUE;
+	private long lastParticleGameTime = Long.MIN_VALUE;
+	private boolean pathDebugEnabled = false;
+
+	public CompanionNavigationService(CompanionEntity companion) {
+		this.companion = companion;
+		this.executor = new AStarPathExecutor(companion);
+	}
+
+	public boolean isPathDebugEnabled() {
+		return pathDebugEnabled;
+	}
+
+	public boolean togglePathDebug() {
+		pathDebugEnabled = !pathDebugEnabled;
+		return pathDebugEnabled;
+	}
+
+	/**
+	 * Smooth 20 Hz tick called from {@link CompanionEntity#customServerAiStep(ServerLevel)}.
+	 */
+	public void tickSteering(ServerLevel level) {
+		if (activeJob != null) {
+			PathResult result = activeJob.step(NODES_PER_SERVER_TICK);
+			lastResult = result;
+			if (result.status() != PathResult.Status.IN_PROGRESS) {
+				activeJob = null;
+				if (result.isFound() && !result.steps().isEmpty()) {
+					executor.setPath(result.steps(), activeSpeed, level.getGameTime());
+				} else if (!result.isFound()) {
+					executor.clearPath();
+				}
+			}
+		}
+
+		AStarPathExecutor.ExecState state = executor.tick(level);
+		if (state == AStarPathExecutor.ExecState.NEEDS_REPLAN && activeGoal != null) {
+			long now = level.getGameTime();
+			if (now - lastPlanGameTime >= REPLAN_COOLDOWN_TICKS) {
+				startJob(level, activeGoal, activeAllowModifyTerrain);
+			}
+		}
+		if (pathDebugEnabled && executor.hasActivePath()) {
+			long now = level.getGameTime();
+			if (now - lastParticleGameTime >= PARTICLE_INTERVAL_TICKS) {
+				lastParticleGameTime = now;
+				spawnDebugParticles(level, executor.remainingSteps());
+			}
+		}
+	}
+
+	public PathStepStatus stepNavigateToGoal(
+			ServerLevel level,
+			AStarPathfinder.Goal goal,
+			double speed,
+			boolean allowModifyTerrain) {
+		this.activeSpeed = speed;
+		this.activeAllowModifyTerrain = allowModifyTerrain;
+
+		MinecraftTerrainView liveTerrain = new MinecraftTerrainView(companion, level);
+		if (goal.isSatisfied(liveTerrain, companion.getBlockX(), companion.getBlockY(), companion.getBlockZ())) {
+			clear();
+			return PathStepStatus.ARRIVED;
+		}
+
+		boolean goalChanged = activeGoal == null || !activeGoal.equals(goal);
+		if (goalChanged) {
+			activeGoal = goal;
+			executor.clearPath();
+			startJob(level, goal, allowModifyTerrain);
+		}
+
+		if (activeJob != null) {
+			PathResult result = activeJob.step(PathCapabilities.FULL_DEFAULT.budgetPerStep());
+			lastResult = result;
+			if (result.status() == PathResult.Status.IN_PROGRESS) {
+				return PathStepStatus.PLANNING;
+			}
+			activeJob = null;
+			if (result.isFound()) {
+				if (result.steps().isEmpty()) {
+					return PathStepStatus.ARRIVED;
+				}
+				executor.setPath(result.steps(), speed, level.getGameTime());
+				return PathStepStatus.MOVING;
+			}
+			executor.clearPath();
+			return PathStepStatus.UNREACHABLE;
+		}
+
+		if (executor.hasActivePath()) {
+			return PathStepStatus.MOVING;
+		}
+
+		// Path finished executing — verify arrival or replan once
+		if (goal.isSatisfied(liveTerrain, companion.getBlockX(), companion.getBlockY(), companion.getBlockZ())) {
+			clear();
+			return PathStepStatus.ARRIVED;
+		}
+		long now = level.getGameTime();
+		if (now - lastPlanGameTime >= REPLAN_COOLDOWN_TICKS) {
+			startJob(level, goal, allowModifyTerrain);
+			return PathStepStatus.PLANNING;
+		}
+		return PathStepStatus.MOVING;
+	}
+
+	public PathStepStatus stepNavigateToOwner(ServerLevel level, ServerPlayer owner, double stopDistance, double speed) {
+		BlockPos3i ownerFloor = projectOwnerFloor(level, owner);
+		AStarPathfinder.Goal goal = AStarPathfinder.Goal.near(
+				ownerFloor.x(), ownerFloor.y(), ownerFloor.z(), stopDistance);
+		// Replan only when owner moved >= 2 blocks from previous goal target
+		if (activeGoal != null && (executor.hasActivePath() || activeJob != null)) {
+			int dx = goal.targetX() - activeGoal.targetX();
+			int dy = goal.targetY() - activeGoal.targetY();
+			int dz = goal.targetZ() - activeGoal.targetZ();
+			if (dx * dx + dy * dy + dz * dz < 4) {
+				return activeJob != null ? PathStepStatus.PLANNING : PathStepStatus.MOVING;
+			}
+		}
+		return stepNavigateToGoal(level, goal, speed, true);
+	}
+
+	public boolean isReachable(ServerLevel level, int targetX, int targetY, int targetZ, double reachRadius, boolean allowBreak) {
+		MinecraftTerrainView terrain = new MinecraftTerrainView(companion, level);
+		PathCapabilities caps = buildCapabilities(allowBreak).withBudget(600, 600);
+		BlockPos3i start = new BlockPos3i(companion.getBlockX(), companion.getBlockY(), companion.getBlockZ());
+		AStarPathfinder.Goal goal = AStarPathfinder.Goal.blockReach(targetX, targetY, targetZ, reachRadius, false, true);
+		PathResult res = AStarPathfinder.findPath(terrain, start, goal, caps);
+		lastResult = res;
+		return res.isFound();
+	}
+
+	public void clear() {
+		activeGoal = null;
+		activeJob = null;
+		executor.clearPath();
+	}
+
+	public boolean isActive() {
+		return activeJob != null || executor.hasActivePath();
+	}
+
+	public String debugSummary() {
+		if (lastResult == null) {
+			return "idle";
+		}
+		return String.format(
+				Locale.ROOT,
+				"%s | steps=%d (rem=%d) | expanded=%d | %.2fms | debugParticles=%s",
+				lastResult.status(),
+				lastResult.steps().size(),
+				executor.remainingSteps().size(),
+				lastResult.expandedNodes(),
+				lastResult.elapsedMillis(),
+				pathDebugEnabled ? "on" : "off");
+	}
+
+	private void startJob(ServerLevel level, AStarPathfinder.Goal goal, boolean allowModifyTerrain) {
+		lastPlanGameTime = level.getGameTime();
+		MinecraftTerrainView terrain = new MinecraftTerrainView(companion, level);
+		BlockPos3i start = new BlockPos3i(companion.getBlockX(), companion.getBlockY(), companion.getBlockZ());
+		activeJob = new AStarPathfinder.BudgetedJob(terrain, start, goal, buildCapabilities(allowModifyTerrain));
+	}
+
+	private PathCapabilities buildCapabilities(boolean allowModifyTerrain) {
+		int placeable = allowModifyTerrain ? companion.inventory().countPlaceableBlocks() : 0;
+		return PathCapabilities.FULL_DEFAULT
+				.withBreakBlocks(allowModifyTerrain)
+				.withPlaceBlocks(placeable);
+	}
+
+	private static BlockPos3i projectOwnerFloor(ServerLevel level, ServerPlayer owner) {
+		int x = owner.getBlockX();
+		int y = owner.getBlockY();
+		int z = owner.getBlockZ();
+		if (owner.onGround() || owner.isInWater()) {
+			return new BlockPos3i(x, y, z);
+		}
+		net.minecraft.core.BlockPos.MutableBlockPos cursor = new net.minecraft.core.BlockPos.MutableBlockPos(x, y, z);
+		int minY = Math.max(level.getMinY(), y - 20);
+		while (cursor.getY() > minY) {
+			if (!level.getBlockState(cursor).getCollisionShape(level, cursor).isEmpty()) {
+				return new BlockPos3i(x, cursor.getY() + 1, z);
+			}
+			cursor.setY(cursor.getY() - 1);
+		}
+		return new BlockPos3i(x, y, z);
+	}
+
+	private static void spawnDebugParticles(ServerLevel level, List<MoveStep> steps) {
+		int limit = Math.min(steps.size(), 24);
+		for (int i = 0; i < limit; i++) {
+			MoveStep step = steps.get(i);
+			ParticleOptions particle = switch (step.kind()) {
+				case WALK, DIAGONAL -> ParticleTypes.HAPPY_VILLAGER;
+				case STEP_UP, JUMP_GAP, CLIMB -> ParticleTypes.CRIT;
+				case DROP_DOWN -> ParticleTypes.MYCELIUM;
+				case SWIM -> ParticleTypes.SPLASH;
+				case OPEN_DOOR, OPEN_GATE, ACTIVATE_DOOR -> ParticleTypes.ENCHANT;
+				case PLACE_BRIDGE, PILLAR_UP, BREAK_WALK -> ParticleTypes.FLAME;
+			};
+			level.sendParticles(particle, step.x() + 0.5, step.y() + 0.35, step.z() + 0.5, 1, 0.05, 0.05, 0.05, 0.0);
+		}
+	}
+}

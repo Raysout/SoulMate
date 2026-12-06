@@ -24,6 +24,7 @@ import com.soulmate.api.bt.BtStatus;
 import com.soulmate.api.bt.BudgetedScanCursor;
 import com.soulmate.api.bt.FoodTarget;
 import com.soulmate.api.bt.MemoryKey;
+import com.soulmate.api.pathing.PathStepStatus;
 import com.soulmate.api.request.ActiveRequest;
 import com.soulmate.api.task.TaskInstance;
 import com.soulmate.registry.BehaviorBranchRegistry;
@@ -246,6 +247,14 @@ public class BehaviorTreeEngineTest {
 
 		@Override public void navigateTo(double tx, double ty, double tz, double speed) { navigating = true; }
 		@Override public boolean navigateToOwner(double speed) { navigating = true; return true; }
+
+		@Override
+		public PathStepStatus stepAStarToBlock(
+				int bx, int by, int bz, double reach, double speed,
+				boolean requireLos, boolean allowThroughLeaves, boolean allowModify) {
+			return PathStepStatus.MOVING;
+		}
+
 		@Override public void stopNavigation() { navigating = false; }
 		@Override public boolean isNavigating() { return navigating; }
 		@Override public void lookAt(double tx, double ty, double tz) { lookedAtCount++; }

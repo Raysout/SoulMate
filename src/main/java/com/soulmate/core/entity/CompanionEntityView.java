@@ -1,11 +1,13 @@
 package com.soulmate.core.entity;
 
+import com.soulmate.ai.pathing.AStarPathfinder;
 import com.soulmate.api.CompanionView;
 import com.soulmate.api.appearance.VoiceEvent;
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.bt.BudgetedScanCursor;
 import com.soulmate.api.bt.FoodTarget;
 import com.soulmate.api.event.SoulMateEvents;
+import com.soulmate.api.pathing.PathStepStatus;
 import com.soulmate.api.request.ActiveRequest;
 import com.soulmate.api.task.TaskInstance;
 import com.soulmate.core.audio.CompanionVoiceService;
@@ -104,28 +106,45 @@ final class CompanionEntityView implements CompanionView {
 	@Override
 	public boolean navigateToOwner(double speedModifier) {
 		ServerPlayer owner = resolveOwner();
-		if (owner == null || owner.level() != entity.level()) {
+		if (owner == null || !(entity.level() instanceof ServerLevel level) || owner.level() != level) {
 			return false;
 		}
 		entity.clearLookTarget();
-		if (owner.onGround() || owner.isInWater()) {
-			return entity.getNavigation().moveTo(owner, speedModifier);
-		}
-		ServerLevel level = (ServerLevel) entity.level();
-		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos(
-				owner.getBlockX(), owner.getBlockY(), owner.getBlockZ());
-		int minY = Math.max(level.getMinY(), cursor.getY() - 24);
-		while (cursor.getY() > minY) {
-			if (!level.getBlockState(cursor).getCollisionShape(level, cursor).isEmpty()) {
-				return entity.getNavigation().moveTo(owner.getX(), cursor.getY() + 1.0, owner.getZ(), speedModifier);
-			}
-			cursor.setY(cursor.getY() - 1);
-		}
-		return entity.getNavigation().moveTo(owner, speedModifier);
+		entity.getNavigation().stop();
+		PathStepStatus status = entity.navigationService().stepNavigateToOwner(level, owner, 2.5, speedModifier);
+		return status != PathStepStatus.UNREACHABLE;
 	}
 
-	@Override public void stopNavigation() { entity.getNavigation().stop(); }
-	@Override public boolean isNavigating() { return entity.getNavigation().isInProgress(); }
+	@Override
+	public PathStepStatus stepAStarToBlock(
+			int x,
+			int y,
+			int z,
+			double reachDistance,
+			double speedModifier,
+			boolean requireLineOfSight,
+			boolean allowThroughLeaves,
+			boolean allowModifyTerrain) {
+		if (!(entity.level() instanceof ServerLevel level)) {
+			return PathStepStatus.UNREACHABLE;
+		}
+		entity.clearLookTarget();
+		entity.getNavigation().stop();
+		AStarPathfinder.Goal goal = AStarPathfinder.Goal.blockReach(
+				x, y, z, reachDistance, requireLineOfSight, allowThroughLeaves);
+		return entity.navigationService().stepNavigateToGoal(level, goal, speedModifier, allowModifyTerrain);
+	}
+
+	@Override
+	public void stopNavigation() {
+		entity.getNavigation().stop();
+		entity.navigationService().clear();
+	}
+
+	@Override
+	public boolean isNavigating() {
+		return entity.getNavigation().isInProgress() || entity.navigationService().isActive();
+	}
 	@Override public void lookAt(double x, double y, double z) { entity.setSmoothLookTarget(x, y, z, 12L); }
 	@Override public void swingHand() { entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT); }
 

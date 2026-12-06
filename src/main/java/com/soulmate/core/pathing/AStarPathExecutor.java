@@ -1,0 +1,428 @@
+package com.soulmate.core.pathing;
+
+import com.soulmate.api.bt.BlockPos3i;
+import com.soulmate.api.pathing.MoveStep;
+import com.soulmate.core.entity.CompanionEntity;
+import com.soulmate.core.util.CompanionWorldOps;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.component.SwingAnimation;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.ButtonBlock;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Smooth 20 Hz physical executor for 3D A* {@link MoveStep} plans.
+ * Handles walking, jumping, gap leaping, swimming, climbing, doors, fence gates, buttons/levers
+ * (automatically closing doors, gates, and levers behind the companion), block bridging, pillaring, and obstacle breaking.
+ */
+public final class AStarPathExecutor {
+	public enum ExecState {
+		IDLE,
+		EXECUTING,
+		COMPLETED,
+		NEEDS_REPLAN
+	}
+
+	private enum CloseKind {
+		WOODEN_DOOR,
+		FENCE_GATE,
+		LEVER
+	}
+
+	private record PendingClose(BlockPos actionPos, BlockPos clearancePos, CloseKind kind, long openedAtTick) {
+	}
+
+	private static final double ARRIVAL_HORIZ_SQ = 0.45 * 0.45;
+	private static final double CLOSE_CLEAR_DIST_SQ = 1.55 * 1.55;
+	private static final long MAX_STEP_STALL_TICKS = 45L;
+	private static final long CLOSE_SAFETY_TIMEOUT_TICKS = 80L;
+
+	private final CompanionEntity companion;
+	private final List<PendingClose> pendingCloses = new ArrayList<>(4);
+
+	private List<MoveStep> steps = List.of();
+	private int stepIndex = 0;
+	private double moveSpeed = 1.12;
+	private long stepStartedTick = 0L;
+	private boolean jumpTriggered = false;
+	private BlockPos activeBreakPos = null;
+	private float breakProgress = 0.0f;
+
+	public AStarPathExecutor(CompanionEntity companion) {
+		this.companion = companion;
+	}
+
+	public void setPath(List<MoveStep> newSteps, double speed, long gameTime) {
+		clearBreakState();
+		this.steps = newSteps != null ? List.copyOf(newSteps) : List.of();
+		this.stepIndex = 0;
+		this.moveSpeed = speed;
+		this.stepStartedTick = gameTime;
+		this.jumpTriggered = false;
+		companion.clearLookTarget();
+	}
+
+	public void clearPath() {
+		clearBreakState();
+		this.steps = List.of();
+		this.stepIndex = 0;
+		this.jumpTriggered = false;
+	}
+
+	public boolean hasActivePath() {
+		return stepIndex < steps.size();
+	}
+
+	public List<MoveStep> remainingSteps() {
+		return stepIndex < steps.size() ? steps.subList(stepIndex, steps.size()) : List.of();
+	}
+
+	/**
+	 * Must be called every server tick (20 Hz) for smooth movement and guaranteed door/gate/lever closing behind.
+	 */
+	public ExecState tick(ServerLevel level) {
+		long now = level.getGameTime();
+		tickPendingCloses(level, now);
+
+		if (stepIndex >= steps.size()) {
+			return ExecState.IDLE;
+		}
+
+		MoveStep step = steps.get(stepIndex);
+		if (now - stepStartedTick > MAX_STEP_STALL_TICKS && step.kind() != MoveStep.Kind.BREAK_WALK) {
+			clearPath();
+			return ExecState.NEEDS_REPLAN;
+		}
+
+		// Check arrival at current waypoint
+		double tx = step.x() + 0.5;
+		double ty = step.y();
+		double tz = step.z() + 0.5;
+		double dx = tx - companion.getX();
+		double dy = ty - companion.getY();
+		double dz = tz - companion.getZ();
+		double horizSq = dx * dx + dz * dz;
+
+		if (horizSq <= ARRIVAL_HORIZ_SQ && Math.abs(dy) <= 0.65 && activeBreakPos == null) {
+			advanceStep(now);
+			if (stepIndex >= steps.size()) {
+				return ExecState.COMPLETED;
+			}
+			step = steps.get(stepIndex);
+		}
+
+		return executeStep(level, step, now);
+	}
+
+	private ExecState executeStep(ServerLevel level, MoveStep step, long now) {
+		double tx = step.x() + 0.5;
+		double ty = step.y();
+		double tz = step.z() + 0.5;
+
+		switch (step.kind()) {
+			case WALK, DIAGONAL, DROP_DOWN -> {
+				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
+			}
+			case STEP_UP -> {
+				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
+				if (companion.onGround() && companion.getY() < ty - 0.1) {
+					companion.getJumpControl().jump();
+				}
+			}
+			case JUMP_GAP -> {
+				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed * 1.08);
+				double dx = tx - companion.getX();
+				double dz = tz - companion.getZ();
+				double dist = Math.sqrt(dx * dx + dz * dz);
+				if (!jumpTriggered && companion.onGround() && dist <= 1.85 && dist >= 0.75) {
+					jumpTriggered = true;
+					companion.getJumpControl().jump();
+					companion.setDeltaMovement(
+							(dx / dist) * 0.28,
+							Math.max(companion.getDeltaMovement().y, 0.44),
+							(dz / dist) * 0.28);
+				}
+			}
+			case SWIM -> {
+				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
+				if (companion.isInWater() || (companion.onGround() && companion.getY() < ty - 0.1)) {
+					companion.getJumpControl().jump();
+				}
+			}
+			case CLIMB -> {
+				double dx = tx - companion.getX();
+				double dz = tz - companion.getZ();
+				double vy = ty > companion.getY() ? 0.22 : -0.18;
+				companion.setDeltaMovement(clamp(dx * 0.25, -0.18, 0.18), vy, clamp(dz * 0.25, -0.18, 0.18));
+			}
+			case OPEN_DOOR -> {
+				if (step.interactPos() != null) {
+					openWoodenDoor(level, toBlockPos(step.interactPos()), now);
+				}
+				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
+			}
+			case OPEN_GATE -> {
+				if (step.interactPos() != null) {
+					openFenceGate(level, toBlockPos(step.interactPos()), now);
+				}
+				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
+			}
+			case ACTIVATE_DOOR -> {
+				if (step.interactPos() != null && step.secondaryPos() != null) {
+					BlockPos actPos = toBlockPos(step.interactPos());
+					BlockPos doorPos = toBlockPos(step.secondaryPos());
+					if (!isDoorOpen(level, doorPos)) {
+						if (companion.distanceToSqr(actPos.getX() + 0.5, actPos.getY() + 0.5, actPos.getZ() + 0.5) > 10.24) {
+							companion.getMoveControl().setWantedPosition(
+									actPos.getX() + 0.5, companion.getY(), actPos.getZ() + 0.5, moveSpeed);
+							return ExecState.EXECUTING;
+						}
+						activateRedstoneForDoor(level, actPos, doorPos, now);
+					}
+				}
+				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
+			}
+			case PLACE_BRIDGE -> {
+				if (step.interactPos() != null) {
+					BlockPos placePos = toBlockPos(step.interactPos());
+					if (level.getBlockState(placePos).getCollisionShape(level, placePos).isEmpty()) {
+						if (!placeBlockFromBag(level, placePos)) {
+							clearPath();
+							return ExecState.NEEDS_REPLAN;
+						}
+					}
+				}
+				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
+			}
+			case PILLAR_UP -> {
+				if (step.interactPos() == null) {
+					advanceStep(now);
+					return ExecState.EXECUTING;
+				}
+				BlockPos underPos = toBlockPos(step.interactPos());
+				double cx = underPos.getX() + 0.5;
+				double cz = underPos.getZ() + 0.5;
+				double hSq = (cx - companion.getX()) * (cx - companion.getX())
+						+ (cz - companion.getZ()) * (cz - companion.getZ());
+				if (hSq > 0.35 * 0.35) {
+					companion.getMoveControl().setWantedPosition(cx, companion.getY(), cz, moveSpeed);
+					return ExecState.EXECUTING;
+				}
+				if (level.getBlockState(underPos).getCollisionShape(level, underPos).isEmpty()) {
+					if (companion.getY() < underPos.getY() + 0.90) {
+						if (companion.onGround()) {
+							companion.getJumpControl().jump();
+							companion.setDeltaMovement(0.0, 0.44, 0.0);
+						}
+						return ExecState.EXECUTING;
+					}
+					if (!placeBlockFromBag(level, underPos)) {
+						clearPath();
+						return ExecState.NEEDS_REPLAN;
+					}
+				}
+				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
+			}
+			case BREAK_WALK -> {
+				ExecState breakState = handleBreakStep(level, step);
+				if (breakState != ExecState.COMPLETED) {
+					return breakState;
+				}
+				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
+			}
+		}
+		return ExecState.EXECUTING;
+	}
+
+	private ExecState handleBreakStep(ServerLevel level, MoveStep step) {
+		BlockPos target = resolveNextBreakTarget(level, step);
+		if (target == null) {
+			clearBreakState();
+			return ExecState.COMPLETED;
+		}
+		if (!target.equals(activeBreakPos)) {
+			clearBreakState();
+			activeBreakPos = target;
+			breakProgress = 0.0f;
+			companion.inventory().equipBestToolFor(companion, level.getBlockState(target));
+		}
+		float perTick = companion.asView().destroyProgressPerTick(target.getX(), target.getY(), target.getZ());
+		if (perTick <= 0.0f) {
+			clearBreakState();
+			clearPath();
+			return ExecState.NEEDS_REPLAN;
+		}
+		companion.setSmoothLookTarget(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5, 6L);
+		companion.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
+		breakProgress += perTick;
+		if (breakProgress >= 1.0f) {
+			level.destroyBlockProgress(companion.getId(), target, -1);
+			CompanionWorldOps.breakBlockWithDrops(companion, level, target);
+			CompanionWorldOps.pickupNearbyItems(companion, level, 3.0, false);
+			activeBreakPos = null;
+			breakProgress = 0.0f;
+			stepStartedTick = level.getGameTime();
+			return ExecState.EXECUTING;
+		}
+		int stage = Math.min(9, Math.max(0, (int) (breakProgress * 10.0f)));
+		level.destroyBlockProgress(companion.getId(), target, stage);
+		return ExecState.EXECUTING;
+	}
+
+	private BlockPos resolveNextBreakTarget(ServerLevel level, MoveStep step) {
+		if (step.interactPos() != null) {
+			BlockPos p1 = toBlockPos(step.interactPos());
+			if (!level.getBlockState(p1).getCollisionShape(level, p1).isEmpty()) {
+				return p1;
+			}
+		}
+		if (step.secondaryPos() != null) {
+			BlockPos p2 = toBlockPos(step.secondaryPos());
+			if (!level.getBlockState(p2).getCollisionShape(level, p2).isEmpty()) {
+				return p2;
+			}
+		}
+		return null;
+	}
+
+	private void openWoodenDoor(ServerLevel level, BlockPos doorPos, long now) {
+		BlockState state = level.getBlockState(doorPos);
+		if (state.getBlock() instanceof DoorBlock door && door.type().canOpenByHand() && !door.isOpen(state)) {
+			door.setOpen(companion, level, state, doorPos, true);
+			companion.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
+			registerPendingClose(new PendingClose(doorPos, doorPos, CloseKind.WOODEN_DOOR, now));
+		}
+	}
+
+	private void openFenceGate(ServerLevel level, BlockPos gatePos, long now) {
+		BlockState state = level.getBlockState(gatePos);
+		if (state.getBlock() instanceof FenceGateBlock && !state.getValue(FenceGateBlock.OPEN)) {
+			level.setBlock(gatePos, state.setValue(FenceGateBlock.OPEN, true), Block.UPDATE_ALL);
+			level.gameEvent(companion, GameEvent.BLOCK_OPEN, gatePos);
+			companion.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
+			registerPendingClose(new PendingClose(gatePos, gatePos, CloseKind.FENCE_GATE, now));
+		}
+	}
+
+	private void activateRedstoneForDoor(ServerLevel level, BlockPos actPos, BlockPos doorPos, long now) {
+		BlockState state = level.getBlockState(actPos);
+		if (state.getBlock() instanceof ButtonBlock button) {
+			if (!state.getValue(ButtonBlock.POWERED)) {
+				button.press(state, level, actPos, null);
+				companion.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
+			}
+		} else if (state.getBlock() instanceof LeverBlock lever) {
+			if (!state.getValue(LeverBlock.POWERED)) {
+				lever.pull(state, level, actPos, null);
+				companion.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
+				registerPendingClose(new PendingClose(actPos, doorPos, CloseKind.LEVER, now));
+			}
+		}
+	}
+
+	private boolean isDoorOpen(ServerLevel level, BlockPos doorPos) {
+		BlockState st = level.getBlockState(doorPos);
+		return !(st.getBlock() instanceof DoorBlock door) || door.isOpen(st);
+	}
+
+	private boolean placeBlockFromBag(ServerLevel level, BlockPos pos) {
+		Optional<BlockState> blockOpt = companion.inventory().consumePlaceableBlock();
+		if (blockOpt.isEmpty()) {
+			return false;
+		}
+		BlockState placed = blockOpt.get();
+		level.setBlock(pos, placed, Block.UPDATE_ALL);
+		level.playSound(null, pos, placed.getSoundType().getPlaceSound(), SoundSource.BLOCKS, 0.8f, 1.0f);
+		companion.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
+		return true;
+	}
+
+	private void registerPendingClose(PendingClose entry) {
+		for (int i = 0; i < pendingCloses.size(); i++) {
+			if (pendingCloses.get(i).actionPos().equals(entry.actionPos())) {
+				return;
+			}
+		}
+		pendingCloses.add(entry);
+	}
+
+	private void tickPendingCloses(ServerLevel level, long now) {
+		if (pendingCloses.isEmpty()) {
+			return;
+		}
+		Iterator<PendingClose> it = pendingCloses.iterator();
+		while (it.hasNext()) {
+			PendingClose pc = it.next();
+			long age = now - pc.openedAtTick();
+			if (age < 8L) {
+				continue;
+			}
+			Vec3 clearCenter = Vec3.atCenterOf(pc.clearancePos());
+			double dx = companion.getX() - clearCenter.x;
+			double dz = companion.getZ() - clearCenter.z;
+			boolean clearOfDoorway = (dx * dx + dz * dz) >= CLOSE_CLEAR_DIST_SQ;
+			if (!clearOfDoorway && age < CLOSE_SAFETY_TIMEOUT_TICKS) {
+				continue;
+			}
+			closeNow(level, pc);
+			it.remove();
+		}
+	}
+
+	private void closeNow(ServerLevel level, PendingClose pc) {
+		BlockState state = level.getBlockState(pc.actionPos());
+		switch (pc.kind()) {
+			case WOODEN_DOOR -> {
+				if (state.getBlock() instanceof DoorBlock door && door.isOpen(state)) {
+					door.setOpen(companion, level, state, pc.actionPos(), false);
+				}
+			}
+			case FENCE_GATE -> {
+				if (state.getBlock() instanceof FenceGateBlock && state.getValue(FenceGateBlock.OPEN)) {
+					level.setBlock(pc.actionPos(), state.setValue(FenceGateBlock.OPEN, false), Block.UPDATE_ALL);
+					level.gameEvent(companion, GameEvent.BLOCK_CLOSE, pc.actionPos());
+				}
+			}
+			case LEVER -> {
+				if (state.getBlock() instanceof LeverBlock lever && state.getValue(LeverBlock.POWERED)) {
+					lever.pull(state, level, pc.actionPos(), null);
+				}
+			}
+		}
+	}
+
+	private void advanceStep(long now) {
+		stepIndex++;
+		stepStartedTick = now;
+		jumpTriggered = false;
+	}
+
+	private void clearBreakState() {
+		if (activeBreakPos != null && companion.level() instanceof ServerLevel level) {
+			level.destroyBlockProgress(companion.getId(), activeBreakPos, -1);
+		}
+		activeBreakPos = null;
+		breakProgress = 0.0f;
+	}
+
+	private static BlockPos toBlockPos(BlockPos3i p) {
+		return new BlockPos(p.x(), p.y(), p.z());
+	}
+
+	private static double clamp(double v, double min, double max) {
+		return Math.max(min, Math.min(max, v));
+	}
+}

@@ -4,6 +4,7 @@ import com.soulmate.api.appearance.VoiceEvent;
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.bt.BudgetedScanCursor;
 import com.soulmate.api.bt.FoodTarget;
+import com.soulmate.api.pathing.PathStepStatus;
 import com.soulmate.api.request.ActiveRequest;
 import com.soulmate.api.task.TaskInstance;
 import net.minecraft.resources.Identifier;
@@ -64,6 +65,16 @@ public interface CompanionView {
 	void navigateTo(double x, double y, double z, double speedModifier);
 
 	boolean navigateToOwner(double speedModifier);
+
+	PathStepStatus stepAStarToBlock(
+			int x,
+			int y,
+			int z,
+			double reachDistance,
+			double speedModifier,
+			boolean requireLineOfSight,
+			boolean allowThroughLeaves,
+			boolean allowModifyTerrain);
 
 	void stopNavigation();
 

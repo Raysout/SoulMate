@@ -19,6 +19,7 @@ import com.soulmate.core.component.InventoryComponent;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.component.RequestQueueComponent;
 import com.soulmate.core.component.TaskQueueComponent;
+import com.soulmate.core.pathing.CompanionNavigationService;
 import com.soulmate.core.state.WorldCompanionManager;
 import com.soulmate.core.util.CompanionWorldOps;
 import com.soulmate.network.SoulMateNetworking;
@@ -67,6 +68,7 @@ public final class CompanionEntity extends PathfinderMob {
 	private final InventoryComponent inventory = new InventoryComponent();
 	private final TaskQueueComponent taskQueue = new TaskQueueComponent();
 	private final RequestQueueComponent requestQueue = new RequestQueueComponent();
+	private final CompanionNavigationService navigationService = new CompanionNavigationService(this);
 	private BehaviorTreeRunner btRunner;
 	private final CompanionEntityView view = new CompanionEntityView(this);
 	private long lastPositionSyncTick = -1L;
@@ -108,6 +110,7 @@ public final class CompanionEntity extends PathfinderMob {
 	public InventoryComponent inventory() { return inventory; }
 	public TaskQueueComponent taskQueue() { return taskQueue; }
 	public RequestQueueComponent requestQueue() { return requestQueue; }
+	public CompanionNavigationService navigationService() { return navigationService; }
 	public CompanionView asView() { return view; }
 
 	public void applyProfile(ProfileComponent updated) {
@@ -196,6 +199,7 @@ public final class CompanionEntity extends PathfinderMob {
 		boolean hadActive = taskQueue.activeTask().isPresent() || requestQueue.activeRequest().isPresent();
 		taskQueue.clearAll();
 		requestQueue.clear();
+		navigationService.clear();
 		if (btRunner != null && level() instanceof ServerLevel serverLevel) {
 			btRunner.stopAll(view, serverLevel.getGameTime());
 		}
@@ -266,9 +270,10 @@ public final class CompanionEntity extends PathfinderMob {
 		}
 
 		btRunner().tick(view, gameTime);
+		navigationService.tickSteering(level);
 
 		if (hasLookTarget) {
-			if (gameTime > lookUntilGameTime || getNavigation().isInProgress()) {
+			if (gameTime > lookUntilGameTime || getNavigation().isInProgress() || navigationService.isActive()) {
 				clearLookTarget();
 			} else {
 				getLookControl().setLookAt(lookTargetX, lookTargetY, lookTargetZ, 24.0f, 85.0f);
@@ -297,6 +302,7 @@ public final class CompanionEntity extends PathfinderMob {
 	@Override
 	public void die(DamageSource damageSource) {
 		if (level() instanceof ServerLevel serverLevel && ownerUuid != null) {
+			navigationService.clear();
 			if (btRunner != null) {
 				btRunner.stopAll(view, serverLevel.getGameTime());
 			}

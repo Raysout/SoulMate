@@ -6,28 +6,31 @@ import com.soulmate.api.bt.BtContext;
 import com.soulmate.api.bt.BtNode;
 import com.soulmate.api.bt.BtStatus;
 import com.soulmate.api.bt.MemoryKey;
+import com.soulmate.api.pathing.PathStepStatus;
 
 import java.util.Optional;
 
 /**
- * Atomic BT leaf: navigates within {@code reachDistance} of a target {@link BlockPos3i} stored in Blackboard.
+ * Atomic BT leaf powered by SoulMate's core 3D A* navigation engine.
+ * Navigates within eye-height {@code reachDistance} of a target {@link BlockPos3i} stored in Blackboard,
+ * supporting doors, buttons/levers, fence gates (closing behind), jumping, swimming, bridging, pillaring, and digging.
  */
 public final class MoveToPosNode implements BtNode {
-	private static final long REPATH_INTERVAL_TICKS = 16L;
 	private static final double UNDER_TARGET_HORIZ_SQ = 2.0 * 2.0;
 	private static final long UNREACHABLE_SETTLE_TICKS = 16L;
-	private static final long STUCK_NO_PROGRESS_TICKS = 36L;
+	private static final long STUCK_NO_PROGRESS_TICKS = 60L;
 	private static final double STUCK_MIN_MOVE_SQ = 0.25 * 0.25;
 
 	private final MemoryKey<BlockPos3i> targetKey;
+	private final double reachDistance;
 	private final double reachDistSq;
 	private final double speed;
 	private final long timeoutTicks;
 	private final boolean requireLineOfSight;
 	private final boolean allowThroughLeaves;
+	private final boolean allowModifyTerrain;
 
 	private long startedAtGameTime = Long.MIN_VALUE;
-	private long lastRepathGameTime = Long.MIN_VALUE;
 	private long stalledNearTicks = 0L;
 	private long noProgressTicks = 0L;
 	private double lastPosX = Double.NaN;
@@ -35,7 +38,7 @@ public final class MoveToPosNode implements BtNode {
 	private double lastPosZ = Double.NaN;
 
 	public MoveToPosNode(MemoryKey<BlockPos3i> targetKey, double reachDistance, double speed, long timeoutTicks) {
-		this(targetKey, reachDistance, speed, timeoutTicks, false, false);
+		this(targetKey, reachDistance, speed, timeoutTicks, false, false, true);
 	}
 
 	public MoveToPosNode(
@@ -45,12 +48,25 @@ public final class MoveToPosNode implements BtNode {
 			long timeoutTicks,
 			boolean requireLineOfSight,
 			boolean allowThroughLeaves) {
+		this(targetKey, reachDistance, speed, timeoutTicks, requireLineOfSight, allowThroughLeaves, true);
+	}
+
+	public MoveToPosNode(
+			MemoryKey<BlockPos3i> targetKey,
+			double reachDistance,
+			double speed,
+			long timeoutTicks,
+			boolean requireLineOfSight,
+			boolean allowThroughLeaves,
+			boolean allowModifyTerrain) {
 		this.targetKey = targetKey;
+		this.reachDistance = reachDistance;
 		this.reachDistSq = reachDistance * reachDistance;
 		this.speed = speed;
 		this.timeoutTicks = Math.max(20L, timeoutTicks);
 		this.requireLineOfSight = requireLineOfSight;
 		this.allowThroughLeaves = allowThroughLeaves;
+		this.allowModifyTerrain = allowModifyTerrain;
 	}
 
 	@Override
@@ -63,7 +79,7 @@ public final class MoveToPosNode implements BtNode {
 		BlockPos3i target = targetOpt.get();
 		CompanionView view = ctx.companion();
 
-		// Measure reach from eye position (just like Minecraft player reach), and verify line of sight when required.
+		// Measure reach from eye position (like Minecraft player reach), and verify line of sight when required.
 		boolean withinReach = target.distanceSqTo(view.x(), view.eyeY(), view.z()) <= reachDistSq;
 		if (withinReach && (!requireLineOfSight
 				|| view.hasLineOfSightToBlock(target.x(), target.y(), target.z(), allowThroughLeaves))) {
@@ -80,9 +96,28 @@ public final class MoveToPosNode implements BtNode {
 			return BtStatus.FAILURE;
 		}
 
+		PathStepStatus stepStatus = view.stepAStarToBlock(
+				target.x(), target.y(), target.z(),
+				reachDistance, speed,
+				requireLineOfSight, allowThroughLeaves, allowModifyTerrain);
+
+		if (stepStatus == PathStepStatus.UNREACHABLE) {
+			view.stopNavigation();
+			reset();
+			return BtStatus.FAILURE;
+		}
+		if (stepStatus == PathStepStatus.ARRIVED) {
+			if (target.distanceSqTo(view.x(), view.eyeY(), view.z()) <= reachDistSq
+					&& (!requireLineOfSight || view.hasLineOfSightToBlock(target.x(), target.y(), target.z(), allowThroughLeaves))) {
+				view.stopNavigation();
+				reset();
+				return BtStatus.SUCCESS;
+			}
+		}
+
+		long dt = Math.max(1L, ctx.deltaTicks());
 		double dx = (target.x() + 0.5) - view.x();
 		double dz = (target.z() + 0.5) - view.z();
-		long dt = Math.max(1L, ctx.deltaTicks());
 		if (dx * dx + dz * dz <= UNDER_TARGET_HORIZ_SQ && !view.isNavigating()) {
 			stalledNearTicks += dt;
 			if (stalledNearTicks >= UNREACHABLE_SETTLE_TICKS) {
@@ -94,7 +129,7 @@ public final class MoveToPosNode implements BtNode {
 			stalledNearTicks = 0L;
 		}
 
-		// Watchdog: abort cleanly if stuck in a cave/pit making no physical movement progress
+		// Watchdog: abort cleanly if stuck making no physical movement progress (gives extra leeway when breaking/bridging)
 		if (Double.isNaN(lastPosX)) {
 			lastPosX = view.x();
 			lastPosY = view.y();
@@ -119,17 +154,11 @@ public final class MoveToPosNode implements BtNode {
 			}
 		}
 
-		if (!view.isNavigating() || lastRepathGameTime == Long.MIN_VALUE
-				|| now - lastRepathGameTime >= REPATH_INTERVAL_TICKS) {
-			view.navigateTo(target.x() + 0.5, target.y(), target.z() + 0.5, speed);
-			lastRepathGameTime = now;
-		}
 		return BtStatus.RUNNING;
 	}
 
 	private void reset() {
 		startedAtGameTime = Long.MIN_VALUE;
-		lastRepathGameTime = Long.MIN_VALUE;
 		stalledNearTicks = 0L;
 		noProgressTicks = 0L;
 		lastPosX = Double.NaN;

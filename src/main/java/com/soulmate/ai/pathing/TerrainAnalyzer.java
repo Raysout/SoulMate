@@ -1,0 +1,416 @@
+package com.soulmate.ai.pathing;
+
+import com.soulmate.api.bt.BlockPos3i;
+import com.soulmate.api.pathing.CellType;
+import com.soulmate.api.pathing.MoveStep;
+import com.soulmate.api.pathing.PathCapabilities;
+import com.soulmate.api.pathing.TerrainView;
+
+import java.util.Optional;
+
+/**
+ * Pure-Java 3D terrain analyzer generating all legal, safe {@link MoveStep} transitions from a voxel {@code (x, y, z)}.
+ * Enforces 2-block humanoid clearance, corner-clipping prevention, fall-damage limits, hazard avoidance,
+ * door/gate/redstone interaction, bridging, pillaring, and obstacle breaking.
+ */
+public final class TerrainAnalyzer {
+	private static final int[] CARDINAL_DX = {1, -1, 0, 0};
+	private static final int[] CARDINAL_DZ = {0, 0, 1, -1};
+	private static final int[] DIAG_DX = {1, 1, -1, -1};
+	private static final int[] DIAG_DZ = {1, -1, 1, -1};
+
+	@FunctionalInterface
+	public interface NeighborConsumer {
+		void accept(MoveStep step, double moveCost);
+	}
+
+	private TerrainAnalyzer() {
+	}
+
+	public static void forEachNeighbor(
+			TerrainView terrain,
+			PathCapabilities caps,
+			int x,
+			int y,
+			int z,
+			int goalY,
+			boolean standingOnPlacedBlock,
+			int remainingPlaceBlocks,
+			NeighborConsumer out) {
+
+		CellType currentFeet = terrain.cellAt(x, y, z);
+		CellType currentFloor = standingOnPlacedBlock ? CellType.SOLID : terrain.cellAt(x, y - 1, z);
+		boolean inWater = currentFeet == CellType.WATER;
+		boolean onClimbable = currentFeet == CellType.CLIMBABLE;
+
+		// 1. Cardinal moves: walk, step up, drop down, jump gap, swim, doors/gates, bridge, break
+		for (int i = 0; i < 4; i++) {
+			int dx = CARDINAL_DX[i];
+			int dz = CARDINAL_DZ[i];
+			int nx = x + dx;
+			int nz = z + dz;
+			if (!terrain.isLoaded(nx, y, nz)) {
+				continue;
+			}
+			evaluateCardinal(terrain, caps, x, y, z, dx, dz, inWater, currentFloor, remainingPlaceBlocks, out);
+		}
+
+		// 2. Diagonal moves (strict corner clearance: never clip through diagonal walls)
+		for (int i = 0; i < 4; i++) {
+			int dx = DIAG_DX[i];
+			int dz = DIAG_DZ[i];
+			int nx = x + dx;
+			int nz = z + dz;
+			if (!terrain.isLoaded(nx, y, nz)) {
+				continue;
+			}
+			evaluateDiagonal(terrain, x, y, z, dx, dz, out);
+		}
+
+		// 3. Climbable vertical movement (ladders / vines)
+		if (onClimbable || terrain.cellAt(x, y + 1, z) == CellType.CLIMBABLE) {
+			if (isClearHeadroom(terrain, x, y + 1, z)) {
+				out.accept(MoveStep.simple(x, y + 1, z, MoveStep.Kind.CLIMB), PathCosts.CLIMB);
+			}
+		}
+		if (terrain.cellAt(x, y - 1, z) == CellType.CLIMBABLE && isClearHeadroom(terrain, x, y - 1, z)) {
+			out.accept(MoveStep.simple(x, y - 1, z, MoveStep.Kind.CLIMB), PathCosts.CLIMB);
+		}
+
+		// 4. Pillar up (place block beneath feet to climb ledges or escape pits when carrying blocks)
+		if (remainingPlaceBlocks > 0
+				&& currentFloor == CellType.SOLID
+				&& currentFeet == CellType.AIR
+				&& terrain.cellAt(x, y + 1, z) == CellType.AIR
+				&& terrain.cellAt(x, y + 2, z) == CellType.AIR
+				&& (goalY > y || hasAdjacentObstacle(terrain, x, y, z))) {
+			out.accept(
+					MoveStep.withInteract(x, y + 1, z, MoveStep.Kind.PILLAR_UP, new BlockPos3i(x, y, z)),
+					PathCosts.PILLAR_UP + hazardPenalty(terrain, x, y + 1, z));
+		}
+	}
+
+	private static void evaluateCardinal(
+			TerrainView terrain,
+			PathCapabilities caps,
+			int x,
+			int y,
+			int z,
+			int dx,
+			int dz,
+			boolean inWater,
+			CellType currentFloor,
+			int remainingPlaceBlocks,
+			NeighborConsumer out) {
+		int nx = x + dx;
+		int nz = z + dz;
+		CellType targetFeet = terrain.cellAt(nx, y, nz);
+		CellType targetHead = terrain.cellAt(nx, y + 1, nz);
+		CellType targetFloor = terrain.cellAt(nx, y - 1, nz);
+
+		// A. Level WALK
+		if (targetFeet.isFreelyPassable() && targetHead.isFreelyPassable() && targetFloor.isSolidFloor()) {
+			out.accept(
+					MoveStep.simple(nx, y, nz, MoveStep.Kind.WALK),
+					PathCosts.WALK + hazardPenalty(terrain, nx, y, nz));
+			return;
+		}
+
+		// B. SWIM across water (or step out of water onto shore y+1)
+		if (targetFeet == CellType.WATER && (targetHead.isFreelyPassable() || targetHead == CellType.WATER)) {
+			out.accept(
+					MoveStep.simple(nx, y, nz, MoveStep.Kind.SWIM),
+					PathCosts.SWIM + hazardPenalty(terrain, nx, y, nz));
+			return;
+		}
+		if (inWater && targetFeet.isSolidFloor() && isClearHeadroom(terrain, nx, y + 1, nz)
+				&& terrain.cellAt(x, y + 2, z).isFreelyPassable()) {
+			out.accept(
+					MoveStep.simple(nx, y + 1, nz, MoveStep.Kind.SWIM),
+					PathCosts.SWIM + hazardPenalty(terrain, nx, y + 1, nz));
+			return;
+		}
+
+		// C. Doors & Fence Gates (open, walk through, close behind)
+		if (tryDoorOrGate(terrain, caps, nx, y, nz, targetFeet, targetHead, targetFloor, out)) {
+			return;
+		}
+
+		// D. STEP_UP (+1 ledge)
+		if (targetFeet == CellType.SOLID
+				&& terrain.cellAt(x, y + 2, z).isFreelyPassable()
+				&& isClearHeadroom(terrain, nx, y + 1, nz)) {
+			out.accept(
+					MoveStep.simple(nx, y + 1, nz, MoveStep.Kind.STEP_UP),
+					PathCosts.STEP_UP + hazardPenalty(terrain, nx, y + 1, nz));
+		}
+
+		// E. DROP_DOWN (1..maxDropHeight, zero fall damage, safe landing)
+		if (targetFeet.isFreelyPassable() && targetHead.isFreelyPassable() && !targetFloor.isSolidFloor()
+				&& targetFloor != CellType.FENCE && targetFloor != CellType.HAZARD) {
+			tryDropDown(terrain, caps, nx, y, nz, out);
+		}
+
+		// F. JUMP_GAP (1-block pit/stream jump: (nx, y, nz) is safe gap, NEVER risk jumping directly over lava/HAZARD!)
+		if (currentFloor == CellType.SOLID
+				&& targetFeet.isFreelyPassable()
+				&& targetHead.isFreelyPassable()
+				&& targetFloor != CellType.SOLID
+				&& targetFloor != CellType.FENCE
+				&& targetFloor != CellType.HAZARD
+				&& terrain.cellAt(x, y + 2, z).isFreelyPassable()
+				&& terrain.cellAt(nx, y + 2, nz).isFreelyPassable()) {
+			int lx = x + dx * 2;
+			int lz = z + dz * 2;
+			if (terrain.isLoaded(lx, y, lz)
+					&& terrain.cellAt(lx, y - 1, lz) == CellType.SOLID
+					&& isClearHeadroom(terrain, lx, y, lz)
+					&& terrain.cellAt(lx, y + 2, lz).isFreelyPassable()) {
+				out.accept(
+						MoveStep.simple(lx, y, lz, MoveStep.Kind.JUMP_GAP),
+						PathCosts.JUMP_GAP + hazardPenalty(terrain, lx, y, lz));
+			}
+		}
+
+		// G. PLACE_BRIDGE (place block at (nx, y-1, nz) over air/water/lava when supported by currentFloor)
+		if (remainingPlaceBlocks > 0
+				&& currentFloor == CellType.SOLID
+				&& targetFeet == CellType.AIR
+				&& targetHead == CellType.AIR
+				&& (targetFloor == CellType.AIR || targetFloor == CellType.WATER || targetFloor == CellType.HAZARD)) {
+			out.accept(
+					MoveStep.withInteract(nx, y, nz, MoveStep.Kind.PLACE_BRIDGE, new BlockPos3i(nx, y - 1, nz)),
+					PathCosts.PLACE_BRIDGE + hazardPenalty(terrain, nx, y, nz));
+		}
+
+		// H. BREAK_WALK (dig through breakable terrain when no cheaper walk-around exists)
+		if (caps.canBreakBlocks()) {
+			tryBreakThrough(terrain, x, y, z, nx, nz, targetFeet, targetHead, targetFloor, out);
+		}
+	}
+
+	private static boolean tryDoorOrGate(
+			TerrainView terrain,
+			PathCapabilities caps,
+			int nx,
+			int y,
+			int nz,
+			CellType targetFeet,
+			CellType targetHead,
+			CellType targetFloor,
+			NeighborConsumer out) {
+		if (!targetFloor.isSolidFloor()) {
+			return false;
+		}
+		if (targetFeet == CellType.WOODEN_DOOR && caps.canOpenDoors()
+				&& (targetHead == CellType.WOODEN_DOOR || targetHead.isFreelyPassable())) {
+			out.accept(
+					MoveStep.withInteract(nx, y, nz, MoveStep.Kind.OPEN_DOOR, new BlockPos3i(nx, y, nz)),
+					PathCosts.OPEN_DOOR + hazardPenalty(terrain, nx, y, nz));
+			return true;
+		}
+		if (targetFeet == CellType.FENCE_GATE && caps.canOpenFenceGates() && targetHead.isFreelyPassable()) {
+			out.accept(
+					MoveStep.withInteract(nx, y, nz, MoveStep.Kind.OPEN_GATE, new BlockPos3i(nx, y, nz)),
+					PathCosts.OPEN_GATE + hazardPenalty(terrain, nx, y, nz));
+			return true;
+		}
+		if (targetFeet == CellType.IRON_DOOR && caps.canUseRedstoneActivators()
+				&& (targetHead == CellType.IRON_DOOR || targetHead.isFreelyPassable())) {
+			Optional<BlockPos3i> activator = terrain.findDoorActivator(nx, y, nz);
+			if (activator.isPresent()) {
+				out.accept(
+						MoveStep.withTwoTargets(
+								nx, y, nz,
+								MoveStep.Kind.ACTIVATE_DOOR,
+								activator.get(),
+								new BlockPos3i(nx, y, nz)),
+						PathCosts.ACTIVATE_DOOR + hazardPenalty(terrain, nx, y, nz));
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static void tryDropDown(
+			TerrainView terrain,
+			PathCapabilities caps,
+			int nx,
+			int y,
+			int nz,
+			NeighborConsumer out) {
+		int maxDrop = Math.max(1, caps.maxDropHeight());
+		for (int drop = 1; drop <= maxDrop; drop++) {
+			int landY = y - drop;
+			CellType landFeet = terrain.cellAt(nx, landY, nz);
+			if (landFeet == CellType.HAZARD || landFeet == CellType.FENCE) {
+				return;
+			}
+			if (landFeet == CellType.WATER) {
+				out.accept(
+						MoveStep.simple(nx, landY, nz, MoveStep.Kind.SWIM),
+						PathCosts.SWIM + PathCosts.DROP_PER_BLOCK * drop);
+				return;
+			}
+			if (!landFeet.isFreelyPassable()) {
+				return;
+			}
+			CellType below = terrain.cellAt(nx, landY - 1, nz);
+			if (below == CellType.HAZARD || below == CellType.FENCE) {
+				return;
+			}
+			if (below == CellType.SOLID) {
+				double cost = PathCosts.DROP_BASE + PathCosts.DROP_PER_BLOCK * drop + hazardPenalty(terrain, nx, landY, nz);
+				out.accept(MoveStep.simple(nx, landY, nz, MoveStep.Kind.DROP_DOWN), cost);
+				return;
+			}
+		}
+	}
+
+	private static void tryBreakThrough(
+			TerrainView terrain,
+			int x,
+			int y,
+			int z,
+			int nx,
+			int nz,
+			CellType targetFeet,
+			CellType targetHead,
+			CellType targetFloor,
+			NeighborConsumer out) {
+		// Level tunnel break (1 or 2 blocks tall)
+		if (targetFloor == CellType.SOLID
+				&& terrain.cellAt(nx, y + 2, nz) != CellType.HAZARD
+				&& (targetFeet == CellType.SOLID || targetHead == CellType.SOLID)
+				&& (targetFeet == CellType.SOLID || targetFeet.isFreelyPassable())
+				&& (targetHead == CellType.SOLID || targetHead.isFreelyPassable())) {
+			double cost = PathCosts.BREAK_WALK_BASE;
+			BlockPos3i first = null;
+			BlockPos3i second = null;
+			if (targetFeet == CellType.SOLID) {
+				double c = terrain.breakCostAt(nx, y, nz);
+				if (!Double.isFinite(c)) {
+					cost = Double.POSITIVE_INFINITY;
+				} else {
+					cost += c;
+					first = new BlockPos3i(nx, y, nz);
+				}
+			}
+			if (Double.isFinite(cost) && targetHead == CellType.SOLID) {
+				double c = terrain.breakCostAt(nx, y + 1, nz);
+				if (!Double.isFinite(c)) {
+					cost = Double.POSITIVE_INFINITY;
+				} else {
+					cost += c;
+					if (first == null) {
+						first = new BlockPos3i(nx, y + 1, nz);
+					} else {
+						second = new BlockPos3i(nx, y + 1, nz);
+					}
+				}
+			}
+			if (Double.isFinite(cost) && first != null) {
+				out.accept(
+						MoveStep.withTwoTargets(nx, y, nz, MoveStep.Kind.BREAK_WALK, first, second),
+						cost + hazardPenalty(terrain, nx, y, nz));
+			}
+		}
+
+		// Step-up break (digging stairs UP out of a cave/pit)
+		if (targetFeet == CellType.SOLID
+				&& terrain.cellAt(x, y + 2, z).isFreelyPassable()
+				&& terrain.cellAt(nx, y + 3, nz) != CellType.HAZARD) {
+			CellType upFeet = terrain.cellAt(nx, y + 1, nz);
+			CellType upHead = terrain.cellAt(nx, y + 2, nz);
+			if ((upFeet == CellType.SOLID || upHead == CellType.SOLID)
+					&& (upFeet == CellType.SOLID || upFeet.isFreelyPassable())
+					&& (upHead == CellType.SOLID || upHead.isFreelyPassable())) {
+				double cost = PathCosts.BREAK_WALK_BASE + PathCosts.STEP_UP;
+				BlockPos3i first = null;
+				BlockPos3i second = null;
+				if (upFeet == CellType.SOLID) {
+					double c = terrain.breakCostAt(nx, y + 1, nz);
+					if (!Double.isFinite(c)) {
+						cost = Double.POSITIVE_INFINITY;
+					} else {
+						cost += c;
+						first = new BlockPos3i(nx, y + 1, nz);
+					}
+				}
+				if (Double.isFinite(cost) && upHead == CellType.SOLID) {
+					double c = terrain.breakCostAt(nx, y + 2, nz);
+					if (!Double.isFinite(c)) {
+						cost = Double.POSITIVE_INFINITY;
+					} else {
+						cost += c;
+						if (first == null) {
+							first = new BlockPos3i(nx, y + 2, nz);
+						} else {
+							second = new BlockPos3i(nx, y + 2, nz);
+						}
+					}
+				}
+				if (Double.isFinite(cost) && first != null) {
+					out.accept(
+							MoveStep.withTwoTargets(nx, y + 1, nz, MoveStep.Kind.BREAK_WALK, first, second),
+							cost + hazardPenalty(terrain, nx, y + 1, nz));
+				}
+			}
+		}
+	}
+
+	private static void evaluateDiagonal(
+			TerrainView terrain,
+			int x,
+			int y,
+			int z,
+			int dx,
+			int dz,
+			NeighborConsumer out) {
+		int nx = x + dx;
+		int nz = z + dz;
+		if (!terrain.cellAt(nx, y - 1, nz).isSolidFloor()) {
+			return;
+		}
+		if (!isClearHeadroom(terrain, nx, y, nz)) {
+			return;
+		}
+		// Anti-corner-clipping: BOTH adjacent cardinal cells must be clear at feet & head!
+		if (!isClearHeadroom(terrain, x + dx, y, z) || !isClearHeadroom(terrain, x, y, z + dz)) {
+			return;
+		}
+		// Do not cut diagonally past a fence corner (1.5-block hitbox catches shoulders)
+		if (terrain.cellAt(x + dx, y - 1, z) == CellType.FENCE || terrain.cellAt(x, y - 1, z + dz) == CellType.FENCE) {
+			return;
+		}
+		out.accept(
+				MoveStep.simple(nx, y, nz, MoveStep.Kind.DIAGONAL),
+				PathCosts.DIAGONAL + hazardPenalty(terrain, nx, y, nz));
+	}
+
+	public static boolean isClearHeadroom(TerrainView terrain, int x, int y, int z) {
+		return terrain.cellAt(x, y, z).isFreelyPassable()
+				&& terrain.cellAt(x, y + 1, z).isFreelyPassable();
+	}
+
+	private static boolean hasAdjacentObstacle(TerrainView terrain, int x, int y, int z) {
+		for (int i = 0; i < 4; i++) {
+			CellType side = terrain.cellAt(x + CARDINAL_DX[i], y, z + CARDINAL_DZ[i]);
+			if (side == CellType.SOLID || side == CellType.FENCE) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static double hazardPenalty(TerrainView terrain, int x, int y, int z) {
+		for (int i = 0; i < 4; i++) {
+			int ax = x + CARDINAL_DX[i];
+			int az = z + CARDINAL_DZ[i];
+			if (terrain.cellAt(ax, y, az) == CellType.HAZARD || terrain.cellAt(ax, y - 1, az) == CellType.HAZARD) {
+				return PathCosts.HAZARD_ADJACENT_PENALTY;
+			}
+		}
+		return 0.0;
+	}
+}

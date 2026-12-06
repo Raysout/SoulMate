@@ -40,6 +40,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -51,7 +52,12 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.state.properties.AttachFace;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 import javax.imageio.ImageIO;
@@ -472,6 +478,115 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 			});
 			context.waitTicks(8);
 			context.takeScreenshot("stage4_companion_holding_tool");
+
+			// === CORE A* OBSTACLE COURSE 1: Fence enclosure with closed OAK_FENCE_GATE (must open, pass, close behind!) ===
+			BlockPos gatePos = singleplayer.getServer().computeOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				assertTrue(executeCommand(server, player, "companion pathdebug") == 1, "/companion pathdebug failed");
+
+				BlockPos base = player.blockPosition();
+				// Build enclosed 5x5 fence pen east of player with a single closed fence gate on west wall
+				BlockPos penCenter = base.offset(6, 0, 6);
+				for (int dx = -2; dx <= 2; dx++) {
+					for (int dz = -2; dz <= 2; dz++) {
+						if (Math.abs(dx) == 2 || Math.abs(dz) == 2) {
+							level.setBlock(penCenter.offset(dx, 0, dz), Blocks.OAK_FENCE.defaultBlockState(), Block.UPDATE_ALL);
+						} else {
+							level.setBlock(penCenter.offset(dx, 0, dz), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+						}
+					}
+				}
+				BlockPos gate = penCenter.offset(-2, 0, 0);
+				level.setBlock(gate, Blocks.OAK_FENCE_GATE.defaultBlockState()
+						.setValue(FenceGateBlock.FACING, Direction.EAST)
+						.setValue(FenceGateBlock.OPEN, false), Block.UPDATE_ALL);
+
+				// Place companion right outside gate and drop a melon slice inside the pen
+				companion.teleportTo(gate.getX() - 2.0, gate.getY(), gate.getZ() + 0.5);
+				ItemEntity melon = new ItemEntity(
+						level, penCenter.getX() + 0.5, penCenter.getY() + 0.3, penCenter.getZ() + 0.5,
+						new ItemStack(Items.MELON_SLICE, 2));
+				melon.setNoPickUpDelay();
+				level.addFreshEntity(melon);
+				return gate;
+			});
+
+			context.runOnClient(mc -> ClientPlayNetworking.send(new IssueTaskC2SPayload(
+					SoulMateNetworking.PROTOCOL_VERSION, FindFoodTask.ID, Map.of("count", "1"))));
+
+			waitForTaskStartedAndCompleted(singleplayer, FindFoodTask.ID, 360);
+			context.waitTicks(20); // Allow close-behind check to finalize after walking clear of gate
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				int melons = player.getInventory().countItem(Items.MELON_SLICE);
+				boolean gateOpen = level.getBlockState(gatePos).getValue(FenceGateBlock.OPEN);
+				assertTrue(melons >= 1, "Expected A* to pass through fence gate and deliver melon, got " + melons);
+				assertTrue(!gateOpen, "Expected A* executor to CLOSE the fence gate behind after passing!");
+				SoulMateMod.LOGGER.info("[AStarGameTest] FenceGate open->pass->close-behind verified: melons={}, gateClosed=true", melons);
+			});
+
+			// === CORE A* OBSTACLE COURSE 2: Sealed room with IRON_DOOR + LEVER (must flip lever, mine block, flip lever off!) ===
+			BlockPos[] ironDoorSetup = singleplayer.getServer().computeOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+
+				BlockPos roomCenter = player.blockPosition().offset(-8, 0, 6);
+				for (int dx = -2; dx <= 2; dx++) {
+					for (int dz = -2; dz <= 2; dz++) {
+						for (int dy = 0; dy <= 2; dy++) {
+							boolean border = Math.abs(dx) == 2 || Math.abs(dz) == 2 || dy == 2;
+							level.setBlock(roomCenter.offset(dx, dy, dz),
+									border ? Blocks.BEDROCK.defaultBlockState() : Blocks.AIR.defaultBlockState(),
+									Block.UPDATE_ALL);
+						}
+					}
+				}
+				BlockPos doorBottom = roomCenter.offset(2, 0, 0);
+				level.setBlock(doorBottom, Blocks.IRON_DOOR.defaultBlockState()
+						.setValue(DoorBlock.FACING, Direction.WEST)
+						.setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER)
+						.setValue(DoorBlock.OPEN, false), Block.UPDATE_ALL);
+				level.setBlock(doorBottom.above(), Blocks.IRON_DOOR.defaultBlockState()
+						.setValue(DoorBlock.FACING, Direction.WEST)
+						.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER)
+						.setValue(DoorBlock.OPEN, false), Block.UPDATE_ALL);
+				// Lever on floor directly adjacent to iron door (powers door when flipped ON)
+				BlockPos leverPos = doorBottom.east();
+				level.setBlock(leverPos, Blocks.LEVER.defaultBlockState()
+						.setValue(LeverBlock.FACE, AttachFace.FLOOR)
+						.setValue(LeverBlock.POWERED, false), Block.UPDATE_ALL);
+				// Target emerald block inside the sealed bedrock room
+				BlockPos emeraldPos = roomCenter.west();
+				level.setBlock(emeraldPos, Blocks.EMERALD_BLOCK.defaultBlockState(), Block.UPDATE_ALL);
+
+				companion.teleportTo(doorBottom.getX() + 2.5, doorBottom.getY(), doorBottom.getZ() + 0.5);
+				return new BlockPos[] {doorBottom, leverPos, emeraldPos};
+			});
+
+			context.runOnClient(mc -> ClientPlayNetworking.send(new IssueTaskC2SPayload(
+					SoulMateNetworking.PROTOCOL_VERSION,
+					MineBlocksTask.ID,
+					Map.of("target", "minecraft:emerald_block", "count", "1"))));
+
+			waitForTaskStartedAndCompleted(singleplayer, MineBlocksTask.ID, 420);
+			context.waitTicks(20);
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				assertTrue(level.getBlockState(ironDoorSetup[2]).isAir(),
+						"Expected A* to open IRON_DOOR via LEVER and mine emerald_block inside room");
+				int emeralds = player.getInventory().countItem(Items.EMERALD_BLOCK);
+				assertTrue(emeralds >= 1, "Expected owner to receive mined emerald_block, got " + emeralds);
+				SoulMateMod.LOGGER.info("[AStarGameTest] IronDoor+Lever traversal verified: ownerEmeraldBlocks={}", emeralds);
+			});
 
 			// === STAGE 1 REGRESSION: FollowOwner + /companion recall ===
 			double initialDistSq = singleplayer.getServer().computeOnServer(server -> {

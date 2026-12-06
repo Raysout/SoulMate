@@ -1,0 +1,220 @@
+package com.soulmate.core.pathing;
+
+import com.soulmate.ai.pathing.AStarPathfinder;
+import com.soulmate.api.bt.BlockPos3i;
+import com.soulmate.api.pathing.CellType;
+import com.soulmate.api.pathing.TerrainView;
+import com.soulmate.core.component.InventoryComponent;
+import com.soulmate.core.entity.CompanionEntity;
+import com.soulmate.core.util.CompanionWorldOps;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ButtonBlock;
+import net.minecraft.world.level.block.CactusBlock;
+import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.FireBlock;
+import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.MagmaBlock;
+import net.minecraft.world.level.block.PowderSnowBlock;
+import net.minecraft.world.level.block.SweetBerryBushBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Cached, zero-allocation-per-lookup {@link TerrainView} adapter over a real Minecraft {@link ServerLevel}.
+ */
+public final class MinecraftTerrainView implements TerrainView {
+	private final CompanionEntity companion;
+	private final ServerLevel level;
+	private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+	private final Map<Long, CellType> cache = new HashMap<>(512);
+
+	public MinecraftTerrainView(CompanionEntity companion, ServerLevel level) {
+		this.companion = companion;
+		this.level = level;
+	}
+
+	@Override
+	public boolean isLoaded(int x, int y, int z) {
+		if (y < level.getMinY() || y >= level.getMaxY()) {
+			return false;
+		}
+		cursor.set(x, y, z);
+		return level.isLoaded(cursor);
+	}
+
+	@Override
+	public CellType cellAt(int x, int y, int z) {
+		if (y < level.getMinY() || y >= level.getMaxY()) {
+			return CellType.HAZARD;
+		}
+		long key = AStarPathfinder.packPos(x, y, z);
+		CellType cached = cache.get(key);
+		if (cached != null) {
+			return cached;
+		}
+		cursor.set(x, y, z);
+		if (!level.isLoaded(cursor)) {
+			return CellType.SOLID;
+		}
+		CellType classified = classify(level.getBlockState(cursor), cursor);
+		cache.put(key, classified);
+		return classified;
+	}
+
+	private CellType classify(BlockState state, BlockPos pos) {
+		FluidState fluid = state.getFluidState();
+		if (fluid.is(FluidTags.LAVA)) {
+			return CellType.HAZARD;
+		}
+		Block block = state.getBlock();
+		if (block instanceof FireBlock
+				|| block instanceof CampfireBlock
+				|| block instanceof CactusBlock
+				|| block instanceof SweetBerryBushBlock
+				|| block instanceof MagmaBlock
+				|| block instanceof PowderSnowBlock
+				|| state.is(Blocks.WITHER_ROSE)) {
+			return CellType.HAZARD;
+		}
+		if (fluid.is(FluidTags.WATER)) {
+			return CellType.WATER;
+		}
+		if (block instanceof DoorBlock door) {
+			if (door.isOpen(state)) {
+				return CellType.AIR;
+			}
+			return door.type().canOpenByHand() ? CellType.WOODEN_DOOR : CellType.IRON_DOOR;
+		}
+		if (block instanceof FenceGateBlock) {
+			return state.getValue(FenceGateBlock.OPEN) ? CellType.AIR : CellType.FENCE_GATE;
+		}
+		if (state.is(BlockTags.FENCES) || state.is(BlockTags.WALLS)) {
+			return CellType.FENCE;
+		}
+		if (state.is(BlockTags.CLIMBABLE)) {
+			return CellType.CLIMBABLE;
+		}
+		if (state.getCollisionShape(level, pos).isEmpty()) {
+			return CellType.AIR;
+		}
+		return CellType.SOLID;
+	}
+
+	@Override
+	public double breakCostAt(int x, int y, int z) {
+		if (y < level.getMinY() || y >= level.getMaxY()) {
+			return Double.POSITIVE_INFINITY;
+		}
+		cursor.set(x, y, z);
+		if (!level.isLoaded(cursor)) {
+			return Double.POSITIVE_INFINITY;
+		}
+		BlockState state = level.getBlockState(cursor);
+		if (state.isAir()) {
+			return 0.0;
+		}
+		Block block = state.getBlock();
+		if (block instanceof EntityBlock
+				|| block instanceof DoorBlock
+				|| block instanceof FenceGateBlock
+				|| block instanceof ButtonBlock
+				|| block instanceof LeverBlock
+				|| state.is(BlockTags.BEDS)
+				|| state.is(BlockTags.FENCES)
+				|| state.is(BlockTags.WALLS)
+				|| state.is(Blocks.NETHER_PORTAL)
+				|| state.is(Blocks.END_PORTAL)) {
+			return Double.POSITIVE_INFINITY;
+		}
+		float hardness = state.getDestroySpeed(level, cursor);
+		if (hardness < 0.0f || hardness > 12.0f) {
+			return Double.POSITIVE_INFINITY;
+		}
+		if (state.requiresCorrectToolForDrops() && !hasHarvestTool(state)) {
+			return Double.POSITIVE_INFINITY;
+		}
+		return 1.5 + hardness * 2.0;
+	}
+
+	private boolean hasHarvestTool(BlockState state) {
+		if (companion.getMainHandItem().isCorrectToolForDrops(state)) {
+			return true;
+		}
+		InventoryComponent inv = companion.inventory();
+		for (int i = 0; i < InventoryComponent.SIZE; i++) {
+			ItemStack stack = inv.getSlot(i);
+			if (!stack.isEmpty() && stack.isCorrectToolForDrops(state)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	@Override
+	public Optional<BlockPos3i> findDoorActivator(int doorX, int doorY, int doorZ) {
+		BlockPos3i best = null;
+		int bestDistSq = Integer.MAX_VALUE;
+		for (int dy = -1; dy <= 2; dy++) {
+			for (int dx = -2; dx <= 2; dx++) {
+				for (int dz = -2; dz <= 2; dz++) {
+					int ax = doorX + dx;
+					int ay = doorY + dy;
+					int az = doorZ + dz;
+					if (ay < level.getMinY() || ay >= level.getMaxY()) {
+						continue;
+					}
+					cursor.set(ax, ay, az);
+					if (!level.isLoaded(cursor)) {
+						continue;
+					}
+					Block b = level.getBlockState(cursor).getBlock();
+					if (b instanceof ButtonBlock || b instanceof LeverBlock) {
+						int dSq = dx * dx + dy * dy + dz * dz;
+						if (dSq < bestDistSq) {
+							bestDistSq = dSq;
+							best = new BlockPos3i(ax, ay, az);
+						}
+					}
+				}
+			}
+		}
+		return Optional.ofNullable(best);
+	}
+
+	@Override
+	public boolean hasLineOfSight(
+			int fromX, int fromY, int fromZ,
+			int targetX, int targetY, int targetZ,
+			boolean allowThroughLeaves) {
+		Vec3 from = new Vec3(fromX + 0.5, fromY + 1.62, fromZ + 0.5);
+		BlockPos targetPos = new BlockPos(targetX, targetY, targetZ);
+		Vec3 to = Vec3.atCenterOf(targetPos);
+		BlockHitResult hit = level.clip(new ClipContext(
+				from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, companion));
+		if (hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(targetPos)) {
+			return true;
+		}
+		if (allowThroughLeaves && level.getBlockState(hit.getBlockPos()).is(BlockTags.LEAVES)) {
+			return true;
+		}
+		return CompanionWorldOps.isBlockExposed(level, targetPos)
+				&& Math.abs(fromX - targetX) <= 1 && Math.abs(fromZ - targetZ) <= 1 && Math.abs(fromY - targetY) <= 1;
+	}
+}

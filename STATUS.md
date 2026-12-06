@@ -20,8 +20,11 @@
 
 ---
 
-## Что реально проверено на Этапе 4
-- **JUnit 5 (`.\gradlew.bat build`):** 20 тестов (включая 4 новых в `Stage4RequestsTest`: регистрация/клампинг/AI-схема `RequestHandlerRegistry`, отказ и передача предмета в `AskForItemRequest`, прерывание `ActiveTask` (300) приоритетной веткой `ActiveRequest` (200) с вызовом `onStop()` и `deltaTicks` в `CoverOwnerNode`, мост `AskToGatherRequest -> TaskQueue`).
+## Что реально проверено на Этапе 4 (+ Core 3D A* Navigation)
+- **JUnit 5 (`.\gradlew.bat build`):** **45 тестов** (22 новых в `AStarPathfinderTest` на ASCII 3D-картах на все типы препятствий + 23 теста Этапов 0–4), 0 ошибок.
+- **Ядровый 3D-алгоритм A* (`com.soulmate.ai.pathing` + `com.soulmate.core.pathing`):**
+  - Стал основной навигационной системой во всех BT-узлах (`MoveToPosNode`, `FollowOwnerNode`, `ReturnToOwnerNode`, `FindFoodTask`).
+  - В реальном клиенте проверены полосы препятствий: загон с закрытой калиткой (`open → pass → close behind`, `melons=2, gateClosed=true`), бедроковая комната с железной дверью и рычагом (`lever → iron door → mine emerald_block → deliver`), а также `/companion pathdebug` и метрики `AStar:` в `/companion debug`.
 - **Реальный клиент Minecraft 26.3 (`.\gradlew.bat runClientGameTest`):**
   - Инициализация 5 веток BT (`survival`, `active_request`, `active_task`, `follow_owner`, `idle_look_around`), 3 приказов и 3 обработчиков «Попросить» через `soulmate_addon`.
   - Визуально проверены скриншоты обеих вкладок `CompanionMenuScreen`: `0001_stage3_orders_menu.png` (`[Orders]`) и `0002_stage4_ask_menu.png` (`[Ask]`) — кнопки и поля параметров строятся динамически из реестров без наложений.

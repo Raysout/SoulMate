@@ -11,13 +11,19 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
@@ -25,6 +31,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Persistent 26-slot companion backpack (paired with live main-hand slot 0 in {@link CompanionInventoryContainer}
@@ -198,6 +205,48 @@ public final class InventoryComponent {
 			}
 		}
 		return total;
+	}
+
+	public int countPlaceableBlocks() {
+		int total = 0;
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack stack = slots.get(i);
+			if (isDisposableBuildingBlock(stack)) {
+				total += stack.getCount();
+			}
+		}
+		return total;
+	}
+
+	public Optional<BlockState> consumePlaceableBlock() {
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack stack = slots.get(i);
+			if (!isDisposableBuildingBlock(stack)) {
+				continue;
+			}
+			Block block = ((BlockItem) stack.getItem()).getBlock();
+			stack.shrink(1);
+			if (stack.isEmpty()) {
+				slots.set(i, ItemStack.EMPTY);
+			}
+			return Optional.of(block.defaultBlockState());
+		}
+		return Optional.empty();
+	}
+
+	public static boolean isDisposableBuildingBlock(ItemStack stack) {
+		if (stack == null || stack.isEmpty() || !(stack.getItem() instanceof BlockItem blockItem)) {
+			return false;
+		}
+		Block block = blockItem.getBlock();
+		if (block instanceof EntityBlock || block instanceof FallingBlock) {
+			return false;
+		}
+		BlockState state = block.defaultBlockState();
+		return state.is(Blocks.COBBLESTONE) || state.is(Blocks.DIRT) || state.is(Blocks.COBBLED_DEEPSLATE)
+				|| state.is(Blocks.STONE) || state.is(Blocks.NETHERRACK) || state.is(Blocks.SANDSTONE)
+				|| state.is(Blocks.ANDESITE) || state.is(Blocks.DIORITE) || state.is(Blocks.GRANITE)
+				|| state.is(Blocks.TUFF) || state.is(Blocks.COARSE_DIRT) || state.is(BlockTags.PLANKS);
 	}
 
 	public int countMatchingItems(String spec) {
