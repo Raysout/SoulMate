@@ -101,7 +101,7 @@ public final class CompanionNavigationService {
 		boolean goalChanged = activeGoal == null || !activeGoal.equals(goal);
 		if (goalChanged) {
 			activeGoal = goal;
-			executor.clearPath();
+			// Keep following the current path smoothly while the new A* job computes, instead of stopping dead mid-stride
 			startJob(level, goal, allowModifyTerrain);
 		}
 

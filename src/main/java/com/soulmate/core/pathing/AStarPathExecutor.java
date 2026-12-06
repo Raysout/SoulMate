@@ -73,6 +73,27 @@ public final class AStarPathExecutor {
 		this.stepStartedTick = gameTime;
 		this.jumpTriggered = false;
 		companion.clearLookTarget();
+		// Skip leading simple steps we already moved past while a multi-tick A* job was planning,
+		// so the companion never turns 180 degrees backward to touch an old start-adjacent cell.
+		int skipped = 0;
+		while (skipped < 3 && stepIndex + 1 < steps.size() && isSimpleTravel(steps.get(stepIndex).kind())) {
+			MoveStep cur = steps.get(stepIndex);
+			MoveStep next = steps.get(stepIndex + 1);
+			double cdx = (cur.x() + 0.5) - companion.getX();
+			double cdz = (cur.z() + 0.5) - companion.getZ();
+			double ndx = (next.x() + 0.5) - companion.getX();
+			double ndz = (next.z() + 0.5) - companion.getZ();
+			double curSq = cdx * cdx + cdz * cdz;
+			double nextSq = ndx * ndx + ndz * ndz;
+			if ((curSq <= ARRIVAL_HORIZ_SQ && Math.abs(cur.y() - companion.getY()) <= 0.75)
+					|| (isSimpleTravel(next.kind()) && nextSq < curSq && nextSq <= 1.5 * 1.5
+							&& Math.abs(next.y() - companion.getY()) <= 1.35)) {
+				stepIndex++;
+				skipped++;
+			} else {
+				break;
+			}
+		}
 	}
 
 	public void clearPath() {
@@ -194,21 +215,29 @@ public final class AStarPathExecutor {
 
 		switch (step.kind()) {
 			case WALK, DIAGONAL, DROP_DOWN -> {
-				// Blend steering smoothly toward the next flat waypoint when already close to step[i],
-				// avoiding sharp 90-degree zigzag turns on 1-block grid corners.
+				double dx = tx - companion.getX();
+				double dz = tz - companion.getZ();
+				double hSq = dx * dx + dz * dz;
+				// While falling onto a DROP_DOWN landing cell we are already over, never steer backward into the cell center
+				if (step.kind() == MoveStep.Kind.DROP_DOWN && !companion.onGround()
+						&& companion.getY() > ty + 0.25 && hSq <= 0.65 * 0.65) {
+					if (stepIndex + 1 < steps.size()) {
+						MoveStep next = steps.get(stepIndex + 1);
+						companion.getMoveControl().setWantedPosition(
+								next.x() + 0.5, next.y(), next.z() + 0.5, moveSpeed * 0.75);
+					}
+					return ExecState.EXECUTING;
+				}
+				// Blend steering smoothly toward the next flat waypoint when already close to step[i]
 				double steerX = tx;
 				double steerY = ty;
 				double steerZ = tz;
 				if (step.kind() != MoveStep.Kind.DROP_DOWN && stepIndex + 1 < steps.size()) {
 					MoveStep next = steps.get(stepIndex + 1);
 					if ((next.kind() == MoveStep.Kind.WALK || next.kind() == MoveStep.Kind.DIAGONAL)
-							&& next.y() == step.y()) {
-						double dx = tx - companion.getX();
-						double dz = tz - companion.getZ();
-						if (dx * dx + dz * dz <= 0.75 * 0.75) {
-							steerX = (tx + (next.x() + 0.5)) * 0.5;
-							steerZ = (tz + (next.z() + 0.5)) * 0.5;
-						}
+							&& next.y() == step.y() && hSq <= 0.75 * 0.75) {
+						steerX = (tx + (next.x() + 0.5)) * 0.5;
+						steerZ = (tz + (next.z() + 0.5)) * 0.5;
 					}
 				}
 				companion.getMoveControl().setWantedPosition(steerX, steerY, steerZ, moveSpeed);
