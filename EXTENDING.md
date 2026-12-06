@@ -17,8 +17,8 @@
 package com.example.myaddon;
 
 import com.soulmate.ai.bt.composite.SequenceNode;
+import com.soulmate.ai.bt.leaf.CollectDropsNode;
 import com.soulmate.ai.bt.leaf.DepositOrOfferItemsNode;
-import com.soulmate.ai.bt.leaf.PickupNearbyItemsNode;
 import com.soulmate.ai.bt.leaf.ReturnToOwnerNode;
 import com.soulmate.api.bt.BtNode;
 import com.soulmate.api.task.CompanionTaskDefinition;
@@ -45,8 +45,8 @@ public final class GatherLootTask {
 	private static BtNode buildSubtree(TaskInstance task) {
 		int radius = task.intParam("radius", 8, 2, 24);
 		return new SequenceNode(List.of(
-				new PickupNearbyItemsNode(radius),
-				new ReturnToOwnerNode(3.2, 1.15, 120L),
+				new CollectDropsNode(radius, "", 1.15, 100L),
+				new ReturnToOwnerNode(2.4, 1.15, 120L),
 				new DepositOrOfferItemsNode(8, "Collected nearby items")
 		));
 	}

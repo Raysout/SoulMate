@@ -176,45 +176,6 @@ public final class WorldPerceptionService {
 		return true;
 	}
 
-	public static Vec3 resolveWalkableTarget(ServerLevel level, CompanionEntity entity, double x, double y, double z) {
-		int bx = (int) Math.floor(x), by = (int) Math.floor(y), bz = (int) Math.floor(z);
-		if (Math.abs(y - entity.getY()) <= 1.5 && isStandable(level, bx, by, bz)) {
-			return new Vec3(x, y, z);
-		}
-		int searchTop = Math.min(by - 1, entity.getBlockY() + 2);
-		int searchBottom = Math.max(level.getMinY() + 1, entity.getBlockY() - 6);
-		for (int sy = searchTop; sy >= searchBottom; sy--) {
-			if (isStandable(level, bx, sy, bz)) {
-				return new Vec3(bx + 0.5, sy, bz + 0.5);
-			}
-		}
-		int[] dxs = {1, -1, 0, 0}, dzs = {0, 0, 1, -1};
-		Vec3 best = null;
-		double bestDistSq = Double.POSITIVE_INFINITY;
-		for (int i = 0; i < 4; i++) {
-			int nx = bx + dxs[i], nz = bz + dzs[i];
-			for (int sy = entity.getBlockY() + 2; sy >= searchBottom; sy--) {
-				if (isStandable(level, nx, sy, nz)) {
-					double cx = nx + 0.5, cz = nz + 0.5;
-					double dSq = (cx - entity.getX()) * (cx - entity.getX()) + (cz - entity.getZ()) * (cz - entity.getZ());
-					if (dSq < bestDistSq) {
-						bestDistSq = dSq;
-						best = new Vec3(cx, sy, cz);
-					}
-					break;
-				}
-			}
-		}
-		return best != null ? best : new Vec3(x, entity.getY(), z);
-	}
-
-	private static boolean isStandable(ServerLevel level, int x, int y, int z) {
-		BlockPos feet = new BlockPos(x, y, z);
-		return level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
-				&& level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty()
-				&& !level.getBlockState(feet.below()).getCollisionShape(level, feet.below()).isEmpty();
-	}
-
 	public static boolean isBlockExposed(ServerLevel level, BlockPos pos) {
 		BlockPos.MutableBlockPos neighbor = new BlockPos.MutableBlockPos();
 		for (Direction dir : Direction.values()) {

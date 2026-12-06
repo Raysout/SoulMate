@@ -221,10 +221,6 @@ public final class InventoryComponent {
 		return total;
 	}
 
-	public int countPlaceableBlocks() {
-		return countPlaceableBlocks(null);
-	}
-
 	public int countPlaceableBlocks(CompanionEntity companion) {
 		int total = 0;
 		for (int i = 0; i < SIZE; i++) {
@@ -236,10 +232,6 @@ public final class InventoryComponent {
 			total += companion.getMainHandItem().getCount();
 		}
 		return total;
-	}
-
-	public Optional<BlockState> consumePlaceableBlock() {
-		return consumePlaceableBlock(null);
 	}
 
 	public Optional<BlockState> consumePlaceableBlock(CompanionEntity companion) {
@@ -302,8 +294,4 @@ public final class InventoryComponent {
 			}
 		}
 	}
-
-	public static boolean isEdible(ItemStack stack) { return ItemPolicy.isEdible(stack); }
-	public static boolean isDisposableBuildingBlock(ItemStack stack) { return ItemPolicy.isDisposableBuildingBlock(stack); }
-	public static boolean matchesItemSpec(ItemStack stack, String rawSpec) { return ItemPolicy.matchesItemSpec(stack, rawSpec); }
 }

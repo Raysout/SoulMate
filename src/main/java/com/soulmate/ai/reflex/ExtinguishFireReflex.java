@@ -10,8 +10,6 @@ import com.soulmate.api.pathing.PathStepStatus;
 import com.soulmate.api.tactical.CompanionReflex;
 import net.minecraft.resources.Identifier;
 
-import java.util.Optional;
-
 /**
  * Proactive reflex: when burning and water is within reach, sprints straight into the water to extinguish.
  */

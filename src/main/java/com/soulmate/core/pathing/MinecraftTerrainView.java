@@ -7,13 +7,12 @@ import com.soulmate.api.pathing.CellType;
 import com.soulmate.api.pathing.TerrainView;
 import com.soulmate.core.component.InventoryComponent;
 import com.soulmate.core.entity.CompanionEntity;
-import com.soulmate.core.util.CompanionWorldOps;
+import com.soulmate.core.world.WorldPerceptionService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ButtonBlock;
@@ -29,8 +28,6 @@ import net.minecraft.world.level.block.PowderSnowBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.HashMap;
@@ -222,6 +219,6 @@ public final class MinecraftTerrainView implements TerrainView {
 			boolean allowThroughLeaves) {
 		Vec3 eyePos = new Vec3(fromX + 0.5, fromY + 1.62, fromZ + 0.5);
 		BlockPos targetPos = new BlockPos(targetX, targetY, targetZ);
-		return CompanionWorldOps.hasLineOfSightFromEye(companion, level, eyePos, targetPos, allowThroughLeaves);
+		return WorldPerceptionService.hasLineOfSightFromEye(companion, level, eyePos, targetPos, allowThroughLeaves);
 	}
 }

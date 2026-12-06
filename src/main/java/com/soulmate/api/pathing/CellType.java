@@ -30,8 +30,4 @@ public enum CellType {
 	public boolean isSolidFloor() {
 		return this == SOLID;
 	}
-
-	public boolean isDoorOrGate() {
-		return this == WOODEN_DOOR || this == FENCE_GATE || this == IRON_DOOR;
-	}
 }

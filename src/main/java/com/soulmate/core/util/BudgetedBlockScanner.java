@@ -2,6 +2,7 @@ package com.soulmate.core.util;
 
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.bt.BudgetedScanCursor;
+import com.soulmate.core.world.WorldPerceptionService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -119,7 +120,7 @@ public final class BudgetedBlockScanner {
 			if (!level.getBlockState(below).is(BlockTags.LOGS)) {
 				break;
 			}
-			if (!CompanionWorldOps.isBlockExposed(level, below)) {
+			if (!WorldPerceptionService.isBlockExposed(level, below)) {
 				break;
 			}
 			lowestY = nextY;

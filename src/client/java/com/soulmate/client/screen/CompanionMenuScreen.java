@@ -66,10 +66,6 @@ public final class CompanionMenuScreen extends Screen {
 		}
 	}
 
-	public Tab activeTab() {
-		return activeTab;
-	}
-
 	@Override
 	protected void init() {
 		paramInputs.clear();

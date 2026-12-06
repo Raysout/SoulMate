@@ -54,7 +54,7 @@ src/main/java/com/soulmate/
 │   ├── component/                        // ProfileComponent, InventoryComponent, ItemPolicy, TaskQueueComponent, RequestQueueComponent
 │   ├── pathing/                          // CompanionNavigationService, AStarPathExecutor, Travel/DoorGate/TerrainActionStepHandler, ScaffoldTracker, PathDebugRenderer
 │   ├── world/                            // WorldPerceptionService, WorldInteractionService, ReflexPerceptionService
-│   └── util/                             // BudgetedBlockScanner, CompanionWorldOps (facade), ServerTaskScheduler
+│   └── util/                             // BudgetedBlockScanner, ServerTaskScheduler, SoulMateTags
 ├── ai/                                   // Мозг на Дереве Поведения + модульный 3D A* + тактики + рефлексы
 │   ├── pathing/                          // AStarPathfinder, TerrainAnalyzer, PathCosts + rules/ (5 MovementRule)
 │   ├── tactical/                         // GatherScaffoldBlocksAdvisor, GatherScaffoldActionNode

@@ -40,13 +40,6 @@ public final class TaskQueueComponent {
 		lastStatusMessage = "Running " + task.taskId();
 	}
 
-	public Optional<TaskInstance> cancelActive() {
-		TaskInstance cancelled = activeTask;
-		activeTask = pending.pollFirst();
-		lastStatusMessage = activeTask != null ? "Running " + activeTask.taskId() : "Cancelled";
-		return Optional.ofNullable(cancelled);
-	}
-
 	public void clearAll() {
 		activeTask = null;
 		pending.clear();

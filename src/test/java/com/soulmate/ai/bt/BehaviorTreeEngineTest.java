@@ -248,7 +248,6 @@ public class BehaviorTreeEngineTest {
 			return dx * dx + dy * dy + dz * dz;
 		}
 
-		@Override public void navigateTo(double tx, double ty, double tz, double speed) { navigating = true; }
 		@Override public boolean navigateToOwner(double speed) { navigating = true; return true; }
 
 		@Override

@@ -5,8 +5,6 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.soulmate.SoulMateMod;
-import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
-import com.soulmate.ai.bt.engine.BtDebugger;
 import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.request.CompanionRequestHandler;
 import com.soulmate.api.task.TaskParamSpec;

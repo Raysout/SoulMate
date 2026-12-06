@@ -15,8 +15,9 @@ import com.soulmate.api.task.TaskInstance;
 import com.soulmate.core.audio.CompanionVoiceService;
 import com.soulmate.core.state.WorldCompanionManager;
 import com.soulmate.core.util.BudgetedBlockScanner;
-import com.soulmate.core.util.CompanionWorldOps;
 import com.soulmate.core.world.ReflexPerceptionService;
+import com.soulmate.core.world.WorldInteractionService;
+import com.soulmate.core.world.WorldPerceptionService;
 import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -27,7 +28,6 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 import java.util.Map;
@@ -96,17 +96,6 @@ final class CompanionEntityView implements CompanionView {
 			return Double.POSITIVE_INFINITY;
 		}
 		return entity.distanceToSqr(owner);
-	}
-
-	@Override
-	public void navigateTo(double x, double y, double z, double speedModifier) {
-		entity.clearLookTarget();
-		if (entity.level() instanceof ServerLevel level) {
-			Vec3 target = CompanionWorldOps.resolveWalkableTarget(level, entity, x, y, z);
-			entity.getNavigation().moveTo(target.x, target.y, target.z, speedModifier);
-		} else {
-			entity.getNavigation().moveTo(x, y, z, speedModifier);
-		}
 	}
 
 	@Override
@@ -215,7 +204,7 @@ final class CompanionEntityView implements CompanionView {
 	@Override
 	public boolean breakBlockWithDrops(int x, int y, int z) {
 		return entity.level() instanceof ServerLevel level
-				&& CompanionWorldOps.breakBlockWithDrops(entity, level, new BlockPos(x, y, z));
+				&& WorldInteractionService.breakBlockWithDrops(entity, level, new BlockPos(x, y, z));
 	}
 
 	@Override
@@ -230,7 +219,7 @@ final class CompanionEntityView implements CompanionView {
 	@Override
 	public boolean hasLineOfSightToBlock(int x, int y, int z, boolean allowThroughLeaves) {
 		return entity.level() instanceof ServerLevel level
-				&& CompanionWorldOps.hasLineOfSightToBlock(entity, level, new BlockPos(x, y, z), allowThroughLeaves);
+				&& WorldPerceptionService.hasLineOfSightToBlock(entity, level, new BlockPos(x, y, z), allowThroughLeaves);
 	}
 
 	@Override
@@ -273,7 +262,7 @@ final class CompanionEntityView implements CompanionView {
 		return BudgetedBlockScanner.stepScan(
 				level, cursor, budget,
 				(lvl, pos) -> BudgetedBlockScanner.matchesBlockOrTag(lvl.getBlockState(pos), blockOrTagSpec)
-						&& CompanionWorldOps.isBlockExposed(lvl, pos));
+						&& WorldPerceptionService.isBlockExposed(lvl, pos));
 	}
 
 	@Override
@@ -300,11 +289,11 @@ final class CompanionEntityView implements CompanionView {
 						continue;
 					}
 					if (!BudgetedBlockScanner.matchesBlockOrTag(level.getBlockState(check), blockOrTagSpec)
-							|| !CompanionWorldOps.isBlockExposed(level, check)) {
+							|| !WorldPerceptionService.isBlockExposed(level, check)) {
 						continue;
 					}
 					boolean directFace = manhattan == 1;
-					boolean visibleNow = CompanionWorldOps.hasLineOfSightToBlock(entity, level, check, false);
+					boolean visibleNow = WorldPerceptionService.hasLineOfSightToBlock(entity, level, check, false);
 					double distSq = entity.distanceToSqr(check.getX() + 0.5, check.getY() + 0.5, check.getZ() + 0.5);
 					double score = distSq + (directFace ? 0.0 : 4.0) + (visibleNow ? 0.0 : 9.0);
 					if (score < bestScore) {
@@ -320,26 +309,26 @@ final class CompanionEntityView implements CompanionView {
 	@Override
 	public Optional<FoodTarget> findSafeFoodTarget(double radius) {
 		return entity.level() instanceof ServerLevel level
-				? CompanionWorldOps.findSafeFoodTarget(entity, level, radius)
+				? WorldPerceptionService.findSafeFoodTarget(entity, level, radius)
 				: Optional.empty();
 	}
 
 	@Override
 	public boolean harvestRipeCropAndReplant(int x, int y, int z) {
 		return entity.level() instanceof ServerLevel level
-				&& CompanionWorldOps.harvestRipeCropAndReplant(entity, level, new BlockPos(x, y, z));
+				&& WorldInteractionService.harvestRipeCropAndReplant(entity, level, new BlockPos(x, y, z));
 	}
 
 	@Override
 	public boolean huntWildFoodTarget(int entityId) {
 		return entity.level() instanceof ServerLevel level
-				&& CompanionWorldOps.huntWildFoodTarget(entity, level, entityId);
+				&& WorldInteractionService.huntWildFoodTarget(entity, level, entityId);
 	}
 
 	@Override
 	public int pickupNearbyItems(double radius) {
 		return entity.level() instanceof ServerLevel level
-				? CompanionWorldOps.pickupNearbyItems(entity, level, radius)
+				? WorldInteractionService.pickupNearbyItems(entity, level, radius)
 				: 0;
 	}
 
@@ -376,7 +365,7 @@ final class CompanionEntityView implements CompanionView {
 	public boolean assistOwnerAgainstHostiles(double radius) {
 		ServerPlayer owner = resolveOwner();
 		return owner != null && entity.level() instanceof ServerLevel level
-				&& CompanionWorldOps.assistOwnerAgainstHostiles(entity, level, owner, radius);
+				&& WorldInteractionService.assistOwnerAgainstHostiles(entity, level, owner, radius);
 	}
 
 	@Override public Optional<TaskInstance> activeTask() { return entity.taskQueue().activeTask(); }
@@ -454,7 +443,7 @@ final class CompanionEntityView implements CompanionView {
 	@Override
 	public Optional<BlockPos3i> findSafeScaffoldSourceBlock(int radius) {
 		return entity.level() instanceof ServerLevel level
-				? CompanionWorldOps.findSafeScaffoldSourceBlock(entity, level, radius)
+				? WorldPerceptionService.findSafeScaffoldSourceBlock(entity, level, radius)
 				: Optional.empty();
 	}
 
@@ -477,7 +466,7 @@ final class CompanionEntityView implements CompanionView {
 	@Override
 	public List<BlockPos3i> collectConnectedTreeLogs(BlockPos3i origin, int maxLogs) {
 		return entity.level() instanceof ServerLevel level
-				? CompanionWorldOps.collectConnectedTreeLogs(level, origin, maxLogs)
+				? WorldPerceptionService.collectConnectedTreeLogs(level, origin, maxLogs)
 				: List.of();
 	}
 
@@ -485,7 +474,7 @@ final class CompanionEntityView implements CompanionView {
 	public Optional<BlockPos3i> findNearestCollectibleDrop(
 			double radius, String optionalItemSpec, Set<BlockPos3i> excluded) {
 		return entity.level() instanceof ServerLevel level
-				? CompanionWorldOps.findNearestCollectibleDrop(entity, level, radius, optionalItemSpec, excluded)
+				? WorldPerceptionService.findNearestCollectibleDrop(entity, level, radius, optionalItemSpec, excluded)
 				: Optional.empty();
 	}
 

@@ -2,14 +2,11 @@ package com.soulmate.gametest;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.soulmate.SoulMateMod;
-import com.soulmate.ai.sensor.CompanionMemoryKeys;
 import com.soulmate.api.appearance.SkinModelType;
 import com.soulmate.api.appearance.SkinRef;
 import com.soulmate.api.appearance.VoiceEvent;
-import com.soulmate.client.network.SoulMateClientNetworking;
 import com.soulmate.client.screen.CompanionMenuScreen;
 import com.soulmate.client.screen.OnboardingScreen;
-import com.soulmate.client.skin.AsyncSkinManager;
 import com.soulmate.core.audio.CompanionVoiceService;
 import com.soulmate.core.audio.CustomVoicePackLoader;
 import com.soulmate.core.component.ProfileComponent;

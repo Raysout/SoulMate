@@ -2,7 +2,6 @@ package com.soulmate.core.pathing;
 
 import com.soulmate.ai.pathing.AStarPathfinder;
 import com.soulmate.api.bt.BlockPos3i;
-import com.soulmate.api.pathing.MoveStep;
 import com.soulmate.api.pathing.PathCapabilities;
 import com.soulmate.api.pathing.PathResult;
 import com.soulmate.api.pathing.PathStepStatus;
@@ -54,10 +53,6 @@ public final class CompanionNavigationService {
 
 	public String lastTacticalNote() {
 		return lastTacticalNote;
-	}
-
-	public boolean isPathDebugEnabled() {
-		return pathDebugEnabled;
 	}
 
 	public boolean togglePathDebug() {

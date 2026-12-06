@@ -6,7 +6,7 @@ import com.soulmate.ai.bt.engine.BtDebugger;
 import com.soulmate.api.skill.SkillModifierQuery;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.pathing.CompanionNavigationService;
-import com.soulmate.core.util.CompanionWorldOps;
+import com.soulmate.core.world.WorldInteractionService;
 import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -70,7 +70,7 @@ public final class CompanionBrain {
 		// 1. Touch-range passive item pickup (4-tick cadence)
 		if (lastPassivePickupTick < 0L || gameTime - lastPassivePickupTick >= PASSIVE_PICKUP_INTERVAL_TICKS) {
 			lastPassivePickupTick = gameTime;
-			CompanionWorldOps.pickupNearbyItems(companion, level, PASSIVE_PICKUP_RADIUS, true);
+			WorldInteractionService.pickupNearbyItems(companion, level, PASSIVE_PICKUP_RADIUS, true);
 		}
 
 		// 2. Deliberation layer (LOD-throttled Behavior Tree + budgeted Sensors)

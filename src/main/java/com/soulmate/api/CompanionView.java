@@ -65,8 +65,6 @@ public interface CompanionView {
 
 	double distanceToOwnerSq();
 
-	void navigateTo(double x, double y, double z, double speedModifier);
-
 	boolean navigateToOwner(double speedModifier);
 
 	PathStepStatus stepAStarToBlock(

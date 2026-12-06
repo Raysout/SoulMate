@@ -382,3 +382,10 @@
   - `FollowOwnerNode`: 3-ступенчатый темп по дистанции (`0.84` спокойный шаг ≤ 7 бл., `0.98` лёгкий бег 7–11.5 бл., `1.12` спринт > 11.5 бл.) + естественная 5-тиковая пауза реакции с переводом взгляда на владельца перед стартом с места.
   - `GazeController`: мягкие скорости поворота взгляда (`9–24°/тик`) и плеч в покое (`7.5°/тик`).
 - **Проверка:** `.\gradlew.bat runClientGameTest` + `.\gradlew.bat build --no-daemon` — **`BUILD SUCCESSFUL`** (55 JUnit 5 тестов + полный живой прогон MC 26.3, 0 ошибок мода).
+
+### Очистка мёртвого кода (Dead Code Audit)
+- **Удалены 5 мёртвых классов:** `PickupNearbyItemsNode` (вытеснен `CollectDropsNode`), неиспользуемые BT-декораторы `ConditionGuardNode`, `InverterNode`, `RepeatUntilNode`, а также избыточный фасад-обёртка `CompanionWorldOps` (все оставшиеся внутренние вызовы в `CompanionBrain`, `CompanionEntityView`, `MinecraftTerrainView`, `BudgetedBlockScanner` переведены напрямую на `WorldPerceptionService` и `WorldInteractionService`).
+- **Удалены неиспользуемые методы и устаревшие перегрузки:** `WorldPerceptionService.resolveWalkableTarget` / `isStandable` (наследие до A*), `CompanionView.navigateTo` / `CompanionEntityView.navigateTo`, устаревшие обёртки в `InventoryComponent` (`countPlaceableBlocks`, `consumePlaceableBlock`, `isEdible`, `isDisposableBuildingBlock`, `matchesItemSpec`), `CellType.isDoorOrGate`, `TaskQueueComponent.cancelActive`, `CompanionNavigationService.isPathDebugEnabled`, `CompanionMenuScreen.activeTab`.
+- **Удалены 12 неиспользуемых импортов** (в `src/main`, `src/client`, `src/gametest`) и обновлены примеры в `ARCHITECTURE.md` и `EXTENDING.md`.
+- **Осознанно сохранены публичные швы расширения:** `SoulMateEvents`, `SkillModifierQuery` + `CompanionBrain.setSkillModifiers()`, `CompanionBrain.describeStateForDialogue()`, `TacticalPlan.custom(...)`, базовые покрытые тестами узлы BT (`SelectorNode`, `ParallelNode`, `CooldownNode`, `TimeoutNode`).
+- **Проверка:** `.\gradlew.bat build compileGametestJava --no-daemon` — **`BUILD SUCCESSFUL`** (55 JUnit 5 тестов, чистая компиляция всех 4 source sets, `-341` чистых строк кода).
