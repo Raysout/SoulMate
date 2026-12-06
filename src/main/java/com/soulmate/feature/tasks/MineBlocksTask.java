@@ -3,9 +3,9 @@ package com.soulmate.feature.tasks;
 import com.soulmate.SoulMateMod;
 import com.soulmate.ai.bt.composite.SequenceNode;
 import com.soulmate.ai.bt.leaf.BreakBlockNode;
+import com.soulmate.ai.bt.leaf.CollectDropsNode;
 import com.soulmate.ai.bt.leaf.DepositOrOfferItemsNode;
 import com.soulmate.ai.bt.leaf.MoveToPosNode;
-import com.soulmate.ai.bt.leaf.PickupNearbyItemsNode;
 import com.soulmate.ai.bt.leaf.ReturnToOwnerNode;
 import com.soulmate.ai.sensor.CompanionMemoryKeys;
 import com.soulmate.api.CompanionView;
@@ -63,7 +63,7 @@ public final class MineBlocksTask {
 		private final int targetCount;
 		private final MoveToPosNode moveStep;
 		private final BreakBlockNode breakStep;
-		private final PickupNearbyItemsNode pickupStep;
+		private final CollectDropsNode collectStep;
 		private final BtNode deliverStep;
 
 		private BudgetedScanCursor scanCursor;
@@ -73,6 +73,7 @@ public final class MineBlocksTask {
 		private BlockPos3i lastMinedTarget;
 		private int minedCount = 0;
 		private boolean inBreakPhase = false;
+		private boolean collectingDrops = false;
 		private boolean delivering = false;
 
 		MineBlocksLoopNode(String targetSpec, int targetCount) {
@@ -80,9 +81,10 @@ public final class MineBlocksTask {
 			this.targetCount = targetCount;
 			this.moveStep = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 4.8, 1.12, 140L, true, false);
 			this.breakStep = new BreakBlockNode(CompanionMemoryKeys.TASK_TARGET_POS, true, false);
-			this.pickupStep = new PickupNearbyItemsNode(4.0);
+			this.collectStep = new CollectDropsNode(6.5, "", 1.15, 70L);
 			this.deliverStep = new SequenceNode(List.of(
-					new ReturnToOwnerNode(3.2, 1.15, 160L),
+					new CollectDropsNode(6.5, "", 1.15, 70L),
+					new ReturnToOwnerNode(2.4, 1.15, 180L),
 					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "", "Finished mining " + targetSpec)
 			));
 		}
@@ -95,6 +97,14 @@ public final class MineBlocksTask {
 			}
 			if (delivering) {
 				return deliverStep.tick(ctx);
+			}
+			if (collectingDrops) {
+				BtStatus collectStatus = collectStep.tick(ctx);
+				if (collectStatus == BtStatus.RUNNING) {
+					return BtStatus.RUNNING;
+				}
+				collectStep.onStop(ctx);
+				collectingDrops = false;
 			}
 			if (minedCount >= targetCount) {
 				delivering = true;
@@ -174,11 +184,13 @@ public final class MineBlocksTask {
 			}
 			breakStep.onStop(ctx);
 			if (breakStatus == BtStatus.SUCCESS) {
-				pickupStep.tick(ctx);
 				minedCount++;
 				lastMinedTarget = currentTarget;
 				ctx.blackboard().set(CompanionMemoryKeys.TASK_PROGRESS_COUNT, minedCount);
 				scanCursor = null;
+				if (minedCount < targetCount) {
+					collectingDrops = true;
+				}
 			} else if (currentTarget != null) {
 				unreachableBlocks.add(currentTarget);
 			}
@@ -196,6 +208,7 @@ public final class MineBlocksTask {
 		public void onStop(BtContext ctx) {
 			moveStep.onStop(ctx);
 			breakStep.onStop(ctx);
+			collectStep.onStop(ctx);
 			deliverStep.onStop(ctx);
 			clearCurrentTarget(ctx);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
@@ -203,6 +216,7 @@ public final class MineBlocksTask {
 			initialBagSnapshot = null;
 			lastMinedTarget = null;
 			unreachableBlocks.clear();
+			collectingDrops = false;
 			delivering = false;
 		}
 	}

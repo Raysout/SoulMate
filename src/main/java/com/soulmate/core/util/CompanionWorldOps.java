@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -70,13 +71,15 @@ public final class CompanionWorldOps {
 		return removed;
 	}
 
+	private static final int SELF_THROWN_IGNORE_TICKS = 200;
+
 	public static int pickupNearbyItems(CompanionEntity entity, ServerLevel level, double radius) {
 		return pickupNearbyItems(entity, level, radius, false);
 	}
 
 	public static int pickupNearbyItems(
 			CompanionEntity entity, ServerLevel level, double radius, boolean respectPickupDelay) {
-		double yInflate = respectPickupDelay ? 2.0 : Math.max(3.0, radius);
+		double yInflate = Math.min(2.0, Math.max(1.2, radius));
 		AABB box = entity.getBoundingBox().inflate(radius, yInflate, radius);
 		List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, box, ItemEntity::isAlive);
 		int pickedCount = 0;
@@ -85,8 +88,8 @@ public final class CompanionWorldOps {
 			if (respectPickupDelay && itemEntity.hasPickUpDelay()) {
 				continue;
 			}
-			// Avoid immediately re-picking items the companion just dropped for a full-inventory owner
-			if (itemEntity.getOwner() == entity && itemEntity.getAge() < 80) {
+			// Never re-pick items the companion just tossed to the player
+			if (itemEntity.getOwner() == entity && itemEntity.getAge() < SELF_THROWN_IGNORE_TICKS) {
 				continue;
 			}
 			ItemStack stack = itemEntity.getItem();
@@ -107,6 +110,99 @@ public final class CompanionWorldOps {
 			}
 		}
 		return pickedCount;
+	}
+
+	/**
+	 * Physically tosses an item stack in a visible arc from the companion toward the owner.
+	 */
+	public static void tossStackTowardOwner(CompanionEntity companion, ServerPlayer owner, ItemStack stack) {
+		if (stack == null || stack.isEmpty() || !(companion.level() instanceof ServerLevel level)) {
+			return;
+		}
+		double startX = companion.getX();
+		double startY = companion.getEyeY() - 0.30;
+		double startZ = companion.getZ();
+		double dx = owner.getX() - startX;
+		double dz = owner.getZ() - startZ;
+		double dy = (owner.getY() + 0.85) - startY;
+		double horiz = Math.hypot(dx, dz);
+
+		double vx;
+		double vz;
+		if (horiz > 0.15) {
+			double speed = Mth.clamp(horiz * 0.11, 0.11, 0.34);
+			vx = (dx / horiz) * speed;
+			vz = (dz / horiz) * speed;
+		} else {
+			vx = 0.0;
+			vz = 0.0;
+		}
+		double vy = Mth.clamp(0.14 + Math.max(0.0, dy) * 0.10 + horiz * 0.012, 0.12, 0.40);
+
+		ItemEntity drop = new ItemEntity(level, startX, startY, startZ, stack.copy());
+		drop.setDeltaMovement(vx, vy, vz);
+		drop.setThrower(companion);
+		drop.setPickUpDelay(6);
+		level.addFreshEntity(drop);
+
+		companion.setSmoothLookTarget(owner.getX(), owner.getEyeY(), owner.getZ(), 20L);
+		companion.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
+	}
+
+	/**
+	 * Finds the nearest collectible dropped item on/above walkable ground (ignoring companion-thrown items and excluded spots).
+	 * Airborne drops (e.g., freshly felled tree logs) are projected down to the standing floor beneath them so the companion
+	 * walks underneath to catch them naturally.
+	 */
+	public static Optional<BlockPos3i> findNearestCollectibleDrop(
+			CompanionEntity entity,
+			ServerLevel level,
+			double radius,
+			String optionalItemSpec,
+			Set<BlockPos3i> excluded) {
+		AABB box = entity.getBoundingBox().inflate(radius, 8.0, radius);
+		boolean hasFilter = optionalItemSpec != null && !optionalItemSpec.isBlank();
+		List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, box, item -> {
+			if (!item.isAlive() || item.getItem().isEmpty()) {
+				return false;
+			}
+			if (item.getOwner() == entity && item.getAge() < SELF_THROWN_IGNORE_TICKS) {
+				return false;
+			}
+			return !hasFilter || InventoryComponent.matchesItemSpec(item.getItem(), optionalItemSpec);
+		});
+		if (drops.isEmpty()) {
+			return Optional.empty();
+		}
+		drops.sort(Comparator.comparingDouble(entity::distanceToSqr));
+		int limit = Math.min(drops.size(), 10);
+		for (int i = 0; i < limit; i++) {
+			ItemEntity drop = drops.get(i);
+			BlockPos3i target = projectDropToFloor(level, drop);
+			if (excluded != null && excluded.contains(target)) {
+				continue;
+			}
+			return Optional.of(target);
+		}
+		return Optional.empty();
+	}
+
+	private static BlockPos3i projectDropToFloor(ServerLevel level, ItemEntity drop) {
+		int bx = drop.getBlockX();
+		int by = drop.getBlockY();
+		int bz = drop.getBlockZ();
+		if (drop.onGround()) {
+			return new BlockPos3i(bx, by, bz);
+		}
+		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos(bx, by, bz);
+		int minY = Math.max(level.getMinY() + 1, by - 10);
+		while (cursor.getY() > minY) {
+			if (!level.getBlockState(cursor.below()).getCollisionShape(level, cursor.below()).isEmpty()) {
+				return new BlockPos3i(bx, cursor.getY(), bz);
+			}
+			cursor.setY(cursor.getY() - 1);
+		}
+		return new BlockPos3i(bx, by, bz);
 	}
 
 	public static Optional<FoodTarget> findSafeFoodTarget(CompanionEntity entity, ServerLevel level, double radius) {

@@ -71,7 +71,7 @@ public final class AskForItemRequest implements CompanionRequestHandler {
 
 		int toBring = Math.min(count, available);
 		BtNode subtree = new SequenceNode(List.of(
-				new ReturnToOwnerNode(3.0, 1.25, 100L),
+				new ReturnToOwnerNode(2.4, 1.25, 100L),
 				new GiveRequestedItemNode(itemSpec, toBring)
 		));
 		return RequestResult.asyncSubtree(

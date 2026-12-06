@@ -2,6 +2,7 @@ package com.soulmate.feature.tasks;
 
 import com.soulmate.SoulMateMod;
 import com.soulmate.ai.bt.composite.SequenceNode;
+import com.soulmate.ai.bt.leaf.CollectDropsNode;
 import com.soulmate.ai.bt.leaf.DepositOrOfferItemsNode;
 import com.soulmate.ai.bt.leaf.MoveToPosNode;
 import com.soulmate.ai.bt.leaf.ReturnToOwnerNode;
@@ -53,6 +54,8 @@ public final class FindFoodTask {
 
 		private final int targetCount;
 		private final MoveToPosNode moveToTarget;
+		private final MoveToPosNode moveToDrop;
+		private final CollectDropsNode collectFoodDrops;
 		private final BtNode deliverStep;
 
 		private FoodTarget activeTarget;
@@ -60,13 +63,16 @@ public final class FindFoodTask {
 		private int startingEdibleCount = -1;
 		private long startedAtGameTime = Long.MIN_VALUE;
 		private int consecutiveFailures = 0;
+		private boolean collectingDrops = false;
 		private boolean delivering = false;
 
 		FindFoodLoopNode(int targetCount) {
 			this.targetCount = targetCount;
-			this.moveToTarget = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 2.8, 1.12, 120L, true, true);
+			this.moveToTarget = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 2.6, 1.12, 120L, true, true);
+			this.moveToDrop = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 1.4, 1.15, 120L, false, true);
+			this.collectFoodDrops = new CollectDropsNode(6.0, "food", 1.15, 65L);
 			this.deliverStep = new SequenceNode(List.of(
-					new ReturnToOwnerNode(3.2, 1.15, 160L),
+					new ReturnToOwnerNode(2.4, 1.15, 180L),
 					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "food", "Finished gathering food")
 			));
 		}
@@ -82,6 +88,14 @@ public final class FindFoodTask {
 			}
 			if (delivering) {
 				return deliverStep.tick(ctx);
+			}
+			if (collectingDrops) {
+				BtStatus collectStatus = collectFoodDrops.tick(ctx);
+				if (collectStatus == BtStatus.RUNNING) {
+					return BtStatus.RUNNING;
+				}
+				collectFoodDrops.onStop(ctx);
+				collectingDrops = false;
 			}
 
 			int gained = Math.max(0, view.edibleItemCount() - startingEdibleCount);
@@ -109,24 +123,25 @@ public final class FindFoodTask {
 				ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, activeTarget.pos());
 			}
 
-			BtStatus moveStatus = moveToTarget.tick(ctx);
+			MoveToPosNode activeMover = activeTarget.kind() == FoodTarget.Kind.DROPPED_ITEM ? moveToDrop : moveToTarget;
+			BtStatus moveStatus = activeMover.tick(ctx);
 			if (moveStatus == BtStatus.RUNNING) {
 				return BtStatus.RUNNING;
 			}
-			moveToTarget.onStop(ctx);
+			activeMover.onStop(ctx);
 
 			if (moveStatus == BtStatus.SUCCESS) {
 				consecutiveFailures = 0;
 				switch (activeTarget.kind()) {
-					case DROPPED_ITEM -> view.pickupNearbyItems(3.5);
+					case DROPPED_ITEM -> view.pickupNearbyItems(1.7);
 					case RIPE_CROP -> {
 						view.harvestRipeCropAndReplant(
 								activeTarget.pos().x(), activeTarget.pos().y(), activeTarget.pos().z());
-						view.pickupNearbyItems(3.5);
+						collectingDrops = true;
 					}
 					case WILD_ANIMAL -> {
 						view.huntWildFoodTarget(activeTarget.entityId());
-						view.pickupNearbyItems(4.0);
+						collectingDrops = true;
 					}
 				}
 			} else {
@@ -151,12 +166,15 @@ public final class FindFoodTask {
 		@Override
 		public void onStop(BtContext ctx) {
 			moveToTarget.onStop(ctx);
+			moveToDrop.onStop(ctx);
+			collectFoodDrops.onStop(ctx);
 			deliverStep.onStop(ctx);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
 			activeTarget = null;
 			initialBagSnapshot = null;
 			consecutiveFailures = 0;
+			collectingDrops = false;
 			delivering = false;
 		}
 	}

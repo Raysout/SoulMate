@@ -3,9 +3,9 @@ package com.soulmate.feature.tasks;
 import com.soulmate.SoulMateMod;
 import com.soulmate.ai.bt.composite.SequenceNode;
 import com.soulmate.ai.bt.leaf.BreakBlockNode;
+import com.soulmate.ai.bt.leaf.CollectDropsNode;
 import com.soulmate.ai.bt.leaf.DepositOrOfferItemsNode;
 import com.soulmate.ai.bt.leaf.MoveToPosNode;
-import com.soulmate.ai.bt.leaf.PickupNearbyItemsNode;
 import com.soulmate.ai.bt.leaf.ReturnToOwnerNode;
 import com.soulmate.ai.sensor.CompanionMemoryKeys;
 import com.soulmate.api.CompanionView;
@@ -59,6 +59,7 @@ public final class ChopWoodTask {
 
 		private final int targetCount;
 		private final BtNode harvestOneStep;
+		private final BtNode collectAfterTreeStep;
 		private final BtNode deliverStep;
 
 		private BudgetedScanCursor scanCursor;
@@ -68,17 +69,19 @@ public final class ChopWoodTask {
 		private BlockPos3i currentTarget;
 		private BlockPos3i lastChoppedTarget;
 		private int choppedCount = 0;
+		private boolean collectingTreeDrops = false;
 		private boolean delivering = false;
 
 		ChopWoodLoopNode(int targetCount) {
 			this.targetCount = targetCount;
 			this.harvestOneStep = new SequenceNode(List.of(
 					new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 4.8, 1.12, 240L, true, true),
-					new BreakBlockNode(CompanionMemoryKeys.TASK_TARGET_POS, false, true),
-					new PickupNearbyItemsNode(6.0)
+					new BreakBlockNode(CompanionMemoryKeys.TASK_TARGET_POS, false, true)
 			));
+			this.collectAfterTreeStep = new CollectDropsNode(8.5, "#minecraft:logs", 1.15, 90L);
 			this.deliverStep = new SequenceNode(List.of(
-					new ReturnToOwnerNode(3.2, 1.15, 260L),
+					new CollectDropsNode(8.5, "#minecraft:logs", 1.15, 110L),
+					new ReturnToOwnerNode(2.4, 1.15, 260L),
 					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "#minecraft:logs", "Finished chopping wood")
 			));
 		}
@@ -91,6 +94,14 @@ public final class ChopWoodTask {
 			}
 			if (delivering) {
 				return deliverStep.tick(ctx);
+			}
+			if (collectingTreeDrops) {
+				BtStatus collectStatus = collectAfterTreeStep.tick(ctx);
+				if (collectStatus == BtStatus.RUNNING) {
+					return BtStatus.RUNNING;
+				}
+				collectAfterTreeStep.onStop(ctx);
+				collectingTreeDrops = false;
 			}
 			if (choppedCount >= targetCount) {
 				delivering = true;
@@ -171,6 +182,9 @@ public final class ChopWoodTask {
 				lastChoppedTarget = finishedTarget;
 				ctx.blackboard().set(CompanionMemoryKeys.TASK_PROGRESS_COUNT, choppedCount);
 				scanCursor = null; // Fresh scan near the current tree trunk if trunk finishes
+				if (activeTreeQueue.isEmpty() && choppedCount < targetCount) {
+					collectingTreeDrops = true;
+				}
 			} else if (finishedTarget != null) {
 				unreachableLogs.add(finishedTarget);
 				if (finishedTarget.equals(lastChoppedTarget)) {
@@ -192,6 +206,7 @@ public final class ChopWoodTask {
 		@Override
 		public void onStop(BtContext ctx) {
 			harvestOneStep.onStop(ctx);
+			collectAfterTreeStep.onStop(ctx);
 			deliverStep.onStop(ctx);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
@@ -201,6 +216,7 @@ public final class ChopWoodTask {
 			currentTarget = null;
 			lastChoppedTarget = null;
 			unreachableLogs.clear();
+			collectingTreeDrops = false;
 			delivering = false;
 		}
 	}

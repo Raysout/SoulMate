@@ -9,10 +9,16 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 public final class DepositOrOfferItemsNode implements BtNode {
+	private static final long CATCH_WAIT_TICKS = 16L;
+
 	private final int maxStacks;
 	private final String completionPrefix;
 	private final Supplier<Map<String, Integer>> beforeSnapshotSupplier;
 	private final String optionalItemSpec;
+
+	private boolean tossed = false;
+	private int tossedCount = 0;
+	private long tossedAtGameTime = Long.MIN_VALUE;
 
 	public DepositOrOfferItemsNode(int maxStacks, String completionPrefix) {
 		this.maxStacks = Math.max(1, maxStacks);
@@ -34,14 +40,44 @@ public final class DepositOrOfferItemsNode implements BtNode {
 	@Override
 	public BtStatus tick(BtContext ctx) {
 		CompanionView view = ctx.companion();
-		view.pickupNearbyItems(3.0);
-		int given = beforeSnapshotSupplier != null
-				? view.offerGainedItemsToOwner(beforeSnapshotSupplier.get(), optionalItemSpec)
-				: view.offerCollectedItemsToOwner(maxStacks);
-		String summary = given > 0
-				? completionPrefix + " (handed over " + given + " item(s))."
+		long now = ctx.gameTime();
+		view.stopNavigation();
+		if (view.isOwnerOnline() && view.isOwnerInSameDimension()) {
+			view.lookAt(view.ownerX(), view.ownerEyeY(), view.ownerZ());
+		}
+
+		if (!tossed) {
+			tossedCount = beforeSnapshotSupplier != null
+					? view.offerGainedItemsToOwner(beforeSnapshotSupplier.get(), optionalItemSpec)
+					: view.offerCollectedItemsToOwner(maxStacks);
+			tossed = true;
+			tossedAtGameTime = now;
+			if (tossedCount > 0) {
+				view.swingHand();
+				return BtStatus.RUNNING;
+			}
+		}
+
+		if (tossedCount > 0 && now - tossedAtGameTime < CATCH_WAIT_TICKS) {
+			return BtStatus.RUNNING;
+		}
+
+		String summary = tossedCount > 0
+				? completionPrefix + " (tossed " + tossedCount + " item(s))."
 				: completionPrefix + ".";
+		reset();
 		view.completeActiveTask(summary);
 		return BtStatus.SUCCESS;
+	}
+
+	private void reset() {
+		tossed = false;
+		tossedCount = 0;
+		tossedAtGameTime = Long.MIN_VALUE;
+	}
+
+	@Override
+	public void onStop(BtContext ctx) {
+		reset();
 	}
 }

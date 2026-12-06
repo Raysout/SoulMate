@@ -31,6 +31,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -477,6 +478,14 @@ final class CompanionEntityView implements CompanionView {
 		return entity.level() instanceof ServerLevel level
 				? CompanionWorldOps.collectConnectedTreeLogs(level, origin, maxLogs)
 				: List.of();
+	}
+
+	@Override
+	public Optional<BlockPos3i> findNearestCollectibleDrop(
+			double radius, String optionalItemSpec, Set<BlockPos3i> excluded) {
+		return entity.level() instanceof ServerLevel level
+				? CompanionWorldOps.findNearestCollectibleDrop(entity, level, radius, optionalItemSpec, excluded)
+				: Optional.empty();
 	}
 
 	private ServerPlayer resolveOwner() {

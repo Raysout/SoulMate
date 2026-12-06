@@ -2,6 +2,7 @@ package com.soulmate.core.component;
 
 import com.mojang.serialization.Codec;
 import com.soulmate.core.entity.CompanionEntity;
+import com.soulmate.core.util.CompanionWorldOps;
 import com.soulmate.core.util.SoulMateTags;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.component.DataComponents;
@@ -150,7 +151,7 @@ public final class InventoryComponent {
 	}
 
 	/**
-	 * Hands non-tool collected items from the companion's inventory to the owner.
+	 * Physically tosses non-tool collected items from the companion's inventory toward the owner.
 	 */
 	public int transferCollectedToOwner(CompanionEntity companion, ServerPlayer owner, int maxStacks) {
 		int stacksGiven = 0;
@@ -162,24 +163,10 @@ public final class InventoryComponent {
 			}
 			ItemStack toGive = stack.copy();
 			int count = toGive.getCount();
-			if (owner.getInventory().add(toGive)) {
-				slots.set(i, ItemStack.EMPTY);
-				itemsGiven += count;
-				stacksGiven++;
-			} else if (toGive.getCount() < count) {
-				itemsGiven += (count - toGive.getCount());
-				slots.set(i, toGive);
-				stacksGiven++;
-			} else {
-				ItemEntity drop = new ItemEntity(
-						owner.level(), owner.getX(), owner.getY() + 0.5, owner.getZ(), toGive);
-				drop.setThrower(companion);
-				drop.setPickUpDelay(40);
-				owner.level().addFreshEntity(drop);
-				slots.set(i, ItemStack.EMPTY);
-				itemsGiven += count;
-				stacksGiven++;
-			}
+			CompanionWorldOps.tossStackTowardOwner(companion, owner, toGive);
+			slots.set(i, ItemStack.EMPTY);
+			itemsGiven += count;
+			stacksGiven++;
 		}
 		return itemsGiven;
 	}
@@ -300,35 +287,13 @@ public final class InventoryComponent {
 			}
 			int take = Math.min(remaining, stack.getCount());
 			ItemStack toGive = stack.copyWithCount(take);
-			int before = toGive.getCount();
-			if (owner.getInventory().add(toGive)) {
-				stack.shrink(before);
-				if (stack.isEmpty()) {
-					slots.set(i, ItemStack.EMPTY);
-				}
-				given += before;
-				remaining -= before;
-			} else if (toGive.getCount() < before) {
-				int moved = before - toGive.getCount();
-				stack.shrink(moved);
-				if (stack.isEmpty()) {
-					slots.set(i, ItemStack.EMPTY);
-				}
-				given += moved;
-				remaining -= moved;
-			} else {
-				ItemEntity drop = new ItemEntity(
-						owner.level(), owner.getX(), owner.getY() + 0.5, owner.getZ(), toGive);
-				drop.setThrower(companion);
-				drop.setPickUpDelay(40);
-				owner.level().addFreshEntity(drop);
-				stack.shrink(before);
-				if (stack.isEmpty()) {
-					slots.set(i, ItemStack.EMPTY);
-				}
-				given += before;
-				remaining -= before;
+			CompanionWorldOps.tossStackTowardOwner(companion, owner, toGive);
+			stack.shrink(take);
+			if (stack.isEmpty()) {
+				slots.set(i, ItemStack.EMPTY);
 			}
+			given += take;
+			remaining -= take;
 		}
 		return given;
 	}
@@ -383,26 +348,13 @@ public final class InventoryComponent {
 			}
 			int take = Math.min(allowed, stack.getCount());
 			ItemStack toGive = stack.copyWithCount(take);
-			int before = toGive.getCount();
-			int moved;
-			if (owner.getInventory().add(toGive)) {
-				moved = before;
-			} else if (toGive.getCount() < before) {
-				moved = before - toGive.getCount();
-			} else {
-				ItemEntity drop = new ItemEntity(
-						owner.level(), owner.getX(), owner.getY() + 0.5, owner.getZ(), toGive);
-				drop.setThrower(companion);
-				drop.setPickUpDelay(40);
-				owner.level().addFreshEntity(drop);
-				moved = before;
-			}
-			stack.shrink(moved);
+			CompanionWorldOps.tossStackTowardOwner(companion, owner, toGive);
+			stack.shrink(take);
 			if (stack.isEmpty()) {
 				slots.set(i, ItemStack.EMPTY);
 			}
-			remainingToGive.put(key, allowed - moved);
-			totalGiven += moved;
+			remainingToGive.put(key, allowed - take);
+			totalGiven += take;
 		}
 		return totalGiven;
 	}

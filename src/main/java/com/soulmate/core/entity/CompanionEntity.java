@@ -63,7 +63,7 @@ public final class CompanionEntity extends PathfinderMob {
 	private static final String KEY_PROFILE = "Profile";
 	private static final String KEY_INVENTORY = "Inventory";
 	private static final int POSITION_SYNC_INTERVAL_TICKS = 40;
-	private static final int PASSIVE_PICKUP_INTERVAL_TICKS = 8;
+	private static final int PASSIVE_PICKUP_INTERVAL_TICKS = 4;
 
 	private UUID ownerUuid;
 	private int generationId = 1;
@@ -289,7 +289,7 @@ public final class CompanionEntity extends PathfinderMob {
 		}
 		if (lastPassivePickupTick < 0L || gameTime - lastPassivePickupTick >= PASSIVE_PICKUP_INTERVAL_TICKS) {
 			lastPassivePickupTick = gameTime;
-			CompanionWorldOps.pickupNearbyItems(this, level, 1.8, true);
+			CompanionWorldOps.pickupNearbyItems(this, level, 1.5, true);
 		}
 
 		btRunner().tick(view, gameTime);

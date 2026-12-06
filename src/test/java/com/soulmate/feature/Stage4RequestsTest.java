@@ -86,9 +86,12 @@ class Stage4RequestsTest {
 		view.activeRequest = new ActiveRequest(emptyReq, subtree);
 		ActiveRequestBranchNode branch = new ActiveRequestBranchNode();
 		Blackboard bb = new Blackboard();
-		assertEquals(BtStatus.SUCCESS, branch.tick(new BehaviorTreeEngineTest.TestCtx(view, bb, 24L, 4L)));
+		// Tick at 24L: physically tosses 3 items toward owner and holds gaze briefly while items fly
+		assertEquals(BtStatus.RUNNING, branch.tick(new BehaviorTreeEngineTest.TestCtx(view, bb, 24L, 4L)));
 		assertEquals(3, view.transferredMatchingItems);
 		assertEquals(2, view.matchingItemCount);
+		// Tick at 40L (+16 ticks): catch pause finishes and request completes cleanly
+		assertEquals(BtStatus.SUCCESS, branch.tick(new BehaviorTreeEngineTest.TestCtx(view, bb, 40L, 4L)));
 		assertTrue(view.activeRequest().isEmpty());
 	}
 

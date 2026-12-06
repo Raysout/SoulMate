@@ -24,7 +24,7 @@ public final class MoveToPosNode implements BtNode {
 	private static final double STUCK_MIN_MOVE_SQ = 0.25 * 0.25;
 	private static final double SCAFFOLD_NAV_REACH = 2.6;
 	private static final double SCAFFOLD_BREAK_REACH_SQ = 3.2 * 3.2;
-	private static final long MAX_SCAFFOLD_TICKS = 140L;
+	private static final long MAX_SCAFFOLD_TICKS = 180L;
 	private static final int MAX_TACTICAL_ATTEMPTS = 1;
 
 	private final MemoryKey<BlockPos3i> targetKey;
@@ -44,6 +44,7 @@ public final class MoveToPosNode implements BtNode {
 	private double lastPosY = Double.NaN;
 	private double lastPosZ = Double.NaN;
 	private BlockPos3i activeScaffoldPos;
+	private BlockPos3i pendingScaffoldDropPos;
 	private int scaffoldRemaining = 0;
 	private float scaffoldBreakProgress = 0f;
 	private long scaffoldElapsedTicks = 0L;
@@ -101,7 +102,7 @@ public final class MoveToPosNode implements BtNode {
 		}
 
 		long dt = Math.max(1L, ctx.deltaTicks());
-		if (activeScaffoldPos != null) {
+		if (activeScaffoldPos != null || pendingScaffoldDropPos != null) {
 			tickScaffoldGathering(view, dt);
 			return BtStatus.RUNNING;
 		}
@@ -203,15 +204,35 @@ public final class MoveToPosNode implements BtNode {
 
 	private void tickScaffoldGathering(CompanionView view, long dt) {
 		scaffoldElapsedTicks += dt;
-		if (scaffoldElapsedTicks >= MAX_SCAFFOLD_TICKS || scaffoldRemaining <= 0) {
+		if (scaffoldElapsedTicks >= MAX_SCAFFOLD_TICKS || (scaffoldRemaining <= 0 && pendingScaffoldDropPos == null)) {
 			clearScaffoldState(view);
 			view.stopNavigation();
 			return;
 		}
+		if (pendingScaffoldDropPos != null) {
+			double dx = (pendingScaffoldDropPos.x() + 0.5) - view.x();
+			double dz = (pendingScaffoldDropPos.z() + 0.5) - view.z();
+			if (dx * dx + dz * dz <= 1.65 * 1.65) {
+				view.pickupNearbyItems(1.75);
+				pendingScaffoldDropPos = null;
+				advanceScaffoldQueue(view);
+				return;
+			}
+			PathStepStatus walk = view.stepAStarToBlock(
+					pendingScaffoldDropPos.x(), pendingScaffoldDropPos.y() + 1, pendingScaffoldDropPos.z(),
+					1.35, speed,
+					false, true, false);
+			if (walk == PathStepStatus.ARRIVED || walk == PathStepStatus.UNREACHABLE) {
+				view.pickupNearbyItems(1.75);
+				pendingScaffoldDropPos = null;
+				advanceScaffoldQueue(view);
+			}
+			return;
+		}
 		BlockPos3i pos = activeScaffoldPos;
 		if (view.isBlockAirOrReplaceable(pos.x(), pos.y(), pos.z())) {
-			view.pickupNearbyItems(4.5);
-			advanceScaffoldQueue(view);
+			pendingScaffoldDropPos = pos;
+			activeScaffoldPos = null;
 			return;
 		}
 		if (pos.distanceSqTo(view.x(), view.eyeY(), view.z()) <= SCAFFOLD_BREAK_REACH_SQ) {
@@ -230,8 +251,9 @@ public final class MoveToPosNode implements BtNode {
 			if (scaffoldBreakProgress >= 1.0f) {
 				view.showBreakStage(pos.x(), pos.y(), pos.z(), -1);
 				view.breakBlockWithDrops(pos.x(), pos.y(), pos.z());
-				view.pickupNearbyItems(4.5);
-				advanceScaffoldQueue(view);
+				pendingScaffoldDropPos = pos;
+				activeScaffoldPos = null;
+				scaffoldBreakProgress = 0f;
 			}
 			return;
 		}
@@ -267,6 +289,7 @@ public final class MoveToPosNode implements BtNode {
 			view.showBreakStage(activeScaffoldPos.x(), activeScaffoldPos.y(), activeScaffoldPos.z(), -1);
 			activeScaffoldPos = null;
 		}
+		pendingScaffoldDropPos = null;
 		scaffoldRemaining = 0;
 		scaffoldBreakProgress = 0f;
 		scaffoldElapsedTicks = 0L;
@@ -293,6 +316,7 @@ public final class MoveToPosNode implements BtNode {
 		lastPosY = Double.NaN;
 		lastPosZ = Double.NaN;
 		activeScaffoldPos = null;
+		pendingScaffoldDropPos = null;
 		scaffoldRemaining = 0;
 		scaffoldBreakProgress = 0f;
 		scaffoldElapsedTicks = 0L;

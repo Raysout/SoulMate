@@ -13,6 +13,7 @@ import net.minecraft.resources.Identifier;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -174,5 +175,10 @@ public interface CompanionView {
 
 	default List<BlockPos3i> collectConnectedTreeLogs(BlockPos3i origin, int maxLogs) {
 		return origin != null ? List.of(origin) : List.of();
+	}
+
+	default Optional<BlockPos3i> findNearestCollectibleDrop(
+			double radius, String optionalItemSpec, Set<BlockPos3i> excluded) {
+		return Optional.empty();
 	}
 }
