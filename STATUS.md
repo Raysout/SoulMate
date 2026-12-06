@@ -1,7 +1,7 @@
 # STATUS — Текущий статус разработки SoulMate
 
 **Последнее обновление:** 2026-12-06  
-**Текущий этап:** Этап 0 завершён → готов к переходу на **Этап 1**
+**Текущий этап:** Этап 1 завершён → готов к переходу на **Этап 2**
 
 ---
 
@@ -10,7 +10,7 @@
 | Этап | Название | Статус | Проверено в реальной игре |
 |---:|---|---|---|
 | **0** | Разведка, каркас 26.3 Fabric и лаборатория | **Завершён** | Да (`runClient`, 0 ошибок мода) |
-| **1** | Ядро BT + Thin Entity + Персистентность | Не начат | — |
+| **1** | Ядро BT + Thin Entity + Персистентность | **Завершён** | Да (`runClientGameTest` + JUnit 5, 0 ошибок мода) |
 | **2** | Онбординг, Профиль, Пол, Звуки, Скины | Не начат | — |
 | **3** | Система приказов (`CompanionTaskRegistry`) + 3 действия | Не начат | — |
 | **4** | Функция «Попросить» (`RequestHandlerRegistry`) | Не начат | — |
@@ -20,14 +20,20 @@
 
 ---
 
-## Что реально проверено на Этапе 0
-- Сборка `.\gradlew.bat build --no-daemon` на JDK `25.0.5.1+2` с Gradle `9.8.2`, Loom `1.19.7`, Minecraft `26.3`, Fabric Loader `0.20.1`, Fabric API `0.169.0+26.3` — **успешно** (`BUILD SUCCESSFUL`).
-- Юнит-тест `SoulMateSmokeTest` (JUnit 5) — **пройден**.
-- Реальный запуск dev-клиента `.\gradlew.bat runClient` — Minecraft 26.3 открыл окно (SDL/OpenGL 3.3), загрузил `soulmate 0.1.0`, выполнил оба entrypoint (`SoulMateMod` и `SoulMateClientMod`), **0 ошибок от мода** в `run/logs/latest.log`.
+## Что реально проверено на Этапе 1
+- **JUnit 5 (`.\gradlew.bat build`):** пройдены тесты `BehaviorTreeEngineTest` (6 тестов: `Blackboard` TTL/типы, прерывание веток `PrioritySelectorNode` с `onStop()`, `CooldownNode`/`TimeoutNode` с `gameTime` при троттлинге, `Sequence`/`Selector`/`Parallel`, сортировка/дубликаты `BehaviorBranchRegistry`, полный прогон `BehaviorTreeRunner` + `OwnerSensor` + `FollowOwnerNode` + `IdleLookAroundNode` + адаптивный LOD 4↔12) и `SoulMateSmokeTest`.
+- **Реальный клиент Minecraft 26.3 (`.\gradlew.bat runClientGameTest`, `Stage1ClientGameTest`):**
+  - Загрузка `soulmate 0.1.0` и встроенного аддона `SoulMateCoreAddon` через `soulmate_addon` (2 ветки BT, 1 сенсор).
+  - Создание нового мира → автоматический спавн `CompanionEntity` через 10 тиков после `JOIN` (`gen 1`, 1 сущность).
+  - Работа `BehaviorTreeRunner` + `OwnerSensor` (LOD 4t, `Blackboard` заполнен 4 ключами).
+  - Команда `/companion debug` (подтверждена в чате на скриншоте и в логах).
+  - Следование `FollowOwnerNode`: при перемещении игрока на 10 блоков дистанция² сократилась с `64.01` до `3.55`, затем плавный переход обратно в `soulmate:idle_look_around`.
+  - Команда `/companion recall` отработала с результатом `1`.
+  - Выход из мира и повторный вход в тот же сейв: сохранился тот же UUID (`gen 1`), ровно 1 сущность в мире (0 дубликатов), 0 ошибок мода в логах.
 
-## Что пока не проверялось
-- Создание и загрузка игрового мира (не требуется на Этапе 0 — проверяется на Этапе 1 вместе со спавном `CompanionEntity`).
-- GameTests (будут добавлены на Этапе 1+).
+## Что осталось непроверенным / ограничения
+- В `Stage1ClientGameTest` ещё не проверялись сценарии гибели Друга (кулдаун возрождения 100 тиков), межпространственного перехода (Overworld → Nether) и сценарий выгруженного чанка на дальней дистанции (код реализован в `WorldCompanionManager`, но в живой игре пока не прогонялся).
+- Базовый рендерер `CompanionEntityRenderer` пока использует стандартный скин Стива и `EntityRendererRegistry` (с deprecation-предупреждением компилятора — будет заменено на полноценный рендер с `AsyncSkinManager` и слоями на Этапе 2).
 
 ## Следующий шаг
-Начать **Этап 1** из `ROADMAP.md`: ядро BT (`api/bt/`, `ai/bt/`), фундамент аддонов (`SoulMateAddon`, `SoulMateRegistries`, `SoulMateEvents`), тонкая сущность `CompanionEntity`, `WorldCompanionManager`, ветки `FollowOwnerNode` + `IdleLookAroundNode`, команды `/companion debug` и `/companion recall`, и JUnit 5 тесты ядра BT.
+Переход к **Этапу 2** из `ROADMAP.md`: `ProfileComponent` + сетевая синхронизация C2S/S2C, `OnboardingScreen` (10-tick задержка при `configured == false`), `GenderProfileRegistry` + `VoicePack` (mono `.ogg`), `AsyncSkinManager` (`64×64` wide/slim + внешние слои + безопасная передача ≤ 24 КБ) и `CompanionVisualLayerRegistry` (`BuiltinFemaleChestLayer` + изолированный `compat/gender/WildfireGenderCompat`).

@@ -15,6 +15,9 @@
     ],
     "client": [
       "com.soulmate.client.SoulMateClientMod"
+    ],
+    "soulmate_addon": [
+      "com.soulmate.core.SoulMateCoreAddon"
     ]
   },
   "depends": {

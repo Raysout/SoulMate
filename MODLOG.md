@@ -43,3 +43,27 @@
 
 ### Следующий шаг
 - **Этап 1:** Ядро BT + `Blackboard` + `BehaviorBranchRegistry` + `SoulMateAddon` / `SoulMateRegistries` + тонкая `CompanionEntity` + `WorldCompanionManager` (с задержкой 10 тиков после `JOIN`, защитой от дублей в выгруженных чанках) + `/companion debug` и `/companion recall`.
+
+---
+
+## 2026-12-06 — Этап 1: Ядро BT + Thin Entity + Персистентность + Client GameTest
+
+### Подтверждённые API Minecraft 26.3 / Fabric API `0.169.0+26.3` (через `javap`)
+- `ServerLevel.getDataStorage()` возвращает `net.minecraft.world.level.storage.SavedDataStorage` (переименован из `DimensionDataStorage`).
+- `SavedDataType` принимает `(Identifier id, Supplier<T> constructor, Codec<T> codec, DataFixTypes dataFixType)` — `dataFixType` не должен быть `null` (используем `DataFixTypes.SAVED_DATA_COMMAND_STORAGE`).
+- `EntityType.Builder.build(ResourceKey<EntityType<?>>)` требует `ResourceKey`.
+- `Mob.customServerAiStep(ServerLevel)` принимает `ServerLevel`; `addAdditionalSaveData(ValueOutput)` / `readAdditionalSaveData(ValueInput)` используют `ValueOutput`/`ValueInput` с `store`/`read` (`Codec`) и `putInt`/`getIntOr`.
+- `ServerLevel.getEntityInAnyDimension(UUID)` позволяет находить загруженную сущность компаньона во всех измерениях.
+- `ServerEntityWorldChangeEvents` переименован в `ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL` в Fabric API 26.3 (`fabric-entity-events-v1`).
+- `PlayerModel` переехал в `net.minecraft.client.model.player.PlayerModel` (использует `AvatarRenderState`). На Этапе 1 для базового рендера использован `HumanoidMobRenderer` + `HumanoidModel<HumanoidRenderState>` + `ModelLayers.PLAYER`.
+- `EntityRendererRegistry.register(...)` компилируется с deprecation-предупреждением в 26.3 (на Этапе 2 проверить замену при расширении рендерера).
+- Встроен `fabric-client-gametest-api-v1` через `fabricApi { configureTests { createSourceSet = true; enableClientGameTests = true; eula = true } }` (`src/gametest`, задача `.\gradlew.bat runClientGameTest`).
+
+### Что реализовано и проверено
+- **Чистый публичный API (`com.soulmate.api.*`):** `CompanionView`, `SoulMateAddon`, `SoulMateRegistries`, `SoulMateEvents`, `BtNode`, `BtStatus`, `BtContext`, `BtBlackboard`, `MemoryKey<T>`, `BehaviorBranch`, `CompanionSensor` (ноль ссылок на `core/` и `client/`).
+- **Ядро BT (`com.soulmate.ai.bt.*`):** `Blackboard` (типобезопасный + TTL), `BtDebugger`, `BehaviorTreeRunner` (адаптивный LOD 4/12 тиков + точный `deltaTicks`), 4 композита (`SequenceNode`, `SelectorNode`, `ParallelNode`, `PrioritySelectorNode` с `onStop()` при прерывании), 5 декораторов (`CooldownNode`, `TimeoutNode`, `ConditionGuardNode`, `InverterNode`, `RepeatUntilNode`), `RootCompanionTreeFactory`.
+- **Тонкая сущность и персистентность (`com.soulmate.core.*`):** `CompanionEntity`, `CompanionEntityView`, `SoulMateEntities`, `CompanionRecord`, `WorldCompanionManager` (отложенный спавн на 10 тиков после `JOIN`, `generationId` против дублей при выгруженных чанках, смена измерения, авто-возрождение при гибели), `ServerTaskScheduler`, `SoulMateCoreAddon` (dogfooding через `soulmate_addon`), `CompanionEntityRenderer`.
+- **Команды:** `/companion debug` и `/companion recall`.
+- **Проверки:**
+  - JUnit 5 (`BehaviorTreeEngineTest` + `SoulMateSmokeTest`): 7 тестов — **пройдены**.
+  - Реальный клиент `.\gradlew.bat runClientGameTest`: **BUILD SUCCESSFUL** — проверены создание мира, 10-тиковый авто-спавн, работа BT + `Blackboard`, `/companion debug`, следование (`distSq` снизился с `64.01` до `3.55` и переключился обратно в `idle_look_around`), `/companion recall`, сохранение и перезаход в мир (тот же UUID `gen 1`, `count=1`, 0 дубликатов), 0 ошибок мода в логах, просмотрен скриншот `0000_stage1_companion_in_world.png`.

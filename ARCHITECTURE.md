@@ -172,7 +172,16 @@ src/client/java/com/soulmate/client/      // Строго клиентский �
 - Класс ID: `net.minecraft.resources.Identifier` (`Identifier.fromNamespaceAndPath`)
 
 ### Ключи `Blackboard` (`MemoryKey<T>`)
-- *(будет дополняться с Этапа 1)*
+- `soulmate:owner_present` (`Boolean`, TTL 20 тиков) — онлайн ли владелец и находится ли в том же измерении (`OwnerSensor`).
+- `soulmate:owner_distance_sq` (`Double`, TTL 20 тиков) — квадрат расстояния до владельца (`OwnerSensor`).
+- `soulmate:owner_pos` (`String`, TTL 20 тиков) — округлённые координаты владельца для диагностики (`OwnerSensor`).
+- `soulmate:companion_pos` (`String`, TTL 20 тиков) — округлённые координаты Друга для диагностики (`OwnerSensor`).
 
 ### Зарегистрированные точки расширения
-- *(будет дополняться с Этапа 1)*
+- **Fabric entrypoint `"soulmate_addon"`** → `com.soulmate.api.SoulMateAddon` (встроенный `com.soulmate.core.SoulMateCoreAddon` использует те же публичные контракты — dogfooding).
+- **Публичные интерфейсы `com.soulmate.api.*`:** `CompanionView`, `SoulMateRegistries`, `SoulMateEvents`, `BtNode`, `BtContext`, `BtBlackboard`, `MemoryKey<T>`, `BehaviorBranch`, `CompanionSensor`.
+- **Реестр `BehaviorBranchRegistry`:**
+  - `soulmate:follow_owner` (приоритет `400`, `FollowOwnerNode`)
+  - `soulmate:idle_look_around` (приоритет `500`, `IdleLookAroundNode`)
+- **Реестр `SensorRegistry`:**
+  - `soulmate:owner_sensor` (интервал `4` тика, `OwnerSensor`)

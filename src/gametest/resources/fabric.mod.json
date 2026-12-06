@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "soulmate-gametest",
+  "version": "0.1.0",
+  "name": "SoulMate GameTests",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-client-gametest": [
+      "com.soulmate.gametest.Stage1ClientGameTest"
+    ]
+  },
+  "depends": {
+    "soulmate": "*"
+  }
+}
