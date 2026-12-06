@@ -325,12 +325,16 @@ public final class CompanionWorldOps {
 	}
 
 	/**
-	 * Raycasts from the companion's eyes to the target block's center and exposed faces so the companion
-	 * never breaks blocks through grass, walls, or other solid obstructions.
+	 * Single-source-of-truth eye raycast used by both A* goal checks and BT breaking nodes,
+	 * preventing any disagreement between "arrived" and "can break".
 	 */
 	public static boolean hasLineOfSightToBlock(
 			CompanionEntity entity, ServerLevel level, BlockPos targetPos, boolean allowThroughLeaves) {
-		Vec3 eyePos = entity.getEyePosition();
+		return hasLineOfSightFromEye(entity, level, entity.getEyePosition(), targetPos, allowThroughLeaves);
+	}
+
+	public static boolean hasLineOfSightFromEye(
+			CompanionEntity entity, ServerLevel level, Vec3 eyePos, BlockPos targetPos, boolean allowThroughLeaves) {
 		if (rayHitsTarget(entity, level, eyePos, Vec3.atCenterOf(targetPos), targetPos, allowThroughLeaves)) {
 			return true;
 		}
@@ -362,7 +366,7 @@ public final class CompanionWorldOps {
 			BlockPos targetPos,
 			boolean allowThroughLeaves) {
 		Vec3 currentFrom = from;
-		for (int step = 0; step < 3; step++) {
+		for (int step = 0; step < 6; step++) {
 			BlockHitResult hit = level.clip(new ClipContext(
 					currentFrom, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, entity));
 			if (hit.getType() == HitResult.Type.MISS) {
@@ -375,7 +379,7 @@ public final class CompanionWorldOps {
 			if (allowThroughLeaves && level.getBlockState(hitPos).is(BlockTags.LEAVES)) {
 				Vec3 dir = to.subtract(currentFrom);
 				double len = dir.length();
-				if (len < 0.25) {
+				if (len < 0.20) {
 					return false;
 				}
 				currentFrom = hit.getLocation().add(dir.scale(0.15 / len));

@@ -70,6 +70,7 @@ public final class MineBlocksTask {
 		private final Set<BlockPos3i> unreachableBlocks = new HashSet<>();
 		private Map<String, Integer> initialBagSnapshot;
 		private BlockPos3i currentTarget;
+		private BlockPos3i lastMinedTarget;
 		private int minedCount = 0;
 		private boolean inBreakPhase = false;
 		private boolean delivering = false;
@@ -101,28 +102,49 @@ public final class MineBlocksTask {
 			}
 
 			if (currentTarget == null) {
-				if (scanCursor == null) {
-					scanCursor = new BudgetedScanCursor(
-							view.blockX(), view.blockY(), view.blockZ(), SCAN_RADIUS_H, SCAN_RADIUS_V);
+				// 1. Continue mining contiguous matching blocks right behind/beside the block just broken!
+				if (lastMinedTarget != null) {
+					Optional<BlockPos3i> adjacent = view.findAdjacentTargetBlock(lastMinedTarget, targetSpec);
+					if (adjacent.isPresent() && !unreachableBlocks.contains(adjacent.get())) {
+						currentTarget = adjacent.get();
+						inBreakPhase = false;
+						ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
+					} else {
+						lastMinedTarget = null;
+					}
 				}
-				Optional<BlockPos3i> found = view.stepScanTargetBlock(
-						scanCursor, targetSpec, BudgetedBlockScanner.DEFAULT_BUDGET);
-				if (found.isPresent()) {
-					if (unreachableBlocks.contains(found.get())) {
+
+				// 2. Otherwise scan outward, skipping any already-marked unreachable blocks immediately
+				if (currentTarget == null) {
+					if (scanCursor == null) {
+						scanCursor = new BudgetedScanCursor(
+								view.blockX(), view.blockY(), view.blockZ(), SCAN_RADIUS_H, SCAN_RADIUS_V);
+					}
+					int attempts = 0;
+					while (currentTarget == null && !scanCursor.isCompleted() && attempts < 6) {
+						attempts++;
+						Optional<BlockPos3i> found = view.stepScanTargetBlock(
+								scanCursor, targetSpec, BudgetedBlockScanner.DEFAULT_BUDGET);
+						if (found.isEmpty()) {
+							break;
+						}
+						if (!unreachableBlocks.contains(found.get())) {
+							currentTarget = found.get();
+							inBreakPhase = false;
+							ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
+						}
+					}
+					if (currentTarget == null) {
+						if (scanCursor.isCompleted()) {
+							if (minedCount > 0) {
+								delivering = true;
+								return deliverStep.tick(ctx);
+							}
+							view.failActiveTask("Couldn't find any exposed " + targetSpec + " nearby.");
+							return BtStatus.FAILURE;
+						}
 						return BtStatus.RUNNING;
 					}
-					currentTarget = found.get();
-					inBreakPhase = false;
-					ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
-				} else if (scanCursor.isCompleted()) {
-					if (minedCount > 0) {
-						delivering = true;
-						return deliverStep.tick(ctx);
-					}
-					view.failActiveTask("Couldn't find any exposed " + targetSpec + " nearby.");
-					return BtStatus.FAILURE;
-				} else {
-					return BtStatus.RUNNING;
 				}
 			}
 
@@ -154,8 +176,11 @@ public final class MineBlocksTask {
 			if (breakStatus == BtStatus.SUCCESS) {
 				pickupStep.tick(ctx);
 				minedCount++;
+				lastMinedTarget = currentTarget;
 				ctx.blackboard().set(CompanionMemoryKeys.TASK_PROGRESS_COUNT, minedCount);
 				scanCursor = null;
+			} else if (currentTarget != null) {
+				unreachableBlocks.add(currentTarget);
 			}
 			clearCurrentTarget(ctx);
 			return BtStatus.RUNNING;
@@ -176,6 +201,7 @@ public final class MineBlocksTask {
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
 			scanCursor = null;
 			initialBagSnapshot = null;
+			lastMinedTarget = null;
 			unreachableBlocks.clear();
 			delivering = false;
 		}

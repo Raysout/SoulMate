@@ -284,24 +284,27 @@ public final class TerrainAnalyzer {
 				&& (targetFeet == CellType.SOLID || targetHead == CellType.SOLID)
 				&& (targetFeet == CellType.SOLID || targetFeet.isFreelyPassable())
 				&& (targetHead == CellType.SOLID || targetHead.isFreelyPassable())) {
-			double cost = PathCosts.BREAK_WALK_BASE;
+			double sumBreak = 0.0;
+			double maxBreak = 0.0;
 			BlockPos3i first = null;
 			BlockPos3i second = null;
 			if (targetFeet == CellType.SOLID) {
 				double c = terrain.breakCostAt(nx, y, nz);
 				if (!Double.isFinite(c)) {
-					cost = Double.POSITIVE_INFINITY;
+					sumBreak = Double.POSITIVE_INFINITY;
 				} else {
-					cost += c;
+					sumBreak += c;
+					maxBreak = Math.max(maxBreak, c);
 					first = new BlockPos3i(nx, y, nz);
 				}
 			}
-			if (Double.isFinite(cost) && targetHead == CellType.SOLID) {
+			if (Double.isFinite(sumBreak) && targetHead == CellType.SOLID) {
 				double c = terrain.breakCostAt(nx, y + 1, nz);
 				if (!Double.isFinite(c)) {
-					cost = Double.POSITIVE_INFINITY;
+					sumBreak = Double.POSITIVE_INFINITY;
 				} else {
-					cost += c;
+					sumBreak += c;
+					maxBreak = Math.max(maxBreak, c);
 					if (first == null) {
 						first = new BlockPos3i(nx, y + 1, nz);
 					} else {
@@ -309,10 +312,12 @@ public final class TerrainAnalyzer {
 					}
 				}
 			}
-			if (Double.isFinite(cost) && first != null) {
+			if (Double.isFinite(sumBreak) && first != null) {
+				// Soft foliage (leaves, breakCost <= 1.0) is cheap to clear; solid stone/dirt keeps high BREAK_WALK_BASE
+				double base = maxBreak <= 1.0 ? 1.5 : PathCosts.BREAK_WALK_BASE;
 				out.accept(
 						MoveStep.withTwoTargets(nx, y, nz, MoveStep.Kind.BREAK_WALK, first, second),
-						cost + hazardPenalty(terrain, nx, y, nz));
+						base + sumBreak + hazardPenalty(terrain, nx, y, nz));
 			}
 		}
 

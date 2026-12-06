@@ -104,7 +104,11 @@ public interface CompanionView {
 	// Budgeted scanning & safe food discovery
 	Optional<BlockPos3i> stepScanNaturalLog(BudgetedScanCursor cursor, int budget);
 
+	Optional<BlockPos3i> findAdjacentNaturalLog(BlockPos3i origin);
+
 	Optional<BlockPos3i> stepScanTargetBlock(BudgetedScanCursor cursor, String blockOrTagSpec, int budget);
+
+	Optional<BlockPos3i> findAdjacentTargetBlock(BlockPos3i origin, String blockOrTagSpec);
 
 	Optional<FoodTarget> findSafeFoodTarget(double radius);
 

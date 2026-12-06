@@ -150,6 +150,10 @@ public final class MinecraftTerrainView implements TerrainView {
 		if (state.requiresCorrectToolForDrops() && !hasHarvestTool(state)) {
 			return Double.POSITIVE_INFINITY;
 		}
+		// Leaves/foliage are fast and safe to clear when walking through dense forests/jungles
+		if (state.is(BlockTags.LEAVES)) {
+			return 0.5;
+		}
 		return 1.5 + hardness * 2.0;
 	}
 
@@ -203,18 +207,8 @@ public final class MinecraftTerrainView implements TerrainView {
 			int fromX, int fromY, int fromZ,
 			int targetX, int targetY, int targetZ,
 			boolean allowThroughLeaves) {
-		Vec3 from = new Vec3(fromX + 0.5, fromY + 1.62, fromZ + 0.5);
+		Vec3 eyePos = new Vec3(fromX + 0.5, fromY + 1.62, fromZ + 0.5);
 		BlockPos targetPos = new BlockPos(targetX, targetY, targetZ);
-		Vec3 to = Vec3.atCenterOf(targetPos);
-		BlockHitResult hit = level.clip(new ClipContext(
-				from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, companion));
-		if (hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(targetPos)) {
-			return true;
-		}
-		if (allowThroughLeaves && level.getBlockState(hit.getBlockPos()).is(BlockTags.LEAVES)) {
-			return true;
-		}
-		return CompanionWorldOps.isBlockExposed(level, targetPos)
-				&& Math.abs(fromX - targetX) <= 1 && Math.abs(fromZ - targetZ) <= 1 && Math.abs(fromY - targetY) <= 1;
+		return CompanionWorldOps.hasLineOfSightFromEye(companion, level, eyePos, targetPos, allowThroughLeaves);
 	}
 }

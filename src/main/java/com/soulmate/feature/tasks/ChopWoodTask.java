@@ -63,6 +63,7 @@ public final class ChopWoodTask {
 		private final Set<BlockPos3i> unreachableLogs = new HashSet<>();
 		private Map<String, Integer> initialBagSnapshot;
 		private BlockPos3i currentTarget;
+		private BlockPos3i lastChoppedTarget;
 		private int choppedCount = 0;
 		private boolean delivering = false;
 
@@ -94,26 +95,47 @@ public final class ChopWoodTask {
 			}
 
 			if (currentTarget == null) {
-				if (scanCursor == null) {
-					scanCursor = new BudgetedScanCursor(
-							view.blockX(), view.blockY(), view.blockZ(), SCAN_RADIUS_H, SCAN_RADIUS_V);
+				// 1. Continue chopping the same tree trunk immediately (zero scanning delay!)
+				if (lastChoppedTarget != null) {
+					Optional<BlockPos3i> adjacent = view.findAdjacentNaturalLog(lastChoppedTarget);
+					if (adjacent.isPresent() && !unreachableLogs.contains(adjacent.get())) {
+						currentTarget = adjacent.get();
+						ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
+					} else {
+						lastChoppedTarget = null;
+					}
 				}
-				Optional<BlockPos3i> found = view.stepScanNaturalLog(scanCursor, BudgetedBlockScanner.DEFAULT_BUDGET);
-				if (found.isPresent()) {
-					if (unreachableLogs.contains(found.get())) {
+
+				// 2. Otherwise scan outward, skipping any already-marked unreachable logs immediately within budget
+				if (currentTarget == null) {
+					if (scanCursor == null) {
+						scanCursor = new BudgetedScanCursor(
+								view.blockX(), view.blockY(), view.blockZ(), SCAN_RADIUS_H, SCAN_RADIUS_V);
+					}
+					int attempts = 0;
+					while (currentTarget == null && !scanCursor.isCompleted() && attempts < 6) {
+						attempts++;
+						Optional<BlockPos3i> found = view.stepScanNaturalLog(
+								scanCursor, BudgetedBlockScanner.DEFAULT_BUDGET);
+						if (found.isEmpty()) {
+							break;
+						}
+						if (!unreachableLogs.contains(found.get())) {
+							currentTarget = found.get();
+							ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
+						}
+					}
+					if (currentTarget == null) {
+						if (scanCursor.isCompleted()) {
+							if (choppedCount > 0) {
+								delivering = true;
+								return deliverStep.tick(ctx);
+							}
+							view.failActiveTask("Couldn't find any reachable natural trees nearby.");
+							return BtStatus.FAILURE;
+						}
 						return BtStatus.RUNNING;
 					}
-					currentTarget = found.get();
-					ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
-				} else if (scanCursor.isCompleted()) {
-					if (choppedCount > 0) {
-						delivering = true;
-						return deliverStep.tick(ctx);
-					}
-					view.failActiveTask("Couldn't find any reachable natural trees nearby.");
-					return BtStatus.FAILURE;
-				} else {
-					return BtStatus.RUNNING;
 				}
 			}
 
@@ -128,10 +150,14 @@ public final class ChopWoodTask {
 
 			if (status == BtStatus.SUCCESS) {
 				choppedCount++;
+				lastChoppedTarget = finishedTarget;
 				ctx.blackboard().set(CompanionMemoryKeys.TASK_PROGRESS_COUNT, choppedCount);
-				scanCursor = null; // Fresh scan near the current tree trunk
+				scanCursor = null; // Fresh scan near the current tree trunk if trunk finishes
 			} else if (finishedTarget != null) {
 				unreachableLogs.add(finishedTarget);
+				if (finishedTarget.equals(lastChoppedTarget)) {
+					lastChoppedTarget = null;
+				}
 			}
 			return BtStatus.RUNNING;
 		}
@@ -145,6 +171,7 @@ public final class ChopWoodTask {
 			scanCursor = null;
 			initialBagSnapshot = null;
 			currentTarget = null;
+			lastChoppedTarget = null;
 			unreachableLogs.clear();
 			delivering = false;
 		}

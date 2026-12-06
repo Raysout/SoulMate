@@ -32,6 +32,7 @@ public final class MoveToPosNode implements BtNode {
 
 	private long startedAtGameTime = Long.MIN_VALUE;
 	private long stalledNearTicks = 0L;
+	private long arrivedMismatchTicks = 0L;
 	private long noProgressTicks = 0L;
 	private double lastPosX = Double.NaN;
 	private double lastPosY = Double.NaN;
@@ -106,6 +107,7 @@ public final class MoveToPosNode implements BtNode {
 			reset();
 			return BtStatus.FAILURE;
 		}
+		long dt = Math.max(1L, ctx.deltaTicks());
 		if (stepStatus == PathStepStatus.ARRIVED) {
 			if (target.distanceSqTo(view.x(), view.eyeY(), view.z()) <= reachDistSq
 					&& (!requireLineOfSight || view.hasLineOfSightToBlock(target.x(), target.y(), target.z(), allowThroughLeaves))) {
@@ -113,9 +115,16 @@ public final class MoveToPosNode implements BtNode {
 				reset();
 				return BtStatus.SUCCESS;
 			}
+			// Never deadlock frozen if A* reported ARRIVED while live eye-LOS/reach slightly disagrees
+			arrivedMismatchTicks += dt;
+			if (arrivedMismatchTicks >= 8L) {
+				view.stopNavigation();
+				reset();
+				return BtStatus.FAILURE;
+			}
+		} else {
+			arrivedMismatchTicks = 0L;
 		}
-
-		long dt = Math.max(1L, ctx.deltaTicks());
 		double dx = (target.x() + 0.5) - view.x();
 		double dz = (target.z() + 0.5) - view.z();
 		if (dx * dx + dz * dz <= UNDER_TARGET_HORIZ_SQ && !view.isNavigating()) {
@@ -160,6 +169,7 @@ public final class MoveToPosNode implements BtNode {
 	private void reset() {
 		startedAtGameTime = Long.MIN_VALUE;
 		stalledNearTicks = 0L;
+		arrivedMismatchTicks = 0L;
 		noProgressTicks = 0L;
 		lastPosX = Double.NaN;
 		lastPosY = Double.NaN;

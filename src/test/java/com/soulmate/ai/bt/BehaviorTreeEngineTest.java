@@ -268,7 +268,9 @@ public class BehaviorTreeEngineTest {
 		@Override public boolean isBlockAirOrReplaceable(int bx, int by, int bz) { return blockBroken; }
 		@Override public boolean hasLineOfSightToBlock(int bx, int by, int bz, boolean allowThroughLeaves) { return lineOfSight; }
 		@Override public Optional<BlockPos3i> stepScanNaturalLog(BudgetedScanCursor c, int b) { return Optional.empty(); }
+		@Override public Optional<BlockPos3i> findAdjacentNaturalLog(BlockPos3i origin) { return Optional.empty(); }
 		@Override public Optional<BlockPos3i> stepScanTargetBlock(BudgetedScanCursor c, String s, int b) { return Optional.empty(); }
+		@Override public Optional<BlockPos3i> findAdjacentTargetBlock(BlockPos3i origin, String s) { return Optional.empty(); }
 		@Override public Optional<FoodTarget> findSafeFoodTarget(double r) { return Optional.empty(); }
 		@Override public boolean harvestRipeCropAndReplant(int bx, int by, int bz) { return false; }
 		@Override public boolean huntWildFoodTarget(int entityId) { return false; }

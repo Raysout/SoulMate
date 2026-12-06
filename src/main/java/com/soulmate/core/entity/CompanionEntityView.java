@@ -238,6 +238,28 @@ final class CompanionEntityView implements CompanionView {
 	}
 
 	@Override
+	public Optional<BlockPos3i> findAdjacentNaturalLog(BlockPos3i origin) {
+		if (origin == null || !(entity.level() instanceof ServerLevel level)) {
+			return Optional.empty();
+		}
+		// Check directly above first (continue climbing same trunk!), then cardinal/diagonal adjacent trunk logs
+		BlockPos.MutableBlockPos check = new BlockPos.MutableBlockPos();
+		int[][] offsets = {
+				{0, 1, 0}, {1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1},
+				{1, 1, 0}, {-1, 1, 0}, {0, 1, 1}, {0, 1, -1},
+				{1, 0, 1}, {1, 0, -1}, {-1, 0, 1}, {-1, 0, -1}
+		};
+		for (int[] d : offsets) {
+			check.set(origin.x() + d[0], origin.y() + d[1], origin.z() + d[2]);
+			if (level.isLoaded(check) && BudgetedBlockScanner.isNaturalTreeLog(level, check)) {
+				BlockPos3i raw = new BlockPos3i(check.getX(), check.getY(), check.getZ());
+				return Optional.of(BudgetedBlockScanner.resolveLowestExposedTrunkLog(level, raw));
+			}
+		}
+		return Optional.empty();
+	}
+
+	@Override
 	public Optional<BlockPos3i> stepScanTargetBlock(BudgetedScanCursor cursor, String blockOrTagSpec, int budget) {
 		if (!(entity.level() instanceof ServerLevel level)) {
 			return Optional.empty();
@@ -246,6 +268,47 @@ final class CompanionEntityView implements CompanionView {
 				level, cursor, budget,
 				(lvl, pos) -> BudgetedBlockScanner.matchesBlockOrTag(lvl.getBlockState(pos), blockOrTagSpec)
 						&& CompanionWorldOps.isBlockExposed(lvl, pos));
+	}
+
+	@Override
+	public Optional<BlockPos3i> findAdjacentTargetBlock(BlockPos3i origin, String blockOrTagSpec) {
+		if (origin == null || !(entity.level() instanceof ServerLevel level)) {
+			return Optional.empty();
+		}
+		// Prioritize contiguous exposed matching blocks right next to the block just mined (vein/patch continuity!)
+		BlockPos.MutableBlockPos check = new BlockPos.MutableBlockPos();
+		BlockPos3i best = null;
+		double bestScore = Double.POSITIVE_INFINITY;
+		for (int dy = -1; dy <= 1; dy++) {
+			for (int dx = -1; dx <= 1; dx++) {
+				for (int dz = -1; dz <= 1; dz++) {
+					if (dx == 0 && dy == 0 && dz == 0) {
+						continue;
+					}
+					int manhattan = Math.abs(dx) + Math.abs(dy) + Math.abs(dz);
+					if (manhattan > 2) {
+						continue;
+					}
+					check.set(origin.x() + dx, origin.y() + dy, origin.z() + dz);
+					if (!level.isLoaded(check)) {
+						continue;
+					}
+					if (!BudgetedBlockScanner.matchesBlockOrTag(level.getBlockState(check), blockOrTagSpec)
+							|| !CompanionWorldOps.isBlockExposed(level, check)) {
+						continue;
+					}
+					boolean directFace = manhattan == 1;
+					boolean visibleNow = CompanionWorldOps.hasLineOfSightToBlock(entity, level, check, false);
+					double distSq = entity.distanceToSqr(check.getX() + 0.5, check.getY() + 0.5, check.getZ() + 0.5);
+					double score = distSq + (directFace ? 0.0 : 4.0) + (visibleNow ? 0.0 : 9.0);
+					if (score < bestScore) {
+						bestScore = score;
+						best = new BlockPos3i(check.getX(), check.getY(), check.getZ());
+					}
+				}
+			}
+		}
+		return Optional.ofNullable(best);
 	}
 
 	@Override

@@ -22,7 +22,8 @@ import java.util.Locale;
 public final class CompanionNavigationService {
 	private static final long REPLAN_COOLDOWN_TICKS = 10L;
 	private static final long PARTICLE_INTERVAL_TICKS = 6L;
-	private static final int NODES_PER_SERVER_TICK = 64;
+	private static final int INITIAL_BURST_NODES = 240;
+	private static final int NODES_PER_SERVER_TICK = 128;
 
 	private final CompanionEntity companion;
 	private final AStarPathExecutor executor;
@@ -105,7 +106,7 @@ public final class CompanionNavigationService {
 		}
 
 		if (activeJob != null) {
-			PathResult result = activeJob.step(PathCapabilities.FULL_DEFAULT.budgetPerStep());
+			PathResult result = activeJob.step(INITIAL_BURST_NODES);
 			lastResult = result;
 			if (result.status() == PathResult.Status.IN_PROGRESS) {
 				return PathStepStatus.PLANNING;

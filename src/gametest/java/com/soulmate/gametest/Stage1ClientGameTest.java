@@ -294,28 +294,37 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 				SoulMateMod.LOGGER.info("[Stage3GameTest] MineBlocks verified: ownerCobble={}", cobble);
 			});
 
-			// MineBlocks(minecraft:dirt, 1): MUST mine the exposed dirt and NEVER break buried dirt through grass_block!
-			// Re-place exposedDirt right before issuing the order so vanilla grass spread cannot convert it mid-test.
-			singleplayer.getServer().runOnServer(server -> {
+			// MineBlocks(minecraft:dirt, 2): MUST mine contiguous exposed dirt #1 AND dirt #2 directly behind it
+			// (instead of running off to a distant distractor dirt block!) AND never break buried dirt through grass!
+			BlockPos[] dirtPair = singleplayer.getServer().computeOnServer(server -> {
 				ServerLevel level = firstPlayer(server).level();
-				level.setBlock(mineTargets[3], Blocks.DIRT.defaultBlockState(), Block.UPDATE_ALL);
+				BlockPos frontDirt = mineTargets[3];
+				BlockPos behindDirt = frontDirt.north();
+				BlockPos farDistractorDirt = firstPlayer(server).blockPosition().offset(-5, 0, -5);
+				level.setBlock(frontDirt, Blocks.DIRT.defaultBlockState(), Block.UPDATE_ALL);
+				level.setBlock(behindDirt, Blocks.DIRT.defaultBlockState(), Block.UPDATE_ALL);
+				level.setBlock(farDistractorDirt, Blocks.DIRT.defaultBlockState(), Block.UPDATE_ALL);
+				return new BlockPos[] {frontDirt, behindDirt, farDistractorDirt};
 			});
 			context.runOnClient(mc -> ClientPlayNetworking.send(new IssueTaskC2SPayload(
 					SoulMateNetworking.PROTOCOL_VERSION,
 					MineBlocksTask.ID,
-					Map.of("target", "minecraft:dirt", "count", "1"))));
+					Map.of("target", "minecraft:dirt", "count", "2"))));
 
-			waitForTaskStartedAndCompleted(singleplayer, MineBlocksTask.ID, 300);
+			waitForTaskStartedAndCompleted(singleplayer, MineBlocksTask.ID, 360);
 
 			singleplayer.getServer().runOnServer(server -> {
 				ServerPlayer player = firstPlayer(server);
 				ServerLevel level = player.level();
-				assertTrue(level.getBlockState(mineTargets[3]).isAir(), "Expected exposed surface dirt to be mined");
+				assertTrue(level.getBlockState(dirtPair[0]).isAir(), "Expected front exposed surface dirt to be mined");
+				assertTrue(level.getBlockState(dirtPair[1]).isAir(),
+						"Expected contiguous dirt directly behind broken dirt to be mined next (not jumping away!)");
 				assertTrue(level.getBlockState(mineTargets[1]).is(Blocks.DIRT),
 						"Anti-xray FAILED: buried dirt under grass_block must NOT be broken through grass!");
 				assertTrue(level.getBlockState(mineTargets[2]).is(Blocks.GRASS_BLOCK),
 						"Grass block covering buried dirt must remain intact!");
-				SoulMateMod.LOGGER.info("[Stage3GameTest] MineBlocks anti-xray verified: exposedDirt=mined, buriedDirtUnderGrass=intact");
+				level.setBlock(dirtPair[2], Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+				SoulMateMod.LOGGER.info("[Stage3GameTest] MineBlocks anti-xray & contiguous-vein verified: front+behind=mined, buriedDirtUnderGrass=intact");
 			});
 
 			// === STAGE 3E: Cancel active order cleanly ===
