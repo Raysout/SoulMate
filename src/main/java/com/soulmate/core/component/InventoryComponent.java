@@ -2,45 +2,32 @@ package com.soulmate.core.component;
 
 import com.mojang.serialization.Codec;
 import com.soulmate.core.entity.CompanionEntity;
-import com.soulmate.core.util.CompanionWorldOps;
-import com.soulmate.core.util.SoulMateTags;
+import com.soulmate.core.world.WorldInteractionService;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.tags.BlockTags;
-import net.minecraft.tags.ItemTags;
-import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.EntityBlock;
-import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
 /**
  * Persistent 26-slot companion backpack (paired with live main-hand slot 0 in {@link CompanionInventoryContainer}
- * for a full 27-slot 3-row inventory GUI).
+ * for a full 27-slot 3-row inventory GUI). Classification and matching rules live in {@link ItemPolicy}.
  */
 public final class InventoryComponent {
 	public static final int SIZE = 26;
-
 	public static final Codec<List<ItemStack>> LIST_CODEC = ItemStack.OPTIONAL_CODEC.listOf();
 
 	private final NonNullList<ItemStack> slots = NonNullList.withSize(SIZE, ItemStack.EMPTY);
@@ -58,13 +45,10 @@ public final class InventoryComponent {
 			return ItemStack.EMPTY;
 		}
 		ItemStack remaining = incoming.copy();
-
-		// 1. Merge into compatible existing stacks
 		for (int i = 0; i < SIZE && !remaining.isEmpty(); i++) {
 			ItemStack existing = slots.get(i);
 			if (!existing.isEmpty() && ItemStack.isSameItemSameComponents(existing, remaining)) {
-				int max = Math.min(existing.getMaxStackSize(), 64);
-				int space = max - existing.getCount();
+				int space = Math.min(existing.getMaxStackSize(), 64) - existing.getCount();
 				if (space > 0) {
 					int move = Math.min(space, remaining.getCount());
 					existing.grow(move);
@@ -72,8 +56,6 @@ public final class InventoryComponent {
 				}
 			}
 		}
-
-		// 2. Fill empty slots
 		for (int i = 0; i < SIZE && !remaining.isEmpty(); i++) {
 			if (slots.get(i).isEmpty()) {
 				int move = Math.min(remaining.getMaxStackSize(), remaining.getCount());
@@ -85,21 +67,19 @@ public final class InventoryComponent {
 
 	public boolean equipBestToolFor(CompanionEntity companion, BlockState targetState) {
 		ItemStack current = companion.getMainHandItem();
-		float bestScore = scoreTool(current, targetState);
+		float bestScore = ItemPolicy.scoreTool(current, targetState);
 		int bestSlot = -1;
-
 		for (int i = 0; i < SIZE; i++) {
 			ItemStack candidate = slots.get(i);
 			if (candidate.isEmpty()) {
 				continue;
 			}
-			float score = scoreTool(candidate, targetState);
+			float score = ItemPolicy.scoreTool(candidate, targetState);
 			if (score > bestScore) {
 				bestScore = score;
 				bestSlot = i;
 			}
 		}
-
 		if (bestSlot >= 0) {
 			ItemStack chosen = slots.get(bestSlot);
 			slots.set(bestSlot, current.copy());
@@ -109,21 +89,12 @@ public final class InventoryComponent {
 		return false;
 	}
 
-	private static float scoreTool(ItemStack stack, BlockState state) {
-		if (stack.isEmpty()) {
-			return 1.0f;
-		}
-		float speed = stack.getDestroySpeed(state);
-		boolean correct = stack.isCorrectToolForDrops(state);
-		return (correct ? 100.0f : 0.0f) + speed;
-	}
-
 	public boolean tryConsumeBestFood(CompanionEntity companion) {
 		int bestSlot = -1;
 		int bestNutrition = 0;
 		for (int i = 0; i < SIZE; i++) {
 			ItemStack stack = slots.get(i);
-			if (stack.isEmpty() || !isEdible(stack)) {
+			if (stack.isEmpty() || !ItemPolicy.isEdible(stack)) {
 				continue;
 			}
 			FoodProperties food = stack.get(DataComponents.FOOD);
@@ -146,135 +117,21 @@ public final class InventoryComponent {
 		return true;
 	}
 
-	public static boolean isEdible(ItemStack stack) {
-		return !stack.isEmpty() && (stack.has(DataComponents.FOOD) || stack.is(SoulMateTags.COMPANION_EDIBLE));
-	}
-
-	/**
-	 * Physically tosses non-tool collected items from the companion's inventory toward the owner.
-	 */
 	public int transferCollectedToOwner(CompanionEntity companion, ServerPlayer owner, int maxStacks) {
 		int stacksGiven = 0;
 		int itemsGiven = 0;
 		for (int i = 0; i < SIZE && stacksGiven < maxStacks; i++) {
 			ItemStack stack = slots.get(i);
-			if (stack.isEmpty() || isEquipmentOrTool(stack)) {
+			if (stack.isEmpty() || ItemPolicy.isEquipmentOrTool(stack)) {
 				continue;
 			}
 			ItemStack toGive = stack.copy();
-			int count = toGive.getCount();
-			CompanionWorldOps.tossStackTowardOwner(companion, owner, toGive);
+			WorldInteractionService.tossStackTowardOwner(companion, owner, toGive);
 			slots.set(i, ItemStack.EMPTY);
-			itemsGiven += count;
+			itemsGiven += toGive.getCount();
 			stacksGiven++;
 		}
 		return itemsGiven;
-	}
-
-	private static boolean isEquipmentOrTool(ItemStack stack) {
-		return stack.isDamageableItem() && !isEdible(stack);
-	}
-
-	public int countTotalItems() {
-		int total = 0;
-		for (int i = 0; i < SIZE; i++) {
-			total += slots.get(i).getCount();
-		}
-		return total;
-	}
-
-	public int countEdibleItems() {
-		int total = 0;
-		for (int i = 0; i < SIZE; i++) {
-			ItemStack stack = slots.get(i);
-			if (isEdible(stack)) {
-				total += stack.getCount();
-			}
-		}
-		return total;
-	}
-
-	public int countPlaceableBlocks() {
-		return countPlaceableBlocks(null);
-	}
-
-	public int countPlaceableBlocks(CompanionEntity companion) {
-		int total = 0;
-		for (int i = 0; i < SIZE; i++) {
-			ItemStack stack = slots.get(i);
-			if (isDisposableBuildingBlock(stack)) {
-				total += stack.getCount();
-			}
-		}
-		if (companion != null) {
-			ItemStack mainHand = companion.getMainHandItem();
-			if (isDisposableBuildingBlock(mainHand)) {
-				total += mainHand.getCount();
-			}
-		}
-		return total;
-	}
-
-	public Optional<BlockState> consumePlaceableBlock() {
-		return consumePlaceableBlock(null);
-	}
-
-	public Optional<BlockState> consumePlaceableBlock(CompanionEntity companion) {
-		for (int i = 0; i < SIZE; i++) {
-			ItemStack stack = slots.get(i);
-			if (!isDisposableBuildingBlock(stack)) {
-				continue;
-			}
-			Block block = ((BlockItem) stack.getItem()).getBlock();
-			stack.shrink(1);
-			if (stack.isEmpty()) {
-				slots.set(i, ItemStack.EMPTY);
-			}
-			return Optional.of(block.defaultBlockState());
-		}
-		if (companion != null) {
-			ItemStack mainHand = companion.getMainHandItem();
-			if (isDisposableBuildingBlock(mainHand)) {
-				Block block = ((BlockItem) mainHand.getItem()).getBlock();
-				mainHand.shrink(1);
-				if (mainHand.isEmpty()) {
-					companion.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
-				}
-				return Optional.of(block.defaultBlockState());
-			}
-		}
-		return Optional.empty();
-	}
-
-	public static boolean isDisposableBuildingBlock(ItemStack stack) {
-		if (stack == null || stack.isEmpty() || !(stack.getItem() instanceof BlockItem blockItem)) {
-			return false;
-		}
-		Block block = blockItem.getBlock();
-		if (block instanceof EntityBlock || block instanceof FallingBlock) {
-			return false;
-		}
-		BlockState state = block.defaultBlockState();
-		return state.is(Blocks.COBBLESTONE) || state.is(Blocks.DIRT) || state.is(Blocks.COBBLED_DEEPSLATE)
-				|| state.is(Blocks.DEEPSLATE) || state.is(Blocks.STONE) || state.is(Blocks.NETHERRACK)
-				|| state.is(Blocks.SANDSTONE) || state.is(Blocks.ANDESITE) || state.is(Blocks.DIORITE)
-				|| state.is(Blocks.GRANITE) || state.is(Blocks.TUFF) || state.is(Blocks.COARSE_DIRT)
-				|| state.is(Blocks.ROOTED_DIRT) || state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.PODZOL)
-				|| state.is(Blocks.MUD) || state.is(Blocks.PACKED_MUD) || state.is(Blocks.BLACKSTONE)
-				|| state.is(Blocks.BASALT) || state.is(Blocks.CALCITE) || state.is(Blocks.DRIPSTONE_BLOCK)
-				|| state.is(Blocks.END_STONE) || state.is(Blocks.TERRACOTTA) || state.is(Blocks.SNOW_BLOCK)
-				|| state.is(BlockTags.PLANKS);
-	}
-
-	public int countMatchingItems(String spec) {
-		int total = 0;
-		for (int i = 0; i < SIZE; i++) {
-			ItemStack stack = slots.get(i);
-			if (!stack.isEmpty() && matchesItemSpec(stack, spec)) {
-				total += stack.getCount();
-			}
-		}
-		return total;
 	}
 
 	public int transferMatchingToOwner(CompanionEntity companion, ServerPlayer owner, String spec, int maxCount) {
@@ -282,12 +139,11 @@ public final class InventoryComponent {
 		int given = 0;
 		for (int i = 0; i < SIZE && remaining > 0; i++) {
 			ItemStack stack = slots.get(i);
-			if (stack.isEmpty() || !matchesItemSpec(stack, spec)) {
+			if (stack.isEmpty() || !ItemPolicy.matchesItemSpec(stack, spec)) {
 				continue;
 			}
 			int take = Math.min(remaining, stack.getCount());
-			ItemStack toGive = stack.copyWithCount(take);
-			CompanionWorldOps.tossStackTowardOwner(companion, owner, toGive);
+			WorldInteractionService.tossStackTowardOwner(companion, owner, stack.copyWithCount(take));
 			stack.shrink(take);
 			if (stack.isEmpty()) {
 				slots.set(i, ItemStack.EMPTY);
@@ -298,27 +154,8 @@ public final class InventoryComponent {
 		return given;
 	}
 
-	public Map<String, Integer> snapshotItemCounts() {
-		Map<String, Integer> counts = new HashMap<>();
-		for (int i = 0; i < SIZE; i++) {
-			ItemStack stack = slots.get(i);
-			if (!stack.isEmpty()) {
-				String key = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-				counts.merge(key, stack.getCount(), Integer::sum);
-			}
-		}
-		return counts;
-	}
-
-	/**
-	 * Hands over ONLY items gained since {@code beforeCounts} (optionally filtered by {@code itemSpec}),
-	 * so completing a gather order never dumps pre-existing food, torches, blocks, or tools from the companion's bag.
-	 */
 	public int transferGainedToOwner(
-			CompanionEntity companion,
-			ServerPlayer owner,
-			Map<String, Integer> beforeCounts,
-			String optionalItemSpec) {
+			CompanionEntity companion, ServerPlayer owner, Map<String, Integer> beforeCounts, String optionalItemSpec) {
 		Map<String, Integer> currentCounts = snapshotItemCounts();
 		Map<String, Integer> remainingToGive = new HashMap<>();
 		for (Map.Entry<String, Integer> entry : currentCounts.entrySet()) {
@@ -335,10 +172,8 @@ public final class InventoryComponent {
 		int totalGiven = 0;
 		for (int i = 0; i < SIZE; i++) {
 			ItemStack stack = slots.get(i);
-			if (stack.isEmpty() || isEquipmentOrTool(stack)) {
-				continue;
-			}
-			if (hasFilter && !matchesItemSpec(stack, optionalItemSpec)) {
+			if (stack.isEmpty() || ItemPolicy.isEquipmentOrTool(stack)
+					|| (hasFilter && !ItemPolicy.matchesItemSpec(stack, optionalItemSpec))) {
 				continue;
 			}
 			String key = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
@@ -347,8 +182,7 @@ public final class InventoryComponent {
 				continue;
 			}
 			int take = Math.min(allowed, stack.getCount());
-			ItemStack toGive = stack.copyWithCount(take);
-			CompanionWorldOps.tossStackTowardOwner(companion, owner, toGive);
+			WorldInteractionService.tossStackTowardOwner(companion, owner, stack.copyWithCount(take));
 			stack.shrink(take);
 			if (stack.isEmpty()) {
 				slots.set(i, ItemStack.EMPTY);
@@ -359,36 +193,91 @@ public final class InventoryComponent {
 		return totalGiven;
 	}
 
-	public static boolean matchesItemSpec(ItemStack stack, String rawSpec) {
-		if (stack == null || stack.isEmpty()) {
-			return false;
+	public int countTotalItems() {
+		int total = 0;
+		for (int i = 0; i < SIZE; i++) {
+			total += slots.get(i).getCount();
 		}
-		String spec = rawSpec == null ? "" : rawSpec.trim().toLowerCase(Locale.ROOT);
-		if (spec.isEmpty() || spec.equals("any") || spec.equals("*")) {
-			return !isEquipmentOrTool(stack);
-		}
-		if (spec.equals("food") || spec.equals("edible")) {
-			return isEdible(stack);
-		}
-		if (spec.equals("wood") || spec.equals("logs")) {
-			return stack.is(ItemTags.LOGS);
-		}
-		if (spec.startsWith("#")) {
-			Identifier tagId = Identifier.tryParse(spec.substring(1));
-			if (tagId == null) {
-				return false;
+		return total;
+	}
+
+	public int countEdibleItems() {
+		int total = 0;
+		for (int i = 0; i < SIZE; i++) {
+			if (ItemPolicy.isEdible(slots.get(i))) {
+				total += slots.get(i).getCount();
 			}
-			TagKey<Item> tagKey = TagKey.create(Registries.ITEM, tagId);
-			return stack.is(tagKey);
 		}
-		Identifier itemKey = BuiltInRegistries.ITEM.getKey(stack.getItem());
-		Identifier parsed = spec.indexOf(':') >= 0
-				? Identifier.tryParse(spec)
-				: Identifier.tryParse("minecraft:" + spec);
-		if (parsed != null && itemKey.equals(parsed)) {
-			return true;
+		return total;
+	}
+
+	public int countMatchingItems(String spec) {
+		int total = 0;
+		for (int i = 0; i < SIZE; i++) {
+			if (ItemPolicy.matchesItemSpec(slots.get(i), spec)) {
+				total += slots.get(i).getCount();
+			}
 		}
-		return itemKey.getPath().contains(spec);
+		return total;
+	}
+
+	public int countPlaceableBlocks() {
+		return countPlaceableBlocks(null);
+	}
+
+	public int countPlaceableBlocks(CompanionEntity companion) {
+		int total = 0;
+		for (int i = 0; i < SIZE; i++) {
+			if (ItemPolicy.isDisposableBuildingBlock(slots.get(i))) {
+				total += slots.get(i).getCount();
+			}
+		}
+		if (companion != null && ItemPolicy.isDisposableBuildingBlock(companion.getMainHandItem())) {
+			total += companion.getMainHandItem().getCount();
+		}
+		return total;
+	}
+
+	public Optional<BlockState> consumePlaceableBlock() {
+		return consumePlaceableBlock(null);
+	}
+
+	public Optional<BlockState> consumePlaceableBlock(CompanionEntity companion) {
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack stack = slots.get(i);
+			if (!ItemPolicy.isDisposableBuildingBlock(stack)) {
+				continue;
+			}
+			Block block = ((BlockItem) stack.getItem()).getBlock();
+			stack.shrink(1);
+			if (stack.isEmpty()) {
+				slots.set(i, ItemStack.EMPTY);
+			}
+			return Optional.of(block.defaultBlockState());
+		}
+		if (companion != null) {
+			ItemStack mainHand = companion.getMainHandItem();
+			if (ItemPolicy.isDisposableBuildingBlock(mainHand)) {
+				Block block = ((BlockItem) mainHand.getItem()).getBlock();
+				mainHand.shrink(1);
+				if (mainHand.isEmpty()) {
+					companion.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+				}
+				return Optional.of(block.defaultBlockState());
+			}
+		}
+		return Optional.empty();
+	}
+
+	public Map<String, Integer> snapshotItemCounts() {
+		Map<String, Integer> counts = new HashMap<>();
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack stack = slots.get(i);
+			if (!stack.isEmpty()) {
+				counts.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), Integer::sum);
+			}
+		}
+		return counts;
 	}
 
 	public List<ItemStack> toList() {
@@ -413,4 +302,8 @@ public final class InventoryComponent {
 			}
 		}
 	}
+
+	public static boolean isEdible(ItemStack stack) { return ItemPolicy.isEdible(stack); }
+	public static boolean isDisposableBuildingBlock(ItemStack stack) { return ItemPolicy.isDisposableBuildingBlock(stack); }
+	public static boolean matchesItemSpec(ItemStack stack, String rawSpec) { return ItemPolicy.matchesItemSpec(stack, rawSpec); }
 }
