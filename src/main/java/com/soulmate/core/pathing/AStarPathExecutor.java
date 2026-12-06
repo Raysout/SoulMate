@@ -157,7 +157,26 @@ public final class AStarPathExecutor {
 				: (Math.abs(dy) <= 0.65);
 		boolean landedOrNotRequired = !requireLanding || companion.onGround();
 
-		if (horizSq <= ARRIVAL_HORIZ_SQ && verticalArrived && landedOrNotRequired && activeBreakPos == null && !actionPending) {
+		boolean flatOrDrop = step.kind() == MoveStep.Kind.WALK
+				|| step.kind() == MoveStep.Kind.DIAGONAL
+				|| step.kind() == MoveStep.Kind.DROP_DOWN;
+		boolean nextIsSimple = stepIndex + 1 < steps.size()
+				&& isSimpleTravel(steps.get(stepIndex + 1).kind());
+		double effectiveArrivSq = (flatOrDrop && nextIsSimple) ? (0.62 * 0.62) : ARRIVAL_HORIZ_SQ;
+		boolean passedIntoNext = false;
+		if (flatOrDrop && nextIsSimple && !actionPending && activeBreakPos == null) {
+			MoveStep next = steps.get(stepIndex + 1);
+			double ndx = (next.x() + 0.5) - companion.getX();
+			double ndz = (next.z() + 0.5) - companion.getZ();
+			double nextHorizSq = ndx * ndx + ndz * ndz;
+			// Prevent 180-degree mid-air spin when overshooting a downhill DROP_DOWN/WALK waypoint into the next cell
+			if (nextHorizSq < horizSq && nextHorizSq <= 1.25 * 1.25 && Math.abs(next.y() - companion.getY()) <= 1.35) {
+				passedIntoNext = true;
+			}
+		}
+
+		if (activeBreakPos == null && !actionPending
+				&& (passedIntoNext || (horizSq <= effectiveArrivSq && verticalArrived && landedOrNotRequired))) {
 			advanceStep(now);
 			if (stepIndex >= steps.size()) {
 				return ExecState.COMPLETED;
@@ -304,7 +323,37 @@ public final class AStarPathExecutor {
 				}
 			}
 		}
+		if (activeBreakPos == null && step.kind() != MoveStep.Kind.PILLAR_UP) {
+			updateTravelLook();
+		}
 		return ExecState.EXECUTING;
+	}
+
+	/**
+	 * Smoothly aligns the companion's head 2-3 steps ahead along the active path at 20 Hz,
+	 * eliminating sluggish head lag, sky-staring pitch, and 180-degree neck flips on 1-block grid steps.
+	 */
+	private void updateTravelLook() {
+		if (stepIndex >= steps.size()) {
+			return;
+		}
+		int lookIdx = Math.min(steps.size() - 1, stepIndex + 2);
+		MoveStep lookStep = steps.get(lookIdx);
+		double lx = lookStep.x() + 0.5;
+		double lz = lookStep.z() + 0.5;
+		double dx = lx - companion.getX();
+		double dz = lz - companion.getZ();
+		if (dx * dx + dz * dz < 0.36) {
+			return;
+		}
+		double ly = lookStep.y() + 1.55;
+		companion.getLookControl().setLookAt(lx, ly, lz, 18.0f, 30.0f);
+	}
+
+	private static boolean isSimpleTravel(MoveStep.Kind kind) {
+		return kind == MoveStep.Kind.WALK
+				|| kind == MoveStep.Kind.DIAGONAL
+				|| kind == MoveStep.Kind.DROP_DOWN;
 	}
 
 	private void steerStepUp(double tx, double ty, double tz) {
@@ -355,7 +404,7 @@ public final class AStarPathExecutor {
 			clearPath();
 			return ExecState.NEEDS_REPLAN;
 		}
-		companion.setSmoothLookTarget(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5, 6L);
+		companion.getLookControl().setLookAt(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5, 24.0f, 85.0f);
 		companion.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
 		breakProgress += perTick;
 		if (breakProgress >= 1.0f) {

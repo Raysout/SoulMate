@@ -87,6 +87,7 @@ public final class FollowOwnerNode implements BtNode {
 		if (following) {
 			resetState();
 			view.stopNavigation();
+			view.lookAt(view.ownerX(), view.ownerEyeY(), view.ownerZ());
 		}
 		return BtStatus.FAILURE;
 	}

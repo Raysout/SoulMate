@@ -273,3 +273,12 @@
   - `InventoryComponent`: перегрузки `countPlaceableBlocks(CompanionEntity)` и `consumePlaceableBlock(CompanionEntity)` с поддержкой `MAINHAND` (слот 1) и расширенным набором безопасных строительных блоков; подключено в `CompanionNavigationService` и `AStarPathExecutor`.
   - `AStarPathExecutor`: обязательное приземление `companion.onGround()` перед завершением `STEP_UP`, `PILLAR_UP` и `JUMP_GAP`; уточнён порог установки блока в `PILLAR_UP` (`underPos.y + 0.96` + мягкое выравнивание на `underPos.y + 1.01`) и выход на уступ в `steerStepUp` (`horizDist <= 1.20`, `0.21`).
 - **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL`** (47 JUnit 5 тестов, 0 ошибок мода); добавлен и пройден живой тест точь-в-точь из видео (`[AStarGameTest] '+' bedrock cross + MAINHAND PILLAR_UP -> rim STEP_UP -> DROP_DOWN verified: distSq=12.21` — ~1 секунда).
+
+### Хотфикс #13: Плавный взгляд вперёд по маршруту и устранение разворотов головы на спусках
+- **Причины (по видео пользователя):**
+  1. На спусках `DROP_DOWN` Друг пролетал центр текущего 1-блокового вейпойнта в воздухе до того, как высота достигала `Math.abs(dy) <= 0.65`, и `MoveControl` на пару тиков разворачивал его на 180° назад к уже пройденной клетке.
+  2. Во время движения по A* `LookControl` не получал цели — голова пассивно догоняла крутящийся корпус на `10°/тик` и сохраняла старый наклон `xRot`, а при остановке `FollowOwnerNode` оставалась повёрнутой вбок до следующего тика `IdleLookAroundNode`.
+- **Фикс:**
+  - `AStarPathExecutor`: добавлен 20 Hz взгляд вперёд по маршруту `updateTravelLook()` (на 2 шага вперёд на уровне глаз с ограничением `18°`/`30°`, без взгляда себе под ноги), плавный пропуск перелёта `passedIntoNext` для `WALK`/`DIAGONAL`/`DROP_DOWN` и прямой вызов `getLookControl().setLookAt(...)` при ломании блока в `handleBreakStep`.
+  - `FollowOwnerNode`: мгновенный перевод взгляда на владельца (`view.lookAt(...)`) сразу в момент остановки следования.
+- **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL`** (47 JUnit 5 тестов, полный прогон реального клиента, 0 ошибок мода).
