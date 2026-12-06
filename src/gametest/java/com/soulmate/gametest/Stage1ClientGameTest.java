@@ -678,6 +678,63 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 						companion.getBlockY(), pitOrigin[2]);
 			});
 
+			// === A* CORE PILLAR_UP TEST 4: 2-block-deep bedrock pit WITH 4 dirt in bag -> MUST place block & climb out! ===
+			BlockPos[] pillarPitBottom = new BlockPos[1];
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				companion.inventory().loadFromList(List.of());
+				companion.inventory().addItem(new ItemStack(Items.DIRT, 4));
+				companion.navigationService().clear();
+
+				int px = pitOrigin[0];
+				int pz = pitOrigin[1] + 4;
+				int surfY = pitOrigin[2];
+				// Surround a 1x1x2 pit with bedrock walls so BREAK_WALK is impossible and PILLAR_UP is required
+				for (int dx = -1; dx <= 1; dx++) {
+					for (int dz = -1; dz <= 1; dz++) {
+						level.setBlockAndUpdate(new BlockPos(px + dx, surfY - 3, pz + dz), Blocks.BEDROCK.defaultBlockState());
+						level.setBlockAndUpdate(new BlockPos(px + dx, surfY - 2, pz + dz), Blocks.BEDROCK.defaultBlockState());
+						level.setBlockAndUpdate(new BlockPos(px + dx, surfY - 1, pz + dz), Blocks.BEDROCK.defaultBlockState());
+						for (int dy = 0; dy <= 4; dy++) {
+							level.setBlockAndUpdate(new BlockPos(px + dx, surfY + dy, pz + dz), Blocks.AIR.defaultBlockState());
+						}
+					}
+				}
+				pillarPitBottom[0] = new BlockPos(px, surfY - 2, pz);
+				level.setBlockAndUpdate(new BlockPos(px, surfY - 1, pz), Blocks.AIR.defaultBlockState());
+				level.setBlockAndUpdate(pillarPitBottom[0], Blocks.AIR.defaultBlockState());
+
+				companion.teleportTo(px + 0.5, surfY - 2.0, pz + 0.5);
+				player.teleportTo(px + 5.7, surfY + 0.1, pz + 0.5);
+			});
+
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null && companion.getBlockY() >= pitOrigin[2] && companion.onGround();
+			}, 120);
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				assertTrue(!level.getBlockState(pillarPitBottom[0]).isAir(),
+						"Expected PILLAR_UP to place a dirt block at pit bottom " + pillarPitBottom[0]);
+				SoulMateMod.LOGGER.info(
+						"[AStarGameTest] PILLAR_UP bedrock pit escape verified: placedBlock={}, companionY={}, remainingDirt={}",
+						level.getBlockState(pillarPitBottom[0]).getBlock(),
+						companion.getBlockY(),
+						companion.inventory().countPlaceableBlocks());
+			});
+
 			// === STAGE 1 REGRESSION: FollowOwner + /companion recall ===
 			double initialDistSq = singleplayer.getServer().computeOnServer(server -> {
 				ServerPlayer player = firstPlayer(server);

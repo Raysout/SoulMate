@@ -257,3 +257,10 @@
 - **Проверка:**
   - JUnit 5: **47 тестов** (добавлены `escapesTwoBlockDeepPitByDiggingStairWhenNoBlocksInBag` и `escapesPitWithOverhangCeilingBlockAboveHead`) — **`BUILD SUCCESSFUL`**.
   - Реальный клиент `.\gradlew.bat runClientGameTest`: **`BUILD SUCCESSFUL`**, 0 ошибок мода; добавлен и пройден живой тест выхода из ям 1×1 глубиной **1 блок** и **2 блока** при **0 строительных блоков в сумке** (`[AStarGameTest] 1-block & 2-block pit escape verified: companionY=-60, surfaceY=-60`, оба сценария пройдены суммарно за ~3 секунды).
+
+### Хотфикс #11: Исправление `PILLAR_UP` и защита всех шагов действий (`isActionPending`)
+- **Причина (по видео пользователя):** в `AStarPathExecutor.tick` проверка прибытия (`horizSq <= ARRIVAL_HORIZ_SQ && verticalArrived`) срабатывала на пике прыжка (`y >= ty - 0.18`) **до** того, как `PILLAR_UP` успевал поставить блок под ноги (`y >= underPos.y + 0.90`). Шаг пропускался без установки блока, Друг падал обратно в 2-блоковую яму и зацикливался (даже когда у него в сумке была земля).
+- **Фикс:**
+  - В `AStarPathExecutor` добавлена универсальная проверка `isActionPending(level, step)` для всех шагов с изменением мира (`PILLAR_UP`, `PLACE_BRIDGE`, `BREAK_WALK`, `OPEN_DOOR`, `OPEN_GATE`, `ACTIVATE_DOOR`) — `advanceStep()` никогда не сработает, пока блок не поставлен / не сломан / дверь не открыта.
+  - Для `PILLAR_UP`: центрирование по колонне в полёте, установка блока строго при `y >= underPos.y + 1.00` (исключает застревание ног в свежепоставленном блоке) и плавная посадка.
+- **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL`** (47 JUnit 5 тестов, 0 ошибок мода); добавлен и пройден живой тест выхода из 2-блоковой бедроковой ямы с 4 землёй в сумке (`[AStarGameTest] PILLAR_UP bedrock pit escape verified: placedBlock=Block{minecraft:dirt}, companionY=-60, remainingDirt=3` — пройден за ~1 секунду).

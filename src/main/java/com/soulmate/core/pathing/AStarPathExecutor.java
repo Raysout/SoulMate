@@ -147,7 +147,7 @@ public final class AStarPathExecutor {
 			return ExecState.NEEDS_REPLAN;
 		}
 
-		boolean breakPending = step.kind() == MoveStep.Kind.BREAK_WALK && resolveNextBreakTarget(level, step) != null;
+		boolean actionPending = isActionPending(level, step);
 		boolean upwardStep = step.kind() == MoveStep.Kind.STEP_UP
 				|| step.kind() == MoveStep.Kind.PILLAR_UP
 				|| step.kind() == MoveStep.Kind.JUMP_GAP
@@ -156,7 +156,7 @@ public final class AStarPathExecutor {
 				? (companion.getY() >= ty - 0.18 && companion.getY() <= ty + 0.85)
 				: (Math.abs(dy) <= 0.65);
 
-		if (horizSq <= ARRIVAL_HORIZ_SQ && verticalArrived && activeBreakPos == null && !breakPending) {
+		if (horizSq <= ARRIVAL_HORIZ_SQ && verticalArrived && activeBreakPos == null && !actionPending) {
 			advanceStep(now);
 			if (stepIndex >= steps.size()) {
 				return ExecState.COMPLETED;
@@ -260,17 +260,23 @@ public final class AStarPathExecutor {
 				BlockPos underPos = toBlockPos(step.interactPos());
 				double cx = underPos.getX() + 0.5;
 				double cz = underPos.getZ() + 0.5;
-				double hSq = (cx - companion.getX()) * (cx - companion.getX())
-						+ (cz - companion.getZ()) * (cz - companion.getZ());
-				if (hSq > 0.35 * 0.35) {
-					companion.getMoveControl().setWantedPosition(cx, companion.getY(), cz, moveSpeed);
-					return ExecState.EXECUTING;
-				}
 				if (level.getBlockState(underPos).getCollisionShape(level, underPos).isEmpty()) {
-					if (companion.getY() < underPos.getY() + 0.90) {
+					double hSq = (cx - companion.getX()) * (cx - companion.getX())
+							+ (cz - companion.getZ()) * (cz - companion.getZ());
+					if (hSq > 0.30 * 0.30 && companion.onGround()) {
+						companion.getMoveControl().setWantedPosition(cx, companion.getY(), cz, moveSpeed);
+						return ExecState.EXECUTING;
+					}
+					if (companion.getY() < underPos.getY() + 1.00) {
 						if (companion.onGround()) {
 							companion.getJumpControl().jump();
 							companion.setDeltaMovement(0.0, 0.44, 0.0);
+						} else {
+							Vec3 vel = companion.getDeltaMovement();
+							companion.setDeltaMovement(
+									clamp((cx - companion.getX()) * 0.35, -0.12, 0.12),
+									vel.y,
+									clamp((cz - companion.getZ()) * 0.35, -0.12, 0.12));
 						}
 						return ExecState.EXECUTING;
 					}
@@ -278,6 +284,7 @@ public final class AStarPathExecutor {
 						clearPath();
 						return ExecState.NEEDS_REPLAN;
 					}
+					companion.setDeltaMovement(0.0, Math.min(companion.getDeltaMovement().y, 0.0), 0.0);
 				}
 				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
 			}
@@ -412,9 +419,27 @@ public final class AStarPathExecutor {
 		}
 	}
 
+	private boolean isActionPending(ServerLevel level, MoveStep step) {
+		return switch (step.kind()) {
+			case BREAK_WALK -> resolveNextBreakTarget(level, step) != null;
+			case PILLAR_UP, PLACE_BRIDGE -> step.interactPos() != null
+					&& level.getBlockState(toBlockPos(step.interactPos()))
+							.getCollisionShape(level, toBlockPos(step.interactPos())).isEmpty();
+			case OPEN_DOOR -> step.interactPos() != null && !isDoorOpen(level, toBlockPos(step.interactPos()));
+			case OPEN_GATE -> step.interactPos() != null && !isGateOpen(level, toBlockPos(step.interactPos()));
+			case ACTIVATE_DOOR -> step.secondaryPos() != null && !isDoorOpen(level, toBlockPos(step.secondaryPos()));
+			default -> false;
+		};
+	}
+
 	private boolean isDoorOpen(ServerLevel level, BlockPos doorPos) {
 		BlockState st = level.getBlockState(doorPos);
 		return !(st.getBlock() instanceof DoorBlock door) || door.isOpen(st);
+	}
+
+	private boolean isGateOpen(ServerLevel level, BlockPos gatePos) {
+		BlockState st = level.getBlockState(gatePos);
+		return !(st.getBlock() instanceof FenceGateBlock) || st.getValue(FenceGateBlock.OPEN);
 	}
 
 	private boolean placeBlockFromBag(ServerLevel level, BlockPos pos) {
