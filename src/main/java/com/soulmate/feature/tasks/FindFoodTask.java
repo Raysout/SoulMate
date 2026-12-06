@@ -48,6 +48,7 @@ public final class FindFoodTask {
 	private static final class FindFoodLoopNode implements BtNode {
 		private static final double SEARCH_RADIUS = 16.0;
 		private static final long MAX_TASK_TICKS = 600L;
+		private static final int MAX_CONSECUTIVE_FAILURES = 3;
 
 		private final int targetCount;
 		private final MoveToPosNode moveToTarget;
@@ -56,11 +57,12 @@ public final class FindFoodTask {
 		private FoodTarget activeTarget;
 		private int startingEdibleCount = -1;
 		private long startedAtGameTime = Long.MIN_VALUE;
+		private int consecutiveFailures = 0;
 		private boolean delivering = false;
 
 		FindFoodLoopNode(int targetCount) {
 			this.targetCount = targetCount;
-			this.moveToTarget = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 2.8, 1.12, 120L);
+			this.moveToTarget = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 2.8, 1.12, 120L, true, true);
 			this.deliverStep = new SequenceNode(List.of(
 					new ReturnToOwnerNode(3.2, 1.15, 160L),
 					new DepositOrOfferItemsNode(8, "Finished gathering food")
@@ -81,9 +83,13 @@ public final class FindFoodTask {
 
 			int gained = Math.max(0, view.edibleItemCount() - startingEdibleCount);
 			ctx.blackboard().set(CompanionMemoryKeys.TASK_PROGRESS_COUNT, gained);
-			if (gained >= targetCount || (now - startedAtGameTime >= MAX_TASK_TICKS && gained > 0)) {
-				delivering = true;
-				return deliverStep.tick(ctx);
+			if (gained >= targetCount || now - startedAtGameTime >= MAX_TASK_TICKS) {
+				if (gained > 0) {
+					delivering = true;
+					return deliverStep.tick(ctx);
+				}
+				view.failActiveTask("Couldn't reach any safe food nearby.");
+				return BtStatus.FAILURE;
 			}
 
 			if (activeTarget == null) {
@@ -93,7 +99,7 @@ public final class FindFoodTask {
 						delivering = true;
 						return deliverStep.tick(ctx);
 					}
-					view.failActiveTask("Couldn't find any safe food sources nearby.");
+					view.failActiveTask("Couldn't find any reachable safe food nearby.");
 					return BtStatus.FAILURE;
 				}
 				activeTarget = found.get();
@@ -107,6 +113,7 @@ public final class FindFoodTask {
 			moveToTarget.onStop(ctx);
 
 			if (moveStatus == BtStatus.SUCCESS) {
+				consecutiveFailures = 0;
 				switch (activeTarget.kind()) {
 					case DROPPED_ITEM -> view.pickupNearbyItems(3.5);
 					case RIPE_CROP -> {
@@ -118,6 +125,18 @@ public final class FindFoodTask {
 						view.huntWildFoodTarget(activeTarget.entityId());
 						view.pickupNearbyItems(4.0);
 					}
+				}
+			} else {
+				consecutiveFailures++;
+				if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+					ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
+					activeTarget = null;
+					if (gained > 0) {
+						delivering = true;
+						return deliverStep.tick(ctx);
+					}
+					view.failActiveTask("Couldn't reach the food from here.");
+					return BtStatus.FAILURE;
 				}
 			}
 
@@ -133,6 +152,7 @@ public final class FindFoodTask {
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
 			activeTarget = null;
+			consecutiveFailures = 0;
 			delivering = false;
 		}
 	}

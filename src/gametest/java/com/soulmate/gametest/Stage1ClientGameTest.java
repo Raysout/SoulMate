@@ -41,6 +41,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -207,6 +210,44 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 				int apples = player.getInventory().countItem(Items.APPLE);
 				assertTrue(apples >= 2, "Expected FindFoodTask to gather & deliver apples, got " + apples);
 				SoulMateMod.LOGGER.info("[Stage3GameTest] FindFood verified: ownerApples={}", apples);
+			});
+
+			// === STAGE 3C-2: FindFoodTask with unreachable chicken on high stone platform must NOT stall ===
+			Chicken roofChicken = singleplayer.getServer().computeOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				BlockPos platCenter = player.blockPosition().offset(-6, 5, 0);
+				for (int dx = -1; dx <= 1; dx++) {
+					for (int dz = -1; dz <= 1; dz++) {
+						level.setBlock(platCenter.offset(dx, 0, dz), Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+					}
+				}
+				Chicken chicken = EntityTypes.CHICKEN.create(level, EntitySpawnReason.COMMAND);
+				assertTrue(chicken != null, "Failed to spawn test chicken");
+				chicken.setPos(platCenter.getX() + 0.5, platCenter.getY() + 1.0, platCenter.getZ() + 0.5);
+				chicken.setNoAi(true);
+				level.addFreshEntity(chicken);
+				return chicken;
+			});
+
+			context.runOnClient(mc -> ClientPlayNetworking.send(new IssueTaskC2SPayload(
+					SoulMateNetworking.PROTOCOL_VERSION, FindFoodTask.ID, Map.of("count", "2"))));
+			context.waitTicks(15);
+
+			// Wait until FindFood either skips the unreachable roof chicken immediately or fails cleanly (must NOT hang!)
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null && companion.taskQueue().activeTask().isEmpty();
+			}, 160);
+
+			singleplayer.getServer().runOnServer(server -> {
+				roofChicken.discard();
+				SoulMateMod.LOGGER.info("[Stage3GameTest] FindFood unreachable-roof-chicken anti-stall verified cleanly");
 			});
 
 			// === STAGE 3D: MineBlocksTask (stone + anti-xray buried dirt under grass_block) ===

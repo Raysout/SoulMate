@@ -29,6 +29,8 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.pathfinder.Node;
+import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -85,26 +87,22 @@ public final class CompanionWorldOps {
 	public static Optional<FoodTarget> findSafeFoodTarget(CompanionEntity entity, ServerLevel level, double radius) {
 		AABB box = entity.getBoundingBox().inflate(radius, 6.0, radius);
 
-		// Priority 1: Dropped edible items on the ground
+		// Priority 1: Dropped edible items on the ground (only reachable)
 		List<ItemEntity> items = level.getEntitiesOfClass(ItemEntity.class, box,
 				item -> item.isAlive() && InventoryComponent.isEdible(item.getItem()));
-		if (!items.isEmpty()) {
-			ItemEntity closest = items.get(0);
-			double bestDist = entity.distanceToSqr(closest);
-			for (int i = 1; i < items.size(); i++) {
-				double d = entity.distanceToSqr(items.get(i));
-				if (d < bestDist) {
-					bestDist = d;
-					closest = items.get(i);
-				}
+		items.sort((a, b) -> Double.compare(entity.distanceToSqr(a), entity.distanceToSqr(b)));
+		for (int i = 0; i < Math.min(items.size(), 6); i++) {
+			ItemEntity candidate = items.get(i);
+			BlockPos pos = candidate.blockPosition();
+			if (isPathReachable(entity, level, pos, 9.0)) {
+				return Optional.of(new FoodTarget(
+						FoodTarget.Kind.DROPPED_ITEM,
+						new BlockPos3i(pos.getX(), pos.getY(), pos.getZ()),
+						candidate.getId()));
 			}
-			return Optional.of(new FoodTarget(
-					FoodTarget.Kind.DROPPED_ITEM,
-					new BlockPos3i(closest.getBlockX(), closest.getBlockY(), closest.getBlockZ()),
-					closest.getId()));
 		}
 
-		// Priority 2: Ripe crops within modest radius (replanted after harvest)
+		// Priority 2: Ripe crops within modest radius (replanted after harvest, only reachable)
 		int r = (int) Math.min(10, Math.max(4, radius));
 		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 		int cx = entity.getBlockX(), cy = entity.getBlockY(), cz = entity.getBlockZ();
@@ -116,26 +114,55 @@ public final class CompanionWorldOps {
 					cursor.set(cx + dx, cy + dy, cz + dz);
 					BlockState st = level.getBlockState(cursor);
 					if (st.getBlock() instanceof CropBlock crop && crop.isMaxAge(st)) {
-						return Optional.of(new FoodTarget(
-								FoodTarget.Kind.RIPE_CROP,
-								new BlockPos3i(cursor.getX(), cursor.getY(), cursor.getZ()),
-								-1));
+						BlockPos foundPos = cursor.immutable();
+						if (isPathReachable(entity, level, foundPos, 9.0)) {
+							return Optional.of(new FoodTarget(
+									FoodTarget.Kind.RIPE_CROP,
+									new BlockPos3i(foundPos.getX(), foundPos.getY(), foundPos.getZ()),
+									-1));
+						}
 					}
 				}
 			}
 		}
 
-		// Priority 3: Wild passive food animals (NEVER named, leashed, tamed, or fenced!)
+		// Priority 3: Wild passive food animals (NEVER named, leashed, tamed, fenced, or unreachable across cave roofs!)
 		List<Animal> animals = level.getEntitiesOfClass(Animal.class, box,
 				animal -> isSafeWildFoodAnimal(level, animal));
-		if (!animals.isEmpty()) {
-			Animal closest = animals.get(0);
-			return Optional.of(new FoodTarget(
-					FoodTarget.Kind.WILD_ANIMAL,
-					new BlockPos3i(closest.getBlockX(), closest.getBlockY(), closest.getBlockZ()),
-					closest.getId()));
+		animals.sort((a, b) -> Double.compare(entity.distanceToSqr(a), entity.distanceToSqr(b)));
+		for (int i = 0; i < Math.min(animals.size(), 6); i++) {
+			Animal candidate = animals.get(i);
+			BlockPos pos = candidate.blockPosition();
+			if (isPathReachable(entity, level, pos, 9.0)) {
+				return Optional.of(new FoodTarget(
+						FoodTarget.Kind.WILD_ANIMAL,
+						new BlockPos3i(pos.getX(), pos.getY(), pos.getZ()),
+						candidate.getId()));
+			}
 		}
 		return Optional.empty();
+	}
+
+	public static boolean isPathReachable(CompanionEntity entity, ServerLevel level, BlockPos targetPos, double maxEndDistSq) {
+		if (entity.blockPosition().distSqr(targetPos) <= maxEndDistSq
+				&& hasLineOfSightToBlock(entity, level, targetPos, true)) {
+			return true;
+		}
+		Path path = entity.getNavigation().createPath(targetPos, 1);
+		if (path == null) {
+			return false;
+		}
+		if (path.canReach()) {
+			return true;
+		}
+		Node end = path.getEndNode();
+		if (end == null) {
+			return false;
+		}
+		double dx = (end.x + 0.5) - (targetPos.getX() + 0.5);
+		double dy = (end.y + 0.5) - (targetPos.getY() + 0.5);
+		double dz = (end.z + 0.5) - (targetPos.getZ() + 0.5);
+		return dx * dx + dy * dy + dz * dz <= maxEndDistSq;
 	}
 
 	public static boolean isSafeWildFoodAnimal(ServerLevel level, Animal animal) {

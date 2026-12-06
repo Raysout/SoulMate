@@ -11,6 +11,7 @@ import com.soulmate.api.bt.BtContext;
 import com.soulmate.api.bt.BtNode;
 import com.soulmate.api.bt.BtStatus;
 import com.soulmate.api.bt.BudgetedScanCursor;
+import com.soulmate.api.bt.FoodTarget;
 import com.soulmate.api.task.CompanionTaskDefinition;
 import com.soulmate.api.task.TaskInstance;
 import com.soulmate.core.component.TaskQueueComponent;
@@ -173,5 +174,36 @@ class Stage3OrdersTest {
 		BreakBlockNode breakNode = new BreakBlockNode(CompanionMemoryKeys.TASK_TARGET_POS, false, false);
 		assertEquals(BtStatus.FAILURE, breakNode.tick(new BehaviorTreeEngineTest.TestCtx(view, bb, 4L, 4L)));
 		assertFalse(view.blockBroken, "Must NEVER break a block when line of sight is blocked");
+	}
+
+	@Test
+	void findFoodExitsCleanlyWhenStuckBelowUnreachableChicken() {
+		BehaviorTreeEngineTest.FakeCompanionView view = new BehaviorTreeEngineTest.FakeCompanionView() {
+			@Override
+			public java.util.Optional<FoodTarget> findSafeFoodTarget(double r) {
+				// Chicken 5 blocks straight above a cave roof
+				return java.util.Optional.of(new FoodTarget(
+						FoodTarget.Kind.WILD_ANIMAL, new BlockPos3i(0, 69, 0), 777));
+			}
+		};
+		view.x = 0.5;
+		view.y = 64.0;
+		view.z = 0.5;
+		view.lineOfSight = false;
+
+		TaskInstance inst = new TaskInstance(FindFoodTask.ID, Map.of("count", "2"), view.ownerUuid, 0L);
+		view.activeTask = inst;
+		BtNode tree = FindFoodTask.definition().buildSubtree(inst);
+		Blackboard bb = new Blackboard();
+
+		BtStatus status = BtStatus.RUNNING;
+		for (long t = 4L; t <= 200L; t += 4L) {
+			status = tree.tick(new BehaviorTreeEngineTest.TestCtx(view, bb, t, 4L));
+			if (status != BtStatus.RUNNING) {
+				break;
+			}
+		}
+		assertEquals(BtStatus.FAILURE, status, "FindFood must fail cleanly instead of hanging forever when stuck");
+		assertTrue(view.activeTask().isEmpty(), "Failed FindFood task must clear activeTask");
 	}
 }
