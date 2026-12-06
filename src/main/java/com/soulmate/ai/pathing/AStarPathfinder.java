@@ -59,6 +59,10 @@ public final class AStarPathfinder {
 			if (dx * dx + dy * dy + dz * dz > reachRadius * reachRadius) {
 				return false;
 			}
+			// For block-reach goals, walk up close horizontally (<= 2.8 blocks) like a real player instead of stopping 4.5 blocks away
+			if (eyeReach && reachRadius > 2.8 && (dx * dx + dz * dz) > 2.8 * 2.8) {
+				return false;
+			}
 			return !requireLineOfSight
 					|| terrain.hasLineOfSight(x, y, z, targetX, targetY, targetZ, allowThroughLeaves);
 		}

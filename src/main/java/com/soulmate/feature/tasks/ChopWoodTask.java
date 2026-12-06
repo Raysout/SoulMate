@@ -70,9 +70,9 @@ public final class ChopWoodTask {
 		ChopWoodLoopNode(int targetCount) {
 			this.targetCount = targetCount;
 			this.harvestOneStep = new SequenceNode(List.of(
-					new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 4.6, 1.12, 140L, true, true),
+					new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 4.8, 1.12, 140L, true, true),
 					new BreakBlockNode(CompanionMemoryKeys.TASK_TARGET_POS, false, true),
-					new PickupNearbyItemsNode(4.0)
+					new PickupNearbyItemsNode(4.5)
 			));
 			this.deliverStep = new SequenceNode(List.of(
 					new ReturnToOwnerNode(3.2, 1.15, 160L),

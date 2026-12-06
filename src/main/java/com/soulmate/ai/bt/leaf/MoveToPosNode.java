@@ -17,6 +17,7 @@ import java.util.Optional;
  */
 public final class MoveToPosNode implements BtNode {
 	private static final double UNDER_TARGET_HORIZ_SQ = 2.0 * 2.0;
+	private static final double MAX_NATURAL_HORIZ_REACH_SQ = 2.8 * 2.8;
 	private static final long UNREACHABLE_SETTLE_TICKS = 16L;
 	private static final long STUCK_NO_PROGRESS_TICKS = 60L;
 	private static final double STUCK_MIN_MOVE_SQ = 0.25 * 0.25;
@@ -80,10 +81,9 @@ public final class MoveToPosNode implements BtNode {
 		BlockPos3i target = targetOpt.get();
 		CompanionView view = ctx.companion();
 
-		// Measure reach from eye position (like Minecraft player reach), and verify line of sight when required.
-		boolean withinReach = target.distanceSqTo(view.x(), view.eyeY(), view.z()) <= reachDistSq;
-		if (withinReach && (!requireLineOfSight
-				|| view.hasLineOfSightToBlock(target.x(), target.y(), target.z(), allowThroughLeaves))) {
+		// Measure reach from eye position (vertical reach up to 4.8) AND walk close horizontally (<= 2.8) like a real player.
+		if (isWithinNaturalReach(view, target)
+				&& (!requireLineOfSight || view.hasLineOfSightToBlock(target.x(), target.y(), target.z(), allowThroughLeaves))) {
 			view.stopNavigation();
 			reset();
 			return BtStatus.SUCCESS;
@@ -109,7 +109,7 @@ public final class MoveToPosNode implements BtNode {
 		}
 		long dt = Math.max(1L, ctx.deltaTicks());
 		if (stepStatus == PathStepStatus.ARRIVED) {
-			if (target.distanceSqTo(view.x(), view.eyeY(), view.z()) <= reachDistSq
+			if (isWithinNaturalReach(view, target)
 					&& (!requireLineOfSight || view.hasLineOfSightToBlock(target.x(), target.y(), target.z(), allowThroughLeaves))) {
 				view.stopNavigation();
 				reset();
@@ -164,6 +164,18 @@ public final class MoveToPosNode implements BtNode {
 		}
 
 		return BtStatus.RUNNING;
+	}
+
+	private boolean isWithinNaturalReach(CompanionView view, BlockPos3i target) {
+		if (target.distanceSqTo(view.x(), view.eyeY(), view.z()) > reachDistSq) {
+			return false;
+		}
+		if (reachDistance <= 2.8) {
+			return true;
+		}
+		double hdx = (target.x() + 0.5) - view.x();
+		double hdz = (target.z() + 0.5) - view.z();
+		return hdx * hdx + hdz * hdz <= MAX_NATURAL_HORIZ_REACH_SQ;
 	}
 
 	private void reset() {
