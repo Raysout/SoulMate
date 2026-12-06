@@ -48,13 +48,14 @@ public final class CompanionEntity extends PathfinderMob {
 	public CompanionEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
 		super(entityType, level);
 		this.setPersistenceRequired();
+		this.getNavigation().setCanFloat(true);
 	}
 
 	public static AttributeSupplier.Builder createAttributes() {
 		return Mob.createMobAttributes()
 				.add(Attributes.MAX_HEALTH, 20.0)
 				.add(Attributes.MOVEMENT_SPEED, 0.30)
-				.add(Attributes.FOLLOW_RANGE, 32.0)
+				.add(Attributes.FOLLOW_RANGE, 48.0)
 				.add(Attributes.ATTACK_DAMAGE, 2.0);
 	}
 

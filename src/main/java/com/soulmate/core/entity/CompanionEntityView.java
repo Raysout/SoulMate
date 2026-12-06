@@ -2,6 +2,7 @@ package com.soulmate.core.entity;
 
 import com.soulmate.api.CompanionView;
 import com.soulmate.core.state.WorldCompanionManager;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -94,6 +95,31 @@ final class CompanionEntityView implements CompanionView {
 	@Override
 	public void navigateTo(double x, double y, double z, double speedModifier) {
 		entity.getNavigation().moveTo(x, y, z, speedModifier);
+	}
+
+	@Override
+	public boolean navigateToOwner(double speedModifier) {
+		ServerPlayer owner = resolveOwner();
+		if (owner == null || owner.level() != entity.level()) {
+			return false;
+		}
+		if (owner.onGround() || owner.isInWater()) {
+			return entity.getNavigation().moveTo(owner, speedModifier);
+		}
+		// When the owner is airborne (jumping or flying), project down to the nearest solid ground block
+		// so GroundPathNavigation doesn't fail trying to path to a midair block.
+		ServerLevel level = (ServerLevel) entity.level();
+		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos(
+				owner.getBlockX(), owner.getBlockY(), owner.getBlockZ());
+		int minY = Math.max(level.getMinY(), cursor.getY() - 24);
+		while (cursor.getY() > minY) {
+			if (!level.getBlockState(cursor).getCollisionShape(level, cursor).isEmpty()) {
+				return entity.getNavigation().moveTo(
+						owner.getX(), cursor.getY() + 1.0, owner.getZ(), speedModifier);
+			}
+			cursor.setY(cursor.getY() - 1);
+		}
+		return entity.getNavigation().moveTo(owner, speedModifier);
 	}
 
 	@Override

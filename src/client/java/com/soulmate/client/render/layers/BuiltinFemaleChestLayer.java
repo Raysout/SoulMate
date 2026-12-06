@@ -33,20 +33,22 @@ public final class BuiltinFemaleChestLayer extends RenderLayer<CompanionRenderSt
 		MeshDefinition mesh = new MeshDefinition();
 		PartDefinition root = mesh.getRoot();
 
-		// Inner chest geometry using standard 64x64 torso UV (16..28, 20..32)
+		// Inner chest geometry using standard 64x64 torso UV:
+		// With width=8, depth=2, texOffs(18, 19) maps the front face to u=20..28, v=21..24.5,
+		// aligning 1:1 with the skin torso front (u=20..28, v=20..32) with zero horizontal shift.
 		root.addOrReplaceChild(
 				"chest_inner",
 				CubeListBuilder.create()
-						.texOffs(19, 20)
-						.addBox(-3.5f, 1.5f, -3.5f, 7.0f, 3.5f, 2.0f),
+						.texOffs(18, 19)
+						.addBox(-4.0f, 1.5f, -3.5f, 8.0f, 3.5f, 2.0f, new CubeDeformation(-0.02f)),
 				PartPose.offsetAndRotation(0.0f, 0.25f, 0.35f, -0.22f, 0.0f, 0.0f));
 
-		// Outer jacket overlay matching the skin's second torso layer (16..28, 36..48)
+		// Outer jacket overlay matching the skin's second torso layer (u=20..28, v=36..48)
 		root.addOrReplaceChild(
 				"chest_jacket",
 				CubeListBuilder.create()
-						.texOffs(19, 36)
-						.addBox(-3.5f, 1.5f, -3.5f, 7.0f, 3.5f, 2.0f, new CubeDeformation(0.25f)),
+						.texOffs(18, 35)
+						.addBox(-4.0f, 1.5f, -3.5f, 8.0f, 3.5f, 2.0f, new CubeDeformation(0.23f)),
 				PartPose.offsetAndRotation(0.0f, 0.25f, 0.35f, -0.22f, 0.0f, 0.0f));
 
 		return LayerDefinition.create(mesh, 64, 64);

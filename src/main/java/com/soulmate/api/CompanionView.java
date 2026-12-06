@@ -35,6 +35,8 @@ public interface CompanionView {
 
 	void navigateTo(double x, double y, double z, double speedModifier);
 
+	boolean navigateToOwner(double speedModifier);
+
 	void stopNavigation();
 
 	boolean isNavigating();

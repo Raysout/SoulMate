@@ -237,6 +237,7 @@ class BehaviorTreeEngineTest {
 		}
 
 		@Override public void navigateTo(double tx, double ty, double tz, double speed) { navigating = true; }
+		@Override public boolean navigateToOwner(double speed) { navigating = true; return true; }
 		@Override public void stopNavigation() { navigating = false; }
 		@Override public boolean isNavigating() { return navigating; }
 		@Override public void lookAt(double tx, double ty, double tz) { lookedAtCount++; }
