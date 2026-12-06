@@ -76,7 +76,8 @@ public final class CompanionWorldOps {
 
 	public static int pickupNearbyItems(
 			CompanionEntity entity, ServerLevel level, double radius, boolean respectPickupDelay) {
-		AABB box = entity.getBoundingBox().inflate(radius, 3.0, radius);
+		double yInflate = respectPickupDelay ? 2.0 : Math.max(3.0, radius);
+		AABB box = entity.getBoundingBox().inflate(radius, yInflate, radius);
 		List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, box, ItemEntity::isAlive);
 		int pickedCount = 0;
 		for (int i = 0; i < drops.size(); i++) {

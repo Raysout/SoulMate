@@ -334,3 +334,13 @@
 - **Реальный клиент Minecraft 26.3 (`.\gradlew.bat build runClientGameTest --no-daemon`):** **`BUILD SUCCESSFUL`**, 0 ошибок мода.
   - `[TacticalGameTest] Tall 7-block birch tree + canopy pillar + safe descent verified: topAir=true, hp=20.0/20.0, ownerBirch=7, nav=FOUND | steps=2 (rem=0) | expanded=3 | 0.10ms | scaffolds=0 | tactical=gather_scaffold(3 earth)` (пройдено за ~7 секунд при 0 строительных блоков на старте!).
   - `[TacticalGameTest] 6-block pillar DESCEND_BREAK verified: hp=20.0/20.0, companionY=-60, surfY=-60` (спуск с 6-блокового столба с 0 урона от падения за ~4 секунды!).
+
+### Хотфикс #16: Устранение отката («телепорта назад») при взбирании на 1-блоковые уступы (`STEP_UP`) + подбор высоких брёвен
+- **Причины (по видео пользователя и анализу байткода `MoveControl` MC 26.3):**
+  1. В `AStarPathExecutor.steerStepUp` прыжок вызывался слишком рано (`horizDist <= 1.20` против ванильного `< 1.0`), а `nudgeHorizontallyToward(0.21)` принудительно выставлял `setDeltaMovement(0.21)` при `y >= ty - 0.30` — ещё **до** того, как ноги поднялись выше верхней грани блока (`ty`). Сущность врезалась в боковую грань блока, сервер обнулял скорость, а клиент за `updateInterval(2)` успевал интерполировать рывок вперёд и затем откатывал Друга назад.
+  2. `AStarPathExecutor.setPath()` не пропускал уже пройденные стартовые шаги `STEP_UP` после перестроения пути в движении, а `CompanionNavigationService.stepNavigateToOwner()` мог перезапустить поиск пути во время прыжка при беге игрока (`thresholdSq = 36`).
+  3. Дополнительно поймана мелочь при рубке 7-блоковой берёзы: `CompanionWorldOps.pickupNearbyItems` использовал жёсткий вертикальный радиус `3.0`, из-за чего верхнее бревно, отскочившее на листву, могло не подбираться сразу (`PickupNearbyItemsNode` в `ChopWoodTask` расширен до `6.0`, вертикальный `yInflate = Math.max(3.0, radius)`).
+- **Фикс:**
+  - `AStarPathExecutor.steerStepUp`: порог прыжка `horizDist <= 0.98` (как в ванильном `MoveControl`), мягкий доводчик `nudgeHorizontallyIfStalled(0.09, 0.14)` срабатывает только после реального выхода ног выше уступа (`y >= ty - 0.02`) и только при застревании у стенки ямы (`forwardSpeed < 0.09`). На обычных склонах/ступеньках работает чистая ванильная физика без скачков `setDeltaMovement`.
+  - `AStarPathExecutor.setPath`: пропуск уже преодолённых стартовых `STEP_UP`; `CompanionNavigationService`: защита активного прыжка/действия от перестроения (`thresholdSq = 144`).
+- **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL`** (53 JUnit 5 теста + полный прогон реального клиента MC 26.3 включая ямы 1×1, `+`-крест из бедрока, 7-блоковую берёзу и 6-блоковый столб, 0 ошибок мода).

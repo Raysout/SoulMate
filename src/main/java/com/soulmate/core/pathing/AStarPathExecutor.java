@@ -77,21 +77,30 @@ public final class AStarPathExecutor {
 		this.stepStartedTick = gameTime;
 		this.jumpTriggered = false;
 		companion.clearLookTarget();
-		// Skip leading simple steps we already moved past while a multi-tick A* job was planning,
-		// so the companion never turns 180 degrees backward to touch an old start-adjacent cell.
+		// Skip leading simple/STEP_UP steps we already moved onto or past while a multi-tick A* job was planning,
+		// so the companion never snaps or turns 180 degrees backward to touch an old start-adjacent cell.
 		int skipped = 0;
-		while (skipped < 3 && stepIndex + 1 < steps.size() && isSimpleTravel(steps.get(stepIndex).kind())) {
+		while (skipped < 3 && stepIndex + 1 < steps.size()) {
 			MoveStep cur = steps.get(stepIndex);
 			MoveStep next = steps.get(stepIndex + 1);
+			boolean curSimple = isSimpleTravel(cur.kind());
+			if (!curSimple && cur.kind() != MoveStep.Kind.STEP_UP) {
+				break;
+			}
 			double cdx = (cur.x() + 0.5) - companion.getX();
 			double cdz = (cur.z() + 0.5) - companion.getZ();
 			double ndx = (next.x() + 0.5) - companion.getX();
 			double ndz = (next.z() + 0.5) - companion.getZ();
 			double curSq = cdx * cdx + cdz * cdz;
 			double nextSq = ndx * ndx + ndz * ndz;
-			if ((curSq <= ARRIVAL_HORIZ_SQ && Math.abs(cur.y() - companion.getY()) <= 0.75)
-					|| (isSimpleTravel(next.kind()) && nextSq < curSq && nextSq <= 1.5 * 1.5
-							&& Math.abs(next.y() - companion.getY()) <= 1.35)) {
+			boolean skipStepUp = cur.kind() == MoveStep.Kind.STEP_UP
+					&& companion.getY() >= cur.y() - 0.12
+					&& (curSq <= 0.65 * 0.65 || (isSimpleTravel(next.kind()) && nextSq < curSq && nextSq <= 1.5 * 1.5));
+			boolean skipSimple = curSimple
+					&& ((curSq <= ARRIVAL_HORIZ_SQ && Math.abs(cur.y() - companion.getY()) <= 0.75)
+							|| (isSimpleTravel(next.kind()) && nextSq < curSq && nextSq <= 1.5 * 1.5
+									&& Math.abs(next.y() - companion.getY()) <= 1.35));
+			if (skipStepUp || skipSimple) {
 				stepIndex++;
 				skipped++;
 			} else {
@@ -285,8 +294,8 @@ public final class AStarPathExecutor {
 				if (companion.isInWater() || (companion.onGround() && companion.getY() < ty - 0.1)) {
 					companion.getJumpControl().jump();
 				}
-				if (ty > companion.getY() + 0.20 && companion.getY() >= ty - 0.35) {
-					nudgeHorizontallyToward(tx, tz, 0.18);
+				if (ty > companion.getY() + 0.20 && companion.getY() >= ty - 0.05) {
+					nudgeHorizontallyIfStalled(tx, tz, 0.09, 0.15);
 				}
 			}
 			case CLIMB -> {
@@ -444,15 +453,18 @@ public final class AStarPathExecutor {
 		double dz = tz - companion.getZ();
 		double horizDist = Math.hypot(dx, dz);
 		if (companion.onGround() && companion.getY() < ty - 0.1) {
-			if (horizDist <= 1.20) {
+			// Match vanilla MoveControl jump range (~0.98 blocks from target center) so we never jump too early into the block face
+			if (horizDist <= 0.98) {
 				companion.getJumpControl().jump();
 			}
-		} else if (!companion.onGround() && companion.getY() >= ty - 0.30 && horizDist > 0.12) {
-			nudgeHorizontallyToward(tx, tz, 0.21);
+		} else if (!companion.onGround() && companion.getY() >= ty - 0.02 && horizDist > 0.12) {
+			// Pit-lip assist ONLY after feet clear the top surface (y >= ty - 0.02) and ONLY when stalled against a pit wall;
+			// normal running climbs use pure vanilla MoveControl physics with zero velocity spikes or rubberbanding
+			nudgeHorizontallyIfStalled(tx, tz, 0.09, 0.14);
 		}
 	}
 
-	private void nudgeHorizontallyToward(double tx, double tz, double targetSpeed) {
+	private void nudgeHorizontallyIfStalled(double tx, double tz, double stallThreshold, double assistSpeed) {
 		double dx = tx - companion.getX();
 		double dz = tz - companion.getZ();
 		double horizDist = Math.hypot(dx, dz);
@@ -463,8 +475,8 @@ public final class AStarPathExecutor {
 		double nz = dz / horizDist;
 		Vec3 vel = companion.getDeltaMovement();
 		double forwardSpeed = vel.x * nx + vel.z * nz;
-		if (forwardSpeed < targetSpeed - 0.03) {
-			companion.setDeltaMovement(nx * targetSpeed, vel.y, nz * targetSpeed);
+		if (forwardSpeed < stallThreshold) {
+			companion.setDeltaMovement(nx * assistSpeed, vel.y, nz * assistSpeed);
 		}
 	}
 

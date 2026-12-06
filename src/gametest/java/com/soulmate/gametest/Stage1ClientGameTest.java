@@ -889,7 +889,21 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 						"Expected 0 fall damage after pillaring & safe descent, health="
 								+ companion.getHealth() + "/" + companion.getMaxHealth());
 				int ownerBirch = player.getInventory().countItem(Items.BIRCH_LOG);
-				assertTrue(ownerBirch >= 7, "Expected owner to receive >= 7 birch logs, got " + ownerBirch);
+				int bagBirch = companion.inventory().countMatchingItems("minecraft:birch_log");
+				int remainingTrunk = 0;
+				for (int dy = 0; dy <= 6; dy++) {
+					if (level.getBlockState(tallTreeTop[0].below(6 - dy)).is(Blocks.BIRCH_LOG)) {
+						remainingTrunk++;
+					}
+				}
+				int groundBirch = level.getEntitiesOfClass(
+						ItemEntity.class,
+						companion.getBoundingBox().inflate(12.0, 10.0, 12.0),
+						it -> it.isAlive() && it.getItem().is(Items.BIRCH_LOG)).size();
+				assertTrue(ownerBirch >= 7,
+						"Expected owner to receive >= 7 birch logs, got " + ownerBirch
+								+ " (bagBirch=" + bagBirch + ", remainingTrunk=" + remainingTrunk
+								+ ", groundBirch=" + groundBirch + ", nav=" + companion.navigationService().debugSummary() + ")");
 				SoulMateMod.LOGGER.info(
 						"[TacticalGameTest] Tall 7-block birch tree + canopy pillar + safe descent verified: topAir={}, hp={}/{}, ownerBirch={}, nav={}",
 						level.getBlockState(tallTreeTop[0]).isAir(),

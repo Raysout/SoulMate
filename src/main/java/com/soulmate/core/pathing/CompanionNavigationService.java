@@ -189,7 +189,7 @@ public final class CompanionNavigationService {
 			int dy = goal.targetY() - activeGoal.targetY();
 			int dz = goal.targetZ() - activeGoal.targetZ();
 			int driftSq = dx * dx + dy * dy + dz * dz;
-			int thresholdSq = executor.isBusyAction() ? 36 : 9;
+			int thresholdSq = executor.isBusyAction() ? 144 : 9;
 			if (driftSq < thresholdSq) {
 				return activeJob != null ? PathStepStatus.PLANNING : PathStepStatus.MOVING;
 			}
