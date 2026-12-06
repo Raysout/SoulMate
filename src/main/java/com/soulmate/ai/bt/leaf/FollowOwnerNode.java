@@ -13,17 +13,19 @@ import com.soulmate.api.bt.BtStatus;
 public final class FollowOwnerNode implements BtNode {
 	private static final double START_FOLLOW_DIST_SQ = 4.6 * 4.6;
 	private static final double STOP_FOLLOW_DIST_SQ = 2.8 * 2.8;
-	private static final double JOG_FOLLOW_DIST_SQ = 7.0 * 7.0;
-	private static final double SPRINT_FOLLOW_DIST_SQ = 11.5 * 11.5;
+	private static final double SPRINT_FOLLOW_DIST_SQ = 12.5 * 12.5;
 	private static final double TELEPORT_DIST_SQ = 28.0 * 28.0;
 	private static final double STUCK_TELEPORT_DIST_SQ = 12.0 * 12.0;
 	private static final double REPATH_MOVE_SQ = 1.6 * 1.6;
 	private static final long REPATH_INTERVAL_TICKS = 10L;
 	private static final long STUCK_RECOVERY_TICKS = 40L;
 	private static final long START_REACTION_TICKS = 5L;
-	private static final double WALK_SPEED = 0.84;
-	private static final double JOG_SPEED = 0.98;
-	private static final double CATCHUP_SPEED = 1.12;
+	// Smooth continuous distance curve (at MOVEMENT_SPEED=0.28 without vanilla sprint multiplier):
+	// 0.90 = ~2.8 b/s calm walk; 1.20 = ~5.0 b/s natural run (below player sprint 5.61 b/s).
+	private static final double WALK_SPEED = 0.90;
+	private static final double CATCHUP_SPEED = 1.20;
+	private static final double SPEED_RAMP_MIN_DIST = 5.0;
+	private static final double SPEED_RAMP_SPAN = 10.0;
 
 	private boolean following = false;
 	private long noticedFarGameTime = Long.MIN_VALUE;
@@ -80,9 +82,9 @@ public final class FollowOwnerNode implements BtNode {
 			// LookControl fights MoveControl's path direction (and expires between throttled BT ticks),
 			// causing rapid left-right body oscillation while running.
 			if (shouldRepath(view, ox, oy, oz, now)) {
-				double speed = distSq > SPRINT_FOLLOW_DIST_SQ
-						? CATCHUP_SPEED
-						: (distSq > JOG_FOLLOW_DIST_SQ ? JOG_SPEED : WALK_SPEED);
+				double dist = Math.sqrt(distSq);
+				double t = Math.max(0.0, Math.min(1.0, (dist - SPEED_RAMP_MIN_DIST) / SPEED_RAMP_SPAN));
+				double speed = WALK_SPEED + (CATCHUP_SPEED - WALK_SPEED) * t;
 				boolean accepted = view.navigateToOwner(speed);
 				lastRepathGameTime = now;
 				lastTargetX = ox;

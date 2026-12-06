@@ -33,7 +33,7 @@ public final class CoverOwnerNode implements BtNode {
 		boolean assisted = view.assistOwnerAgainstHostiles(HOSTILE_DETECT_RADIUS);
 		if (!assisted) {
 			if (view.distanceToOwnerSq() > COVER_RADIUS_SQ) {
-				view.navigateToOwner(1.30);
+				view.navigateToOwner(1.18);
 			} else {
 				view.stopNavigation();
 				view.lookAt(view.ownerX(), view.ownerEyeY(), view.ownerZ());

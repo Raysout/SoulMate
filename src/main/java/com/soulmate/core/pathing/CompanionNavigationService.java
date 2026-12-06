@@ -29,7 +29,7 @@ public final class CompanionNavigationService {
 	private AStarPathfinder.Goal activeGoal;
 	private AStarPathfinder.BudgetedJob activeJob;
 	private PathResult lastResult;
-	private double activeSpeed = 1.12;
+	private double activeSpeed = 1.06;
 	private boolean activeAllowModifyTerrain = false;
 	private boolean trackingOwner = false;
 	private boolean lastJobFailed = false;

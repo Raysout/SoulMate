@@ -29,7 +29,7 @@ public final class AStarPathExecutor {
 
 	private List<MoveStep> steps = List.of();
 	private int stepIndex = 0;
-	private double moveSpeed = 1.12;
+	private double moveSpeed = 1.06;
 	private long stepStartedTick = 0L;
 
 	public AStarPathExecutor(CompanionEntity companion, ScaffoldTracker scaffolds) {

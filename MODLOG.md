@@ -403,3 +403,12 @@
   - JUnit 5: **58 тестов** (+3 в `WildfireGenderCompatTest`) — **`BUILD SUCCESSFUL`**.
   - Живой клиент MC 26.3 (`runClientGameTest`) **без** `female_gender_mod`: **`BUILD SUCCESSFUL`** (`femaleGenderMod=false, bridgeActive=false`, встроенный слой работает штатно).
   - Живой клиент MC 26.3 (`runClientGameTest`) **с реальным `Female-Gender-Mod-5.0.0+mc26.3-fabric.jar`** из Modrinth: **`BUILD SUCCESSFUL`**, в логе подтверждено `Bound soft compatibility bridge to Female Gender Mod (female_gender_mod)` и `bridgeActive=true`, 0 ошибок/предупреждений мода и FGM, проверены скриншоты (`0000_stage2_onboarding_screen.png` с кнопкой `Gender Mod` и тостом Female Gender Mod, `0004_stage4_companion_holding_tool.png`).
+
+### Хотфикс #17: Устранение скрытого +69% скачка скорости от ванильного `setSprinting(true)` на мобах
+- **Причина (по видео пользователя + разбору байткода `Mob.setSpeed` и `LivingEntity.setSprinting`):**
+  1. У `Mob` метод `setSpeed(s)` задаёт одновременно `speed = s` и `zza = s`, поэтому ускорение квадратично (`s²`).
+  2. Вызов `companion.setSprinting(true)` при `effectiveSpeed >= 1.06` вешал ванильный модификатор `SPEED_MODIFIER_SPRINTING` (`+30% ADD_MULTIPLIED_TOTAL` на `MOVEMENT_SPEED`), что в квадрате давало мгновенный скачок скорости на **`1.30² = 1.69×` (+69% — до `7.32 бл/с`, быстрее спринта игрока `5.61 бл/с`)**, а при подъёме на блок (`STEP_UP`) `LivingEntity.jumpFromGround()` дополнительно добавлял горизонтальный импульс `+0.2` вперёд.
+- **Фикс:**
+  - `TravelStepHandler`: убран `companion.setSprinting(true)` (всегда `false`), добавлен жёсткий потолок `MAX_SPEED_MODIFIER = 1.22` (`~5.14 бл/с` — всегда ниже спринта игрока `5.61 бл/с`) и `STEP_UP_MAX_SPEED = 1.04`, плавный разгон (`0.042/тик`), торможение на последних `2.8` блоках и смягчённый импульс `JUMP_GAP`.
+  - `FollowOwnerNode`: плавная непрерывная кривая скорости от дистанции (`0.90 ≈ 2.8 бл/с` вблизи → `1.20 ≈ 5.0 бл/с` на `15+` блоках) без ступенчатых скачков.
+  - `CoverOwnerNode`: снижен модификатор `1.30 -> 1.18`.

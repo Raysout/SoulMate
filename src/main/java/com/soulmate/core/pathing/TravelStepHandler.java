@@ -12,9 +12,14 @@ import java.util.List;
  * Applies smooth acceleration, arrival deceleration, and sharp-corner braking so movement feels human rather than snappy.
  */
 final class TravelStepHandler {
-	private static final double ACCEL_PER_TICK = 0.055;
-	private static final double DECEL_PER_TICK = 0.085;
-	private static final double START_SPEED_FLOOR = 0.52;
+	private static final double ACCEL_PER_TICK = 0.042;
+	private static final double DECEL_PER_TICK = 0.075;
+	private static final double START_SPEED_FLOOR = 0.62;
+	// Mob MoveControl squares speed (s^2 via Mob.setSpeed -> setZza): at MOVEMENT_SPEED=0.28,
+	// 1.22 yields ~5.14 blocks/s (below player sprint 5.61 blocks/s). Never enable vanilla setSprinting(true),
+	// which stacks +30% onto MOVEMENT_SPEED (1.69x effective speed!) and adds a +0.2 sprint-jump launch impulse.
+	private static final double MAX_SPEED_MODIFIER = 1.22;
+	private static final double STEP_UP_MAX_SPEED = 1.04;
 
 	private final CompanionEntity companion;
 	private boolean jumpTriggered = false;
@@ -38,13 +43,15 @@ final class TravelStepHandler {
 		double tx = step.x() + 0.5;
 		double ty = step.y();
 		double tz = step.z() + 0.5;
-		double effectiveSpeed = computeSmoothedSpeed(step, steps, stepIndex, tx, tz, moveSpeed);
-		companion.setSprinting(effectiveSpeed >= 1.06 && companion.onGround());
+		double effectiveSpeed = computeSmoothedSpeed(step, steps, stepIndex, tx, tz, Math.min(moveSpeed, MAX_SPEED_MODIFIER));
+		if (companion.isSprinting()) {
+			companion.setSprinting(false);
+		}
 
 		switch (step.kind()) {
 			case WALK, DIAGONAL, DROP_DOWN -> executeFlatOrDrop(step, steps, stepIndex, tx, ty, tz, effectiveSpeed);
-			case STEP_UP -> steerStepUp(tx, ty, tz, Math.max(effectiveSpeed, Math.min(moveSpeed, 0.96)));
-			case JUMP_GAP -> executeJumpGap(tx, ty, tz, moveSpeed);
+			case STEP_UP -> steerStepUp(tx, ty, tz, Math.min(effectiveSpeed, STEP_UP_MAX_SPEED));
+			case JUMP_GAP -> executeJumpGap(tx, ty, tz, Math.min(moveSpeed, MAX_SPEED_MODIFIER));
 			case SWIM -> executeSwim(tx, ty, tz, effectiveSpeed);
 			case CLIMB -> {
 				double dx = tx - companion.getX();
@@ -68,8 +75,8 @@ final class TravelStepHandler {
 		if (remaining <= 1 && (step.kind() == MoveStep.Kind.WALK || step.kind() == MoveStep.Kind.DIAGONAL)) {
 			MoveStep last = steps.get(steps.size() - 1);
 			double endDist = Math.hypot((last.x() + 0.5) - companion.getX(), (last.z() + 0.5) - companion.getZ());
-			if (endDist < 2.4) {
-				double factor = 0.62 + 0.38 * clamp(endDist / 2.4, 0.0, 1.0);
+			if (endDist < 2.8) {
+				double factor = 0.58 + 0.42 * clamp(endDist / 2.8, 0.0, 1.0);
 				desired = Math.min(desired, requestedSpeed * factor);
 			}
 		}
@@ -138,15 +145,15 @@ final class TravelStepHandler {
 	}
 
 	private void executeJumpGap(double tx, double ty, double tz, double moveSpeed) {
-		companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed * 1.15);
+		companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
 		double dx = tx - companion.getX();
 		double dz = tz - companion.getZ();
 		double dist = Math.sqrt(dx * dx + dz * dz);
 		boolean readyNarrow = dist <= 1.85 && dist >= 0.80;
 		boolean readyWide = dist >= 2.20 && dist <= 2.75;
 		if (!jumpTriggered && companion.onGround() && (readyNarrow || readyWide)) {
-			double horizBoost = readyWide ? 0.39 : 0.28;
-			double upBoost = readyWide ? 0.46 : 0.44;
+			double horizBoost = readyWide ? 0.35 : 0.25;
+			double upBoost = readyWide ? 0.45 : 0.43;
 			jumpTriggered = true;
 			companion.getJumpControl().jump();
 			companion.setDeltaMovement(
