@@ -143,17 +143,22 @@ public final class AStarPathExecutor {
 				}
 			}
 			case JUMP_GAP -> {
-				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed * 1.08);
+				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed * 1.15);
 				double dx = tx - companion.getX();
 				double dz = tz - companion.getZ();
 				double dist = Math.sqrt(dx * dx + dz * dz);
-				if (!jumpTriggered && companion.onGround() && dist <= 1.85 && dist >= 0.75) {
+				// Trigger takeoff right at the leading edge for both 1-block (dist<=1.85) and 2-block (dist 2.20..2.75) gaps
+				boolean readyNarrow = dist <= 1.85 && dist >= 0.80;
+				boolean readyWide = dist >= 2.20 && dist <= 2.75;
+				if (!jumpTriggered && companion.onGround() && (readyNarrow || readyWide)) {
+					double horizBoost = readyWide ? 0.39 : 0.28;
+					double upBoost = readyWide ? 0.46 : 0.44;
 					jumpTriggered = true;
 					companion.getJumpControl().jump();
 					companion.setDeltaMovement(
-							(dx / dist) * 0.28,
-							Math.max(companion.getDeltaMovement().y, 0.44),
-							(dz / dist) * 0.28);
+							(dx / dist) * horizBoost,
+							Math.max(companion.getDeltaMovement().y, upBoost),
+							(dz / dist) * horizBoost);
 				}
 			}
 			case SWIM -> {

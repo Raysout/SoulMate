@@ -234,3 +234,8 @@
   - Дешёвая расчистка листвы (`breakCost = 0.5`, `base = 1.5` в `TerrainAnalyzer`), быстрый стартовый burst A* (`240` узлов на первом тике, `128`/тик далее), мгновенный пропуск уже известных недосягаемых целей внутри одного тика.
   - Приоритетный поиск смежных блоков (`findAdjacentTargetBlock` и `findAdjacentNaturalLog`) для непрерывной добычи жил/стен и целых стволов.
 - **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — `BUILD SUCCESSFUL` (45 JUnit 5 тестов; в реальном клиенте подтверждено `MineBlocks anti-xray & contiguous-vein verified: front+behind=mined, buriedDirtUnderGrass=intact` + все тесты A*).
+
+### Улучшение A* #2: 2-блочный паркур-прыжок через зазоры (кроны деревьев / овраги)
+- **По видео пользователя:** Друг уверенно залез по джунглям и бежал по кронам деревьев, но останавливался перед 2-блочным зазором между кронами.
+- **Добавлено:** `PathCosts.JUMP_GAP_WIDE = 3.40`, поддержка 2-блочных прыжков (`±3` по X/Z с приземлением на `y` или `y - 1`, строго запрещено над `HAZARD`) в `TerrainAnalyzer`, точный запуск прыжка с переднего края блока в `AStarPathExecutor` и юнит-тест `jumpsAcrossTwoBlockTreetopGapAndForbidsThreeBlockChasmWithoutBlocks`.
+- **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — `BUILD SUCCESSFUL` (45 JUnit 5 тестов, 0 ошибок мода).

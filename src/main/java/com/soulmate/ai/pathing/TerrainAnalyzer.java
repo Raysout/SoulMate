@@ -151,7 +151,7 @@ public final class TerrainAnalyzer {
 			tryDropDown(terrain, caps, nx, y, nz, out);
 		}
 
-		// F. JUMP_GAP (1-block pit/stream jump: (nx, y, nz) is safe gap, NEVER risk jumping directly over lava/HAZARD!)
+		// F. JUMP_GAP (1-block or 2-block safe air/water gap jump, landing at y or y-1; NEVER jump over lava/HAZARD!)
 		if (currentFloor == CellType.SOLID
 				&& targetFeet.isFreelyPassable()
 				&& targetHead.isFreelyPassable()
@@ -160,15 +160,24 @@ public final class TerrainAnalyzer {
 				&& targetFloor != CellType.HAZARD
 				&& terrain.cellAt(x, y + 2, z).isFreelyPassable()
 				&& terrain.cellAt(nx, y + 2, nz).isFreelyPassable()) {
-			int lx = x + dx * 2;
-			int lz = z + dz * 2;
-			if (terrain.isLoaded(lx, y, lz)
-					&& terrain.cellAt(lx, y - 1, lz) == CellType.SOLID
-					&& isClearHeadroom(terrain, lx, y, lz)
-					&& terrain.cellAt(lx, y + 2, lz).isFreelyPassable()) {
-				out.accept(
-						MoveStep.simple(lx, y, lz, MoveStep.Kind.JUMP_GAP),
-						PathCosts.JUMP_GAP + hazardPenalty(terrain, lx, y, lz));
+			// 1-block gap (landing at distance 2, same level y or 1 block lower y-1)
+			int lx1 = x + dx * 2;
+			int lz1 = z + dz * 2;
+			if (tryJumpLanding(terrain, lx1, y, lz1, PathCosts.JUMP_GAP, out)
+					|| tryJumpLanding(terrain, lx1, y - 1, lz1, PathCosts.JUMP_GAP + 0.3, out)) {
+				// 1-block landing found
+			} else if (terrain.isLoaded(lx1, y, lz1)
+					&& isClearHeadroom(terrain, lx1, y, lz1)
+					&& terrain.cellAt(lx1, y + 2, lz1).isFreelyPassable()
+					&& terrain.cellAt(lx1, y - 1, lz1) != CellType.SOLID
+					&& terrain.cellAt(lx1, y - 1, lz1) != CellType.FENCE
+					&& terrain.cellAt(lx1, y - 1, lz1) != CellType.HAZARD) {
+				// 2-block wide parkour jump across treetops/ravines (landing at distance 3, level y or y-1)
+				int lx2 = x + dx * 3;
+				int lz2 = z + dz * 3;
+				if (!tryJumpLanding(terrain, lx2, y, lz2, PathCosts.JUMP_GAP_WIDE, out)) {
+					tryJumpLanding(terrain, lx2, y - 1, lz2, PathCosts.JUMP_GAP_WIDE + 0.3, out);
+				}
 			}
 		}
 
@@ -396,6 +405,21 @@ public final class TerrainAnalyzer {
 	public static boolean isClearHeadroom(TerrainView terrain, int x, int y, int z) {
 		return terrain.cellAt(x, y, z).isFreelyPassable()
 				&& terrain.cellAt(x, y + 1, z).isFreelyPassable();
+	}
+
+	private static boolean tryJumpLanding(
+			TerrainView terrain, int lx, int ly, int lz, double baseCost, NeighborConsumer out) {
+		if (!terrain.isLoaded(lx, ly, lz)) {
+			return false;
+		}
+		if (terrain.cellAt(lx, ly - 1, lz) != CellType.SOLID) {
+			return false;
+		}
+		if (!isClearHeadroom(terrain, lx, ly, lz) || !terrain.cellAt(lx, ly + 2, lz).isFreelyPassable()) {
+			return false;
+		}
+		out.accept(MoveStep.simple(lx, ly, lz, MoveStep.Kind.JUMP_GAP), baseCost + hazardPenalty(terrain, lx, ly, lz));
+		return true;
 	}
 
 	private static boolean hasAdjacentObstacle(TerrainView terrain, int x, int y, int z) {

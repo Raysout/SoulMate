@@ -154,13 +154,20 @@ class AStarPathfinderTest {
 	}
 
 	@Test
-	void forbidsJumpAcrossTwoBlockGapWithoutBlocks() {
-		TestGridTerrain terrain = TestGridTerrain.flatFloor(8, 3);
-		terrain.fillBox(3, 0, 0, 4, 0, 2, CellType.AIR); // 2-block wide chasm
+	void jumpsAcrossTwoBlockTreetopGapAndForbidsThreeBlockChasmWithoutBlocks() {
+		TestGridTerrain twoBlockGap = TestGridTerrain.flatFloor(9, 3);
+		twoBlockGap.fillBox(3, 0, 0, 4, 0, 2, CellType.AIR); // 2-block treetop/ravine gap
 
-		PathResult res = AStarPathfinder.findPath(
-				terrain, new BlockPos3i(1, 1, 1), AStarPathfinder.Goal.exact(6, 1, 1), PathCapabilities.NON_DESTRUCTIVE);
-		assertEquals(PathResult.Status.UNREACHABLE, res.status());
+		PathResult jumped = AStarPathfinder.findPath(
+				twoBlockGap, new BlockPos3i(1, 1, 1), AStarPathfinder.Goal.exact(7, 1, 1), PathCapabilities.NON_DESTRUCTIVE);
+		assertTrue(jumped.isFound(), "Must parkour-jump across a safe 2-block gap");
+		assertTrue(jumped.steps().stream().anyMatch(s -> s.kind() == MoveStep.Kind.JUMP_GAP && s.x() == 5));
+
+		TestGridTerrain threeBlockChasm = TestGridTerrain.flatFloor(10, 3);
+		threeBlockChasm.fillBox(3, 0, 0, 5, 0, 2, CellType.AIR); // 3-block wide chasm -> unreachable without blocks
+		PathResult blocked = AStarPathfinder.findPath(
+				threeBlockChasm, new BlockPos3i(1, 1, 1), AStarPathfinder.Goal.exact(8, 1, 1), PathCapabilities.NON_DESTRUCTIVE);
+		assertEquals(PathResult.Status.UNREACHABLE, blocked.status());
 	}
 
 	@Test
