@@ -194,7 +194,24 @@ public final class AStarPathExecutor {
 
 		switch (step.kind()) {
 			case WALK, DIAGONAL, DROP_DOWN -> {
-				companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
+				// Blend steering smoothly toward the next flat waypoint when already close to step[i],
+				// avoiding sharp 90-degree zigzag turns on 1-block grid corners.
+				double steerX = tx;
+				double steerY = ty;
+				double steerZ = tz;
+				if (step.kind() != MoveStep.Kind.DROP_DOWN && stepIndex + 1 < steps.size()) {
+					MoveStep next = steps.get(stepIndex + 1);
+					if ((next.kind() == MoveStep.Kind.WALK || next.kind() == MoveStep.Kind.DIAGONAL)
+							&& next.y() == step.y()) {
+						double dx = tx - companion.getX();
+						double dz = tz - companion.getZ();
+						if (dx * dx + dz * dz <= 0.75 * 0.75) {
+							steerX = (tx + (next.x() + 0.5)) * 0.5;
+							steerZ = (tz + (next.z() + 0.5)) * 0.5;
+						}
+					}
+				}
+				companion.getMoveControl().setWantedPosition(steerX, steerY, steerZ, moveSpeed);
 			}
 			case STEP_UP -> {
 				steerStepUp(tx, ty, tz);
@@ -323,31 +340,7 @@ public final class AStarPathExecutor {
 				}
 			}
 		}
-		if (activeBreakPos == null && step.kind() != MoveStep.Kind.PILLAR_UP) {
-			updateTravelLook();
-		}
 		return ExecState.EXECUTING;
-	}
-
-	/**
-	 * Smoothly aligns the companion's head 2-3 steps ahead along the active path at 20 Hz,
-	 * eliminating sluggish head lag, sky-staring pitch, and 180-degree neck flips on 1-block grid steps.
-	 */
-	private void updateTravelLook() {
-		if (stepIndex >= steps.size()) {
-			return;
-		}
-		int lookIdx = Math.min(steps.size() - 1, stepIndex + 2);
-		MoveStep lookStep = steps.get(lookIdx);
-		double lx = lookStep.x() + 0.5;
-		double lz = lookStep.z() + 0.5;
-		double dx = lx - companion.getX();
-		double dz = lz - companion.getZ();
-		if (dx * dx + dz * dz < 0.36) {
-			return;
-		}
-		double ly = lookStep.y() + 1.55;
-		companion.getLookControl().setLookAt(lx, ly, lz, 18.0f, 30.0f);
 	}
 
 	private static boolean isSimpleTravel(MoveStep.Kind kind) {

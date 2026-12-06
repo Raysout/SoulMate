@@ -30,6 +30,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleMenuProvider;
@@ -39,6 +40,8 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.control.LookControl;
+import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.level.Level;
@@ -84,6 +87,26 @@ public final class CompanionEntity extends PathfinderMob {
 		super(entityType, level);
 		this.setPersistenceRequired();
 		this.getNavigation().setCanFloat(true);
+		// Cap per-tick body turn rate (vanilla 90 deg/tick causes violent snapping on 1-block grid steps)
+		this.moveControl = new MoveControl<>(this) {
+			@Override
+			protected float rotlerp(float current, float target, float maxTurn) {
+				return super.rotlerp(current, target, Math.min(maxTurn, 22.0f));
+			}
+		};
+		// Vanilla LookControl skips head clamping when getNavigation().isDone() is true (which is always true under A*)
+		this.lookControl = new LookControl(this) {
+			@Override
+			protected void clampHeadRotationToBody() {
+				if (navigationService.isActive() || !this.mob.getNavigation().isDone()) {
+					if (this.lookAtCooldown <= 0) {
+						this.mob.yHeadRot = this.rotateTowards(this.mob.yHeadRot, this.mob.yBodyRot, 22.0f);
+					}
+					this.mob.yHeadRot = Mth.rotateIfNecessary(
+							this.mob.yHeadRot, this.mob.yBodyRot, (float) this.mob.getMaxHeadYRot());
+				}
+			}
+		};
 	}
 
 	public static AttributeSupplier.Builder createAttributes() {
@@ -284,6 +307,11 @@ public final class CompanionEntity extends PathfinderMob {
 	@Override
 	public int getMaxHeadXRot() {
 		return 85;
+	}
+
+	@Override
+	public int getMaxHeadYRot() {
+		return 55;
 	}
 
 	@Override

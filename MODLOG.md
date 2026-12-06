@@ -282,3 +282,12 @@
   - `AStarPathExecutor`: добавлен 20 Hz взгляд вперёд по маршруту `updateTravelLook()` (на 2 шага вперёд на уровне глаз с ограничением `18°`/`30°`, без взгляда себе под ноги), плавный пропуск перелёта `passedIntoNext` для `WALK`/`DIAGONAL`/`DROP_DOWN` и прямой вызов `getLookControl().setLookAt(...)` при ломании блока в `handleBreakStep`.
   - `FollowOwnerNode`: мгновенный перевод взгляда на владельца (`view.lookAt(...)`) сразу в момент остановки следования.
 - **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL`** (47 JUnit 5 тестов, полный прогон реального клиента, 0 ошибок мода).
+
+### Хотфикс #14: Настоящий фикс кручения головы и корпуса (`MoveControl` + `LookControl` в Minecraft 26.3)
+- **Причины (подтверждены по байткоду MC 26.3):**
+  1. `LookControl.clampHeadRotationToBody()` в ванили срабатывает только при `!mob.getNavigation().isDone()`, но под нашим A* ванильная навигация остановлена (`isDone() == true`) — поэтому голова не зажималась относительно корпуса, а `updateTravelLook()` конфликтовал с `MoveControl`, ещё сильнее закручивая голову и корпус.
+  2. Ванильный `MoveControl.rotlerp(...)` поворачивает корпус до `90°` за тик, а `BodyRotationControl` мгновенно копирует `yBodyRot = yRot`, создавая резкие рывки на 1-блоковых поворотах сетки.
+- **Фикс:**
+  - `CompanionEntity`: переопределены `moveControl` (лимит поворота `22°/тик`), `lookControl` (при активном A* голова синхронизируется с `yBodyRot` на `22°/тик` и строго зажимается в пределах `getMaxHeadYRot() = 55°`).
+  - `AStarPathExecutor`: убран конфликтующий `updateTravelLook()`, добавлено мягкое сглаживание руления между соседними плоскими шагами `WALK`/`DIAGONAL`.
+- **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL`** (47 JUnit 5 тестов, полный прогон реального клиента, 0 ошибок мода).
