@@ -2,9 +2,12 @@ package com.soulmate;
 
 import com.soulmate.api.SoulMateAddon;
 import com.soulmate.command.CompanionCommands;
+import com.soulmate.core.audio.CustomVoicePackLoader;
+import com.soulmate.core.audio.SoulMateSounds;
 import com.soulmate.core.entity.SoulMateEntities;
 import com.soulmate.core.state.WorldCompanionManager;
 import com.soulmate.core.util.ServerTaskScheduler;
+import com.soulmate.network.SoulMateNetworking;
 import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -18,6 +21,7 @@ import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 
@@ -27,13 +31,22 @@ public final class SoulMateMod implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
+		SoulMateSounds.register();
 		SoulMateEntities.register();
+		SoulMateNetworking.registerCommon();
 		loadAddons();
+		CustomVoicePackLoader.scanAndRegister(customVoicesDir(), SoulMateRegistriesImpl.instance().voicePacks());
 		registerServerHooks();
-		LOGGER.info("SoulMate ({}) common entrypoint initialized on Minecraft 26.3 ({} BT branches, {} sensors).",
+
+		SoulMateRegistriesImpl reg = SoulMateRegistriesImpl.instance();
+		LOGGER.info(
+				"SoulMate ({}) common initialized on MC 26.3 ({} branches, {} sensors, {} genders, {} voice packs, {} skin sources).",
 				MOD_ID,
-				SoulMateRegistriesImpl.instance().behaviorBranches().size(),
-				SoulMateRegistriesImpl.instance().sensors().size());
+				reg.behaviorBranches().size(),
+				reg.sensors().size(),
+				reg.genderProfiles().size(),
+				reg.voicePacks().size(),
+				reg.skinSources().size());
 	}
 
 	private static void loadAddons() {
@@ -41,8 +54,7 @@ public final class SoulMateMod implements ModInitializer {
 				.getEntrypoints(SoulMateAddon.ENTRYPOINT_KEY, SoulMateAddon.class);
 		SoulMateRegistriesImpl registries = SoulMateRegistriesImpl.instance();
 		for (int i = 0; i < addons.size(); i++) {
-			SoulMateAddon addon = addons.get(i);
-			addon.register(registries);
+			addons.get(i).register(registries);
 		}
 	}
 
@@ -51,13 +63,13 @@ public final class SoulMateMod implements ModInitializer {
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> ServerTaskScheduler.clear());
 
 		// Fabric JOIN fires before the player is fully added to the server player list on 26.3:
-		// defer companion lookup/spawn by 10 ticks via ServerTaskScheduler.
+		// defer companion lookup/spawn and Onboarding UI by 10 ticks via ServerTaskScheduler.
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
 			UUID playerUuid = handler.getPlayer().getUUID();
 			ServerTaskScheduler.schedule(WorldCompanionManager.JOIN_SPAWN_DELAY_TICKS, srv -> {
 				ServerPlayer player = srv.getPlayerList().getPlayer(playerUuid);
 				if (player != null && !player.isRemoved()) {
-					WorldCompanionManager.get(srv).ensureCompanionForPlayer(player);
+					WorldCompanionManager.get(srv).onPlayerJoinDelayed(player);
 				}
 			});
 		});
@@ -67,6 +79,10 @@ public final class SoulMateMod implements ModInitializer {
 
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
 				CompanionCommands.register(dispatcher));
+	}
+
+	public static Path customVoicesDir() {
+		return FabricLoader.getInstance().getConfigDir().resolve(MOD_ID).resolve("voices");
 	}
 
 	public static Identifier id(String path) {

@@ -1,7 +1,7 @@
 # STATUS — Текущий статус разработки SoulMate
 
 **Последнее обновление:** 2026-12-06  
-**Текущий этап:** Этап 1 завершён → готов к переходу на **Этап 2**
+**Текущий этап:** Этап 2 завершён → готов к переходу на **Этап 3**
 
 ---
 
@@ -10,8 +10,8 @@
 | Этап | Название | Статус | Проверено в реальной игре |
 |---:|---|---|---|
 | **0** | Разведка, каркас 26.3 Fabric и лаборатория | **Завершён** | Да (`runClient`, 0 ошибок мода) |
-| **1** | Ядро BT + Thin Entity + Персистентность | **Завершён** | Да (`runClientGameTest` + JUnit 5, 0 ошибок мода) |
-| **2** | Онбординг, Профиль, Пол, Звуки, Скины | Не начат | — |
+| **1** | Ядро BT + Thin Entity + Персистентность | **Завершён** | Да (`runClientGameTest` + JUnit 5) |
+| **2** | Онбординг, Профиль, Пол, Свои голоса, Скины | **Завершён** | Да (`runClientGameTest` + скриншоты + JUnit 5) |
 | **3** | Система приказов (`CompanionTaskRegistry`) + 3 действия | Не начат | — |
 | **4** | Функция «Попросить» (`RequestHandlerRegistry`) | Не начат | — |
 | **5** | Ветка навыков (`SkillRegistry`, data-driven) | Не начат | — |
@@ -20,20 +20,19 @@
 
 ---
 
-## Что реально проверено на Этапе 1
-- **JUnit 5 (`.\gradlew.bat build`):** пройдены тесты `BehaviorTreeEngineTest` (6 тестов: `Blackboard` TTL/типы, прерывание веток `PrioritySelectorNode` с `onStop()`, `CooldownNode`/`TimeoutNode` с `gameTime` при троттлинге, `Sequence`/`Selector`/`Parallel`, сортировка/дубликаты `BehaviorBranchRegistry`, полный прогон `BehaviorTreeRunner` + `OwnerSensor` + `FollowOwnerNode` + `IdleLookAroundNode` + адаптивный LOD 4↔12) и `SoulMateSmokeTest`.
-- **Реальный клиент Minecraft 26.3 (`.\gradlew.bat runClientGameTest`, `Stage1ClientGameTest`):**
-  - Загрузка `soulmate 0.1.0` и встроенного аддона `SoulMateCoreAddon` через `soulmate_addon` (2 ветки BT, 1 сенсор).
-  - Создание нового мира → автоматический спавн `CompanionEntity` через 10 тиков после `JOIN` (`gen 1`, 1 сущность).
-  - Работа `BehaviorTreeRunner` + `OwnerSensor` (LOD 4t, `Blackboard` заполнен 4 ключами).
-  - Команда `/companion debug` (подтверждена в чате на скриншоте и в логах).
-  - Следование `FollowOwnerNode`: при перемещении игрока на 10 блоков дистанция² сократилась с `64.01` до `3.55`, затем плавный переход обратно в `soulmate:idle_look_around`.
-  - Команда `/companion recall` отработала с результатом `1`.
-  - Выход из мира и повторный вход в тот же сейв: сохранился тот же UUID (`gen 1`), ровно 1 сущность в мире (0 дубликатов), 0 ошибок мода в логах.
+## Что реально проверено на Этапе 2
+- **JUnit 5 (`.\gradlew.bat build`):** 11 тестов, включая `Stage2AppearanceTest` (`SkinValidator` 64×64 wide/slim, авто-конвертация 64×32 → 64×64, отклонение битых/огромных файлов и path traversal, `CustomVoicePackLoader` + `pack.json` + фоллбек отсутствующих клипов, санитизация имени).
+- **Реальный клиент Minecraft 26.3 (`.\gradlew.bat runClientGameTest`):**
+  - При первом входе через 10 тиков автоматически открывается `OnboardingScreen` (проверен визуально по скриншоту `0000_stage2_onboarding_screen.png`, включая выбор пола, голоса, `Test`, `Reload`, источника скина, модели и пресетов).
+  - Пользовательский голосовой пак из `config/soulmate/voices/test_custom/` подхватился автоматически (`/companion voices` показал 3 пака: 2 встроенных + 1 кастомный) и воспроизвёлся через OpenAL без ошибок.
+  - Загрузка пользовательского `64×64` slim PNG через `UploadSkinC2SPayload` (519 байт ≤ 24 КБ) → серверная валидация и сохранение по SHA-256 → синхронизация `SkinDataS2CPayload` и `ProfileSyncS2CPayload` → регистрация `DynamicTexture`.
+  - Визуально проверено на скриншоте `0001_stage2_female_custom_skin.png`: имя `Luna`, кастомный `64×64` скин, slim-руки, внешние слои шапки и куртки, встроенный `BuiltinFemaleChestLayer` без крашей при отсутствии Wildfire's Female Gender Mod.
+  - После сохранения `OnboardingScreen` закрыт и **не открывается повторно** при перезаходе в мир; профиль (`Luna`, `configured=true`) и UUID сохраняются с 0 дубликатов; 0 ошибок мода в логах.
 
 ## Что осталось непроверенным / ограничения
-- В `Stage1ClientGameTest` ещё не проверялись сценарии гибели Друга (кулдаун возрождения 100 тиков), межпространственного перехода (Overworld → Nether) и сценарий выгруженного чанка на дальней дистанции (код реализован в `WorldCompanionManager`, но в живой игре пока не прогонялся).
-- Базовый рендерер `CompanionEntityRenderer` пока использует стандартный скин Стива и `EntityRendererRegistry` (с deprecation-предупреждением компилятора — будет заменено на полноценный рендер с `AsyncSkinManager` и слоями на Этапе 2).
+- Совместимость с установленным `Wildfire's Female Gender Mod` в живом клиенте не проверялась (мод отсутствует в dev-лаборатории; проверена безопасная работа при его отсутствии).
+- Загрузка скина по нику игрока (`soulmate:player`) через Mojang Session API реализована асинхронно с фоллбеком, но не тестировалась против внешнего интернета в `ClientGameTest` (dev-клиент работает оффлайн).
+- Скрытие `BuiltinFemaleChestLayer` при надетом нагруднике реализовано в рендерере, но пока не проверялось отдельным визуальным тестом с надетой бронёй (удобно проверить на Этапе 3 вместе с `InventoryComponent`).
 
 ## Следующий шаг
-Переход к **Этапу 2** из `ROADMAP.md`: `ProfileComponent` + сетевая синхронизация C2S/S2C, `OnboardingScreen` (10-tick задержка при `configured == false`), `GenderProfileRegistry` + `VoicePack` (mono `.ogg`), `AsyncSkinManager` (`64×64` wide/slim + внешние слои + безопасная передача ≤ 24 КБ) и `CompanionVisualLayerRegistry` (`BuiltinFemaleChestLayer` + изолированный `compat/gender/WildfireGenderCompat`).
+Переход к **Этапу 3** из `ROADMAP.md`: `InventoryComponent`, `TaskQueueComponent`, `CompanionTaskRegistry`, `BudgetedBlockScanner`, переиспользуемые BT-листья, 3 эталонных приказа (`ChopWoodTask`, `FindFoodTask`, `MineBlocksTask`), динамический UI меню приказов и создание `EXTENDING.md`.

@@ -1,0 +1,19 @@
+{
+  "entity.soulmate.companion": "Друг",
+  "screen.soulmate.onboarding.title": "SoulMate — Настройка Друга",
+  "screen.soulmate.onboarding.name": "Имя Друга",
+  "screen.soulmate.onboarding.gender": "Пол: %s",
+  "screen.soulmate.onboarding.voice": "Голос: %s",
+  "screen.soulmate.onboarding.voice_test": "Тест",
+  "screen.soulmate.onboarding.voice_reload": "Обновить голоса",
+  "screen.soulmate.onboarding.skin_source": "Источник скина: %s",
+  "screen.soulmate.onboarding.skin_model": "Модель: %s",
+  "screen.soulmate.onboarding.skin_preset": "Пресет: %s",
+  "screen.soulmate.onboarding.skin_input": "Путь к .png или ник игрока",
+  "screen.soulmate.onboarding.save": "Сохранить",
+  "subtitles.soulmate.voice.greeting": "Друг приветствует вас",
+  "subtitles.soulmate.voice.agree": "Друг соглашается",
+  "subtitles.soulmate.voice.task_done": "Друг выполнил задачу",
+  "subtitles.soulmate.voice.decline": "Друг отказывается",
+  "subtitles.soulmate.voice.hurt": "Друг получил урон"
+}

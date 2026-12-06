@@ -5,7 +5,9 @@ out/
 
 # Dev client & server runtime
 run/
+logs/
 *.log
+*.log.gz
 hs_err_pid*.log
 *.hprof
 

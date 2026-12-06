@@ -4,11 +4,15 @@ import com.soulmate.SoulMateMod;
 import com.soulmate.ai.bt.RootCompanionTreeFactory;
 import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
 import com.soulmate.api.CompanionView;
+import com.soulmate.api.appearance.VoiceEvent;
 import com.soulmate.api.event.SoulMateEvents;
+import com.soulmate.core.audio.CompanionVoiceService;
+import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.state.WorldCompanionManager;
 import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.UUIDUtil;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
@@ -20,6 +24,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -29,13 +34,16 @@ import java.util.UUID;
 public final class CompanionEntity extends PathfinderMob {
 	private static final String KEY_OWNER_UUID = "OwnerUuid";
 	private static final String KEY_GENERATION_ID = "GenerationId";
+	private static final String KEY_PROFILE = "Profile";
 	private static final int POSITION_SYNC_INTERVAL_TICKS = 40;
 
 	private UUID ownerUuid;
 	private int generationId = 1;
+	private ProfileComponent profile = ProfileComponent.DEFAULT_UNCONFIGURED;
 	private BehaviorTreeRunner btRunner;
 	private final CompanionEntityView view = new CompanionEntityView(this);
 	private long lastPositionSyncTick = -1L;
+	private long lastHurtVoiceTick = -40L;
 
 	public CompanionEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
 		super(entityType, level);
@@ -66,6 +74,18 @@ public final class CompanionEntity extends PathfinderMob {
 
 	public int generationId() {
 		return generationId;
+	}
+
+	public ProfileComponent profile() {
+		return profile;
+	}
+
+	public void applyProfile(ProfileComponent updated) {
+		this.profile = Objects.requireNonNull(updated, "profile");
+		if (updated.configured()) {
+			this.setCustomName(Component.literal(updated.name()));
+			this.setCustomNameVisible(true);
+		}
 	}
 
 	public CompanionView asView() {
@@ -107,6 +127,19 @@ public final class CompanionEntity extends PathfinderMob {
 	}
 
 	@Override
+	public boolean hurtServer(ServerLevel level, DamageSource damageSource, float amount) {
+		boolean hurt = super.hurtServer(level, damageSource, amount);
+		if (hurt && isAlive()) {
+			long now = level.getGameTime();
+			if (now - lastHurtVoiceTick >= 20L) {
+				lastHurtVoiceTick = now;
+				CompanionVoiceService.play(this, VoiceEvent.HURT);
+			}
+		}
+		return hurt;
+	}
+
+	@Override
 	public void die(DamageSource damageSource) {
 		if (level() instanceof ServerLevel serverLevel && ownerUuid != null) {
 			if (btRunner != null) {
@@ -130,6 +163,7 @@ public final class CompanionEntity extends PathfinderMob {
 			output.store(KEY_OWNER_UUID, UUIDUtil.STRING_CODEC, ownerUuid);
 		}
 		output.putInt(KEY_GENERATION_ID, generationId);
+		output.store(KEY_PROFILE, ProfileComponent.CODEC, profile);
 	}
 
 	@Override
@@ -137,5 +171,6 @@ public final class CompanionEntity extends PathfinderMob {
 		super.readAdditionalSaveData(input);
 		this.ownerUuid = input.read(KEY_OWNER_UUID, UUIDUtil.STRING_CODEC).orElse(null);
 		this.generationId = input.getIntOr(KEY_GENERATION_ID, 1);
+		input.read(KEY_PROFILE, ProfileComponent.CODEC).ifPresent(this::applyProfile);
 	}
 }

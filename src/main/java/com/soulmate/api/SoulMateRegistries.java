@@ -1,5 +1,8 @@
 package com.soulmate.api;
 
+import com.soulmate.api.appearance.GenderProfile;
+import com.soulmate.api.appearance.SkinSource;
+import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.api.bt.CompanionSensor;
 
@@ -10,4 +13,10 @@ public interface SoulMateRegistries {
 	void registerBehaviorBranch(BehaviorBranch branch);
 
 	void registerSensor(CompanionSensor sensor);
+
+	void registerGenderProfile(GenderProfile genderProfile);
+
+	void registerVoicePack(VoicePack voicePack);
+
+	void registerSkinSource(SkinSource skinSource);
 }

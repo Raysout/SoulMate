@@ -1,0 +1,42 @@
+{
+  "voice.male.greeting": {
+    "subtitle": "subtitles.soulmate.voice.greeting",
+    "sounds": ["soulmate:voice/male/greeting"]
+  },
+  "voice.male.agree": {
+    "subtitle": "subtitles.soulmate.voice.agree",
+    "sounds": ["soulmate:voice/male/agree"]
+  },
+  "voice.male.task_done": {
+    "subtitle": "subtitles.soulmate.voice.task_done",
+    "sounds": ["soulmate:voice/male/task_done"]
+  },
+  "voice.male.decline": {
+    "subtitle": "subtitles.soulmate.voice.decline",
+    "sounds": ["soulmate:voice/male/decline"]
+  },
+  "voice.male.hurt": {
+    "subtitle": "subtitles.soulmate.voice.hurt",
+    "sounds": ["soulmate:voice/male/hurt"]
+  },
+  "voice.female.greeting": {
+    "subtitle": "subtitles.soulmate.voice.greeting",
+    "sounds": ["soulmate:voice/female/greeting"]
+  },
+  "voice.female.agree": {
+    "subtitle": "subtitles.soulmate.voice.agree",
+    "sounds": ["soulmate:voice/female/agree"]
+  },
+  "voice.female.task_done": {
+    "subtitle": "subtitles.soulmate.voice.task_done",
+    "sounds": ["soulmate:voice/female/task_done"]
+  },
+  "voice.female.decline": {
+    "subtitle": "subtitles.soulmate.voice.decline",
+    "sounds": ["soulmate:voice/female/decline"]
+  },
+  "voice.female.hurt": {
+    "subtitle": "subtitles.soulmate.voice.hurt",
+    "sounds": ["soulmate:voice/female/hurt"]
+  }
+}

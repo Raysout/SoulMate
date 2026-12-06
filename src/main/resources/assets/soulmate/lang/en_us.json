@@ -1,0 +1,19 @@
+{
+  "entity.soulmate.companion": "Companion",
+  "screen.soulmate.onboarding.title": "SoulMate — Companion Setup",
+  "screen.soulmate.onboarding.name": "Companion Name",
+  "screen.soulmate.onboarding.gender": "Gender: %s",
+  "screen.soulmate.onboarding.voice": "Voice Pack: %s",
+  "screen.soulmate.onboarding.voice_test": "Test",
+  "screen.soulmate.onboarding.voice_reload": "Reload Voices",
+  "screen.soulmate.onboarding.skin_source": "Skin Source: %s",
+  "screen.soulmate.onboarding.skin_model": "Model: %s",
+  "screen.soulmate.onboarding.skin_preset": "Preset: %s",
+  "screen.soulmate.onboarding.skin_input": "Skin path (.png) or Minecraft username",
+  "screen.soulmate.onboarding.save": "Save & Continue",
+  "subtitles.soulmate.voice.greeting": "Companion greets you",
+  "subtitles.soulmate.voice.agree": "Companion agrees",
+  "subtitles.soulmate.voice.task_done": "Companion finished a task",
+  "subtitles.soulmate.voice.decline": "Companion declines",
+  "subtitles.soulmate.voice.hurt": "Companion hurt"
+}

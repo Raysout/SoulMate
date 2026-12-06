@@ -67,3 +67,31 @@
 - **Проверки:**
   - JUnit 5 (`BehaviorTreeEngineTest` + `SoulMateSmokeTest`): 7 тестов — **пройдены**.
   - Реальный клиент `.\gradlew.bat runClientGameTest`: **BUILD SUCCESSFUL** — проверены создание мира, 10-тиковый авто-спавн, работа BT + `Blackboard`, `/companion debug`, следование (`distSq` снизился с `64.01` до `3.55` и переключился обратно в `idle_look_around`), `/companion recall`, сохранение и перезаход в мир (тот же UUID `gen 1`, `count=1`, 0 дубликатов), 0 ошибок мода в логах, просмотрен скриншот `0000_stage1_companion_in_world.png`.
+
+---
+
+## 2026-12-06 — Этап 2: Онбординг, Профиль, Пол, Свои Голоса и Система Скинов
+
+### Важные находки и ловушки Minecraft 26.3 (проверены в живой игре)
+1. **Перехват `AvatarRenderState` в `EntityRenderDispatcher` (КРИТИЧНО):**
+   - В Minecraft 26.3 `EntityRenderDispatcher.getRenderer(EntityRenderState)` перехватывает любой `state instanceof AvatarRenderState` и направляет рендер в ванильный `AvatarRenderer` (что игнорирует кастомный рендерер, скины и слои и рисует широкого Стива!).
+   - **Решение:** `CompanionRenderState` наследует `HumanoidRenderState`, а `CompanionModel` наследует `HumanoidModel<CompanionRenderState>` с запечёнными слоями `ModelLayers.PLAYER` и `ModelLayers.PLAYER_SLIM` (они уже содержат все 6 дочерних внешних слоёв `hat`, `jacket`, `left_sleeve`, `right_sleeve`, `left_pants`, `right_pants`).
+2. **Экраны в Minecraft 26.3:**
+   - `Minecraft.setScreen(...)` / `Minecraft.screen` перенесены в `Minecraft.gui.setScreen(Screen)` и `Minecraft.gui.screen()`.
+   - `Screen.render(GuiGraphics, ...)` переименован в `Screen.extractRenderState(GuiGraphicsExtractor, int, int, float)` с методами `graphics.centeredText(...)`, `graphics.text(...)`.
+3. **Слои рендера в 26.3:** `RenderLayer.submit` принимает `SubmitNodeCollector`, а `ModelPart` отправляется через `submitNodeCollector.submitModelPart(part, poseStack, RenderTypes.entityTranslucent(tex), packedLight, overlay, null)`.
+4. **Найденный и исправленный баг на скриншоте:** `applyProfileUpdate()` изначально вызывал `ensureCompanionForPlayer()`, который отправлял повторный `OpenOnboardingS2CPayload` до сохранения `configured = true`. Вынесено в отдельный `onPlayerJoinDelayed(ServerPlayer)`.
+
+### Что реализовано и проверено
+- **Синтезированные mono `.ogg` голоса + система пользовательских голосов:**
+  - 10 синтезированных mono OGG Vorbis файлов (`male`/`female` × `greeting`, `agree`, `task_done`, `decline`, `hurt`) + `sounds.json` + `en_us.json` / `ru_ru.json`.
+  - `CustomVoicePackLoader` сканирует `config/soulmate/voices/<pack_id>/` (+ генерирует `README.txt` с инструкцией); клиентский `CustomVoiceAudioPlayer` декодирует пользовательские `.ogg` в фоновом потоке через `JOrbisAudioStream` и проигрывает в 3D через OpenAL (с авто-фоллбеком на `SoundEvent`).
+  - Кнопка `Reload` прямо в `OnboardingScreen` и команда `/companion voices` позволяют подхватывать новые голоса без перезапуска игры.
+- **Профиль, сеть и скины:**
+  - `ProfileComponent` (сохраняется в сущности и в `CompanionRecord` для переживания гибели/релоада), 7 версионированных пакетов (`PROTOCOL_VERSION = 1`), клиентский кэш `SYNCED_PROFILES`, проверка прав владельца на сервере.
+  - `SkinValidator` (PNG-сигнатура, лимит диска 256 КБ, пережатие/лимит сети ≤ 24 КБ, авто-конвертация `64×32` → `64×64`, детекция `WIDE`/`SLIM`, SHA-256), `ServerSkinStorage` (`<world>/soulmate/skins/`), `AsyncSkinManager` (асинхронная загрузка файлов/ников, регистрация `DynamicTexture` на рендер-потоке).
+- **Рендер и женская модель:**
+  - `CompanionEntityRenderer` + `CompanionModel` (wide + slim + все 6 внешних слоёв), `CompanionVisualLayerRegistry`, `BuiltinFemaleChestLayer` (UV с торса и куртки скина, скрытие под нагрудником), изолированный `compat/gender/WildfireGenderCompat` + `FemaleGenderCompatLayer`.
+- **Проверки:**
+  - JUnit 5: 11 тестов (`Stage2AppearanceTest`, `BehaviorTreeEngineTest`, `SoulMateSmokeTest`) — **пройдены**.
+  - Реальный клиент `.\gradlew.bat runClientGameTest`: **BUILD SUCCESSFUL**, 0 ошибок мода; просмотрены оба скриншота (`0000_stage2_onboarding_screen.png` и `0001_stage2_female_custom_skin.png`) — подтверждены UI, кнопка `Reload`, кастомный `64×64` slim-скин, внешние слои шапки и куртки, женский слой груди, пользовательский голос и сохранение профиля после перезахода в мир (без повторного открытия Onboarding UI).

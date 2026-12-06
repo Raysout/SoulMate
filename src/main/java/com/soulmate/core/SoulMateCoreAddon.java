@@ -6,7 +6,13 @@ import com.soulmate.ai.bt.leaf.IdleLookAroundNode;
 import com.soulmate.ai.sensor.OwnerSensor;
 import com.soulmate.api.SoulMateAddon;
 import com.soulmate.api.SoulMateRegistries;
+import com.soulmate.api.appearance.GenderProfile;
+import com.soulmate.api.appearance.SkinModelType;
+import com.soulmate.api.appearance.SkinSource;
+import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.bt.BehaviorBranch;
+import com.soulmate.core.audio.SoulMateSounds;
+import com.soulmate.core.component.ProfileComponent;
 
 /**
  * Built-in SoulMate addon registered through the exact same {@code soulmate_addon} Fabric entrypoint
@@ -23,5 +29,35 @@ public final class SoulMateCoreAddon implements SoulMateAddon {
 				new BehaviorBranch(SoulMateMod.id("follow_owner"), PRIORITY_FOLLOW_OWNER, FollowOwnerNode::new));
 		registries.registerBehaviorBranch(
 				new BehaviorBranch(SoulMateMod.id("idle_look_around"), PRIORITY_IDLE, IdleLookAroundNode::new));
+
+		registries.registerVoicePack(new VoicePack(
+				ProfileComponent.VOICE_MALE_DEFAULT,
+				"Male (Default)",
+				ProfileComponent.GENDER_MALE,
+				SoulMateSounds.MALE_VOICE_IDS,
+				false));
+		registries.registerVoicePack(new VoicePack(
+				ProfileComponent.VOICE_FEMALE_DEFAULT,
+				"Female (Default)",
+				ProfileComponent.GENDER_FEMALE,
+				SoulMateSounds.FEMALE_VOICE_IDS,
+				false));
+
+		registries.registerGenderProfile(new GenderProfile(
+				ProfileComponent.GENDER_MALE,
+				"Male",
+				ProfileComponent.VOICE_MALE_DEFAULT,
+				false,
+				SkinModelType.WIDE));
+		registries.registerGenderProfile(new GenderProfile(
+				ProfileComponent.GENDER_FEMALE,
+				"Female",
+				ProfileComponent.VOICE_FEMALE_DEFAULT,
+				true,
+				SkinModelType.SLIM));
+
+		registries.registerSkinSource(new SkinSource(ProfileComponent.SKIN_SOURCE_PRESET, "Preset", false));
+		registries.registerSkinSource(new SkinSource(ProfileComponent.SKIN_SOURCE_FILE, "Local File (.png)", true));
+		registries.registerSkinSource(new SkinSource(ProfileComponent.SKIN_SOURCE_PLAYER, "Player Nick", true));
 	}
 }

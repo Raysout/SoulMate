@@ -179,9 +179,18 @@ src/client/java/com/soulmate/client/      // Строго клиентский �
 
 ### Зарегистрированные точки расширения
 - **Fabric entrypoint `"soulmate_addon"`** → `com.soulmate.api.SoulMateAddon` (встроенный `com.soulmate.core.SoulMateCoreAddon` использует те же публичные контракты — dogfooding).
-- **Публичные интерфейсы `com.soulmate.api.*`:** `CompanionView`, `SoulMateRegistries`, `SoulMateEvents`, `BtNode`, `BtContext`, `BtBlackboard`, `MemoryKey<T>`, `BehaviorBranch`, `CompanionSensor`.
+- **Публичные интерфейсы `com.soulmate.api.*`:**
+  - `CompanionView`, `SoulMateRegistries`, `SoulMateEvents`, `BtNode`, `BtContext`, `BtBlackboard`, `MemoryKey<T>`, `BehaviorBranch`, `CompanionSensor`
+  - `appearance`: `GenderProfile`, `VoicePack`, `VoiceEvent`, `SkinModelType`, `SkinRef`, `SkinSource`
 - **Реестр `BehaviorBranchRegistry`:**
   - `soulmate:follow_owner` (приоритет `400`, `FollowOwnerNode`)
   - `soulmate:idle_look_around` (приоритет `500`, `IdleLookAroundNode`)
 - **Реестр `SensorRegistry`:**
   - `soulmate:owner_sensor` (интервал `4` тика, `OwnerSensor`)
+- **Реестр `GenderProfileRegistry`:** `soulmate:male` (WIDE), `soulmate:female` (SLIM, `femaleModel=true`)
+- **Реестр `VoicePackRegistry`:**
+  - `soulmate:voice_male_default`, `soulmate:voice_female_default` (синтезированные mono `.ogg` + `sounds.json`)
+  - Пользовательские паки: авто-сканирование `config/soulmate/voices/<pack_id>/` (`greeting.ogg`, `agree.ogg`, `task_done.ogg`, `decline.ogg`, `hurt.ogg` + опциональный `pack.json`), 3D-проигрывание на клиенте через `JOrbisAudioStream` + OpenAL (`CustomVoiceAudioPlayer`) и горячая перезагрузка кнопкой `Reload` / командой `/companion voices`.
+- **Реестр `SkinSourceRegistry`:** `soulmate:preset`, `soulmate:file` (валидируемый PNG ≤ 24 КБ по SHA-256), `soulmate:player`.
+- **Клиентский реестр `CompanionVisualLayerRegistry`:** `soulmate:builtin_female_chest` (`BuiltinFemaleChestLayer`) + условный `soulmate:wildfire_gender_compat` (`FemaleGenderCompatLayer` при наличии `wildfire_gender`).
+- **Сетевые пакеты (`PROTOCOL_VERSION = 1`):** `soulmate:open_onboarding`, `soulmate:profile_sync`, `soulmate:save_profile`, `soulmate:upload_skin` (≤ 24 КБ), `soulmate:request_skin`, `soulmate:skin_data`, `soulmate:play_voice`.

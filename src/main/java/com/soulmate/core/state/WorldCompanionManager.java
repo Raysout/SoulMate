@@ -2,12 +2,21 @@ package com.soulmate.core.state;
 
 import com.mojang.serialization.Codec;
 import com.soulmate.SoulMateMod;
+import com.soulmate.api.appearance.GenderProfile;
+import com.soulmate.api.appearance.SkinRef;
+import com.soulmate.api.appearance.VoiceEvent;
 import com.soulmate.api.event.SoulMateEvents;
+import com.soulmate.core.audio.CompanionVoiceService;
+import com.soulmate.core.audio.CustomVoicePackLoader;
+import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.entity.SoulMateEntities;
 import com.soulmate.core.util.ServerTaskScheduler;
+import com.soulmate.network.SoulMateNetworking;
+import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -102,51 +111,86 @@ public final class WorldCompanionManager extends SavedData {
 		return Optional.empty();
 	}
 
+	public CompanionEntity onPlayerJoinDelayed(ServerPlayer player) {
+		CompanionEntity companion = ensureCompanionForPlayer(player);
+		if (companion != null && !companion.profile().configured()) {
+			SoulMateNetworking.sendOpenOnboarding(player, companion);
+		}
+		return companion;
+	}
+
 	public CompanionEntity ensureCompanionForPlayer(ServerPlayer player) {
 		MinecraftServer server = player.level().getServer();
 		UUID playerUuid = player.getUUID();
 		CompanionRecord record = records.get(playerUuid);
 		long gameTime = server.overworld().getGameTime();
 
+		CompanionEntity companion;
 		if (record == null) {
-			return spawnNewGeneration(player, 1);
-		}
-
-		if (record.isRespawning()) {
+			companion = spawnNewGeneration(player, 1, ProfileComponent.DEFAULT_UNCONFIGURED);
+		} else if (record.isRespawning()) {
 			if (gameTime >= record.respawnAtGameTime()) {
-				return spawnNewGeneration(player, record.generationId() + 1);
+				companion = spawnNewGeneration(player, record.generationId() + 1, record.profile());
+			} else {
+				int remaining = (int) Math.min(Integer.MAX_VALUE, record.respawnAtGameTime() - gameTime);
+				scheduleRespawn(playerUuid, remaining);
+				return null;
 			}
-			int remaining = (int) Math.min(Integer.MAX_VALUE, record.respawnAtGameTime() - gameTime);
-			scheduleRespawn(playerUuid, remaining);
-			return null;
-		}
-
-		Optional<CompanionEntity> loaded = findLoadedCompanion(server, playerUuid);
-		if (loaded.isPresent()) {
-			return loaded.get();
-		}
-
-		// Companion is not currently loaded (unloaded chunk or missing).
-		// If lastPos chunk is NOT loaded, leave it until player recalls or enters its chunk,
-		// unless it's in another dimension — in that case, bump generation to recall cleanly.
-		if (record.lastPos().isPresent()) {
-			GlobalPos lastPos = record.lastPos().get();
-			ServerLevel lastLevel = server.getLevel(lastPos.dimension());
-			if (lastLevel != null && lastLevel == player.level()
-					&& !lastLevel.isLoaded(lastPos.pos())) {
-				// Unloaded chunk in the same dimension: bump generation and respawn near owner;
-				// any stale copy loading later will self-discard via isCurrentGeneration().
-				SoulMateMod.LOGGER.info(
-						"Companion for {} was in unloaded chunk {}; recalling with generation {}",
-						player.getName().getString(), lastPos.pos(), record.generationId() + 1);
-				return spawnNewGeneration(player, record.generationId() + 1);
+		} else {
+			Optional<CompanionEntity> loaded = findLoadedCompanion(server, playerUuid);
+			if (loaded.isPresent()) {
+				companion = loaded.get();
+				companion.applyProfile(record.profile());
+			} else {
+				companion = spawnNewGeneration(player, record.generationId() + 1, record.profile());
 			}
 		}
 
+		SoulMateNetworking.sendProfileSync(player, companion);
+		return companion;
+	}
+
+	public void applyProfileUpdate(ServerPlayer owner, ProfileComponent requested) {
+		CompanionEntity companion = ensureCompanionForPlayer(owner);
+		if (companion == null) {
+			return;
+		}
+		if (!owner.getUUID().equals(companion.ownerUuid())) {
+			return;
+		}
+
+		SoulMateRegistriesImpl registries = SoulMateRegistriesImpl.instance();
+		GenderProfile validGender = registries.genderProfiles().getOrDefault(requested.genderId());
+		Identifier voicePackId = validateVoicePackId(requested.voicePackId(), validGender, registries);
+		Identifier skinSourceId = registries.skinSources().get(requested.skinRef().sourceId()).isPresent()
+				? requested.skinRef().sourceId()
+				: ProfileComponent.SKIN_SOURCE_PRESET;
+
+		ProfileComponent validated = new ProfileComponent(
+				requested.name(),
+				validGender.id(),
+				voicePackId,
+				new SkinRef(skinSourceId, requested.skinRef().value(), requested.skinRef().modelType()),
+				true);
+
+		companion.applyProfile(validated);
+		CompanionRecord existing = records.get(owner.getUUID());
+		if (existing != null) {
+			records.put(owner.getUUID(), existing.withProfile(validated));
+			setDirty();
+		}
+
+		SoulMateNetworking.broadcastProfileSync(companion);
+		CompanionVoiceService.play(companion, VoiceEvent.GREETING);
 		SoulMateMod.LOGGER.info(
-				"Companion for {} not found in world; respawning with generation {}",
-				player.getName().getString(), record.generationId() + 1);
-		return spawnNewGeneration(player, record.generationId() + 1);
+				"Updated profile for {}'s companion: name='{}', gender={}, voice={}, skin={}:{} ({})",
+				owner.getName().getString(),
+				validated.name(),
+				validated.genderId(),
+				validated.voicePackId(),
+				validated.skinRef().sourceId(),
+				validated.skinRef().value(),
+				validated.skinRef().modelType());
 	}
 
 	public CompanionEntity recallCompanion(ServerPlayer player) {
@@ -156,10 +200,10 @@ public final class WorldCompanionManager extends SavedData {
 		Vec3 safePos = findSafeSpawnPosition(player);
 
 		if (record == null) {
-			return spawnNewGeneration(player, 1);
+			return spawnNewGeneration(player, 1, ProfileComponent.DEFAULT_UNCONFIGURED);
 		}
 		if (record.isRespawning()) {
-			return spawnNewGeneration(player, record.generationId() + 1);
+			return spawnNewGeneration(player, record.generationId() + 1, record.profile());
 		}
 
 		Optional<CompanionEntity> loaded = findLoadedCompanion(server, playerUuid);
@@ -171,17 +215,14 @@ public final class WorldCompanionManager extends SavedData {
 				companion.getNavigation().stop();
 			} else {
 				companion.teleportTo(
-						targetLevel,
-						safePos.x, safePos.y, safePos.z,
-						Set.of(),
-						player.getYRot(), 0.0f,
-						false);
+						targetLevel, safePos.x, safePos.y, safePos.z, Set.of(), player.getYRot(), 0.0f, false);
 			}
 			updateLastKnownPosition(playerUuid, GlobalPos.of(targetLevel.dimension(), BlockPos.containing(safePos)));
+			SoulMateNetworking.broadcastProfileSync(companion);
 			return companion;
 		}
 
-		return spawnNewGeneration(player, record.generationId() + 1);
+		return spawnNewGeneration(player, record.generationId() + 1, record.profile());
 	}
 
 	public void onCompanionDied(CompanionEntity companion, ServerLevel level) {
@@ -194,11 +235,8 @@ public final class WorldCompanionManager extends SavedData {
 			return;
 		}
 		long respawnAt = level.getServer().overworld().getGameTime() + RESPAWN_COOLDOWN_TICKS;
-		records.put(ownerUuid, existing.asRespawning(respawnAt));
+		records.put(ownerUuid, existing.withProfile(companion.profile()).asRespawning(respawnAt));
 		setDirty();
-		SoulMateMod.LOGGER.info(
-				"Companion {} for owner {} died; scheduled respawn in {} ticks",
-				companion.getUUID(), ownerUuid, RESPAWN_COOLDOWN_TICKS);
 		scheduleRespawn(ownerUuid, RESPAWN_COOLDOWN_TICKS);
 	}
 
@@ -212,6 +250,19 @@ public final class WorldCompanionManager extends SavedData {
 		});
 	}
 
+	private static Identifier validateVoicePackId(
+			Identifier requestedId, GenderProfile validGender, SoulMateRegistriesImpl registries) {
+		if (registries.voicePacks().get(requestedId).isPresent()) {
+			return requestedId;
+		}
+		// Allow client-local custom voice pack IDs (e.g., soulmate:custom_voice/<folder>)
+		if (SoulMateMod.MOD_ID.equals(requestedId.getNamespace())
+				&& requestedId.getPath().startsWith(CustomVoicePackLoader.CUSTOM_PREFIX)) {
+			return requestedId;
+		}
+		return validGender.defaultVoicePackId();
+	}
+
 	private void scheduleRespawn(UUID playerUuid, int delayTicks) {
 		ServerTaskScheduler.schedule(Math.max(1, delayTicks), server -> {
 			ServerPlayer owner = server.getPlayerList().getPlayer(playerUuid);
@@ -221,12 +272,13 @@ public final class WorldCompanionManager extends SavedData {
 		});
 	}
 
-	private CompanionEntity spawnNewGeneration(ServerPlayer player, int generationId) {
+	private CompanionEntity spawnNewGeneration(ServerPlayer player, int generationId, ProfileComponent profile) {
 		ServerLevel level = player.level();
 		Vec3 spawnPos = findSafeSpawnPosition(player);
 
 		CompanionEntity companion = new CompanionEntity(SoulMateEntities.COMPANION, level);
 		companion.bindToOwner(player.getUUID(), generationId);
+		companion.applyProfile(profile);
 		companion.snapTo(spawnPos.x, spawnPos.y, spawnPos.z, player.getYRot(), 0.0f);
 
 		CompanionRecord record = new CompanionRecord(
@@ -235,12 +287,14 @@ public final class WorldCompanionManager extends SavedData {
 				generationId,
 				Optional.of(GlobalPos.of(level.dimension(), BlockPos.containing(spawnPos))),
 				CompanionRecord.STATE_ALIVE,
-				0L);
+				0L,
+				profile);
 		records.put(player.getUUID(), record);
 		setDirty();
 
 		level.addFreshEntity(companion);
 		SoulMateEvents.fireCompanionSpawned(companion.asView());
+		SoulMateNetworking.broadcastProfileSync(companion);
 		SoulMateMod.LOGGER.info(
 				"Spawned Companion {} (gen {}) for player {} at {}",
 				companion.getUUID(), generationId, player.getName().getString(), BlockPos.containing(spawnPos));
