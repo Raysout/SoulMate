@@ -6,11 +6,13 @@ import com.soulmate.core.component.InventoryComponent;
 import com.soulmate.core.entity.CompanionEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Leashable;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.chicken.Chicken;
@@ -19,6 +21,7 @@ import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.animal.rabbit.Rabbit;
 import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.block.Block;
@@ -180,6 +183,35 @@ public final class CompanionWorldOps {
 		}
 		entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
 		animal.hurtServer(level, level.damageSources().mobAttack(entity), 5.0f);
+		return true;
+	}
+
+	public static boolean assistOwnerAgainstHostiles(
+			CompanionEntity entity, ServerLevel level, ServerPlayer owner, double radius) {
+		AABB box = owner.getBoundingBox().inflate(radius, 4.0, radius);
+		List<Mob> threats = level.getEntitiesOfClass(Mob.class, box,
+				mob -> mob.isAlive() && mob != entity && (mob instanceof Enemy || mob.getTarget() == owner));
+		if (threats.isEmpty()) {
+			return false;
+		}
+		Mob closest = threats.get(0);
+		double bestDist = owner.distanceToSqr(closest);
+		for (int i = 1; i < threats.size(); i++) {
+			double d = owner.distanceToSqr(threats.get(i));
+			if (d < bestDist) {
+				bestDist = d;
+				closest = threats.get(i);
+			}
+		}
+		if (entity.distanceToSqr(closest) <= 10.24) {
+			entity.getNavigation().stop();
+			entity.setSmoothLookTarget(closest.getX(), closest.getEyeY(), closest.getZ(), 8L);
+			entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
+			closest.hurtServer(level, level.damageSources().mobAttack(entity), 4.0f);
+		} else {
+			entity.clearLookTarget();
+			entity.getNavigation().moveTo(closest, 1.30);
+		}
 		return true;
 	}
 }

@@ -140,3 +140,27 @@
     - `FindFoodTask`: собрал и передал 3 яблока (`ownerApples=3`).
     - `MineBlocksTask`: авто-экипировал железную кирку, добыл 2 камня и передал 2 булыжника (`ownerCobble=2`).
     - `CancelTask`: чисто остановил активный приказ; полная регрессия Этапов 1–3 и перезаход в мир пройдены без дублей.
+
+---
+
+## 2026-12-06 — Этап 4: Функция «Попросить» (`RequestHandlerRegistry` + приоритетная ветка `ActiveRequest`)
+
+### Что реализовано и проверено
+- **Публичный API (`com.soulmate.api.request.*`):** `CompanionRequestHandler`, `RequestContext`, `RequestInstance`, `RequestResult` (`FULFILLED` / `ACCEPTED_ASYNC` / `DECLINED` + голосовое событие и подсказка `suggestedTaskId`), `ActiveRequest`, событие `SoulMateEvents.onRequestHandled` и регистрация через `SoulMateRegistries.registerRequestHandler(...)`.
+- **Реестр и очередь:** `RequestHandlerRegistry` (с `buildAiRequestSchemaSummary()` для Этапа 6) и `RequestQueueComponent` (эфемерное состояние активной просьбы, чисто сбрасывается при перезаходе/отмене).
+- **Приоритетная ветка BT и атомарные листья:**
+  - `ActiveRequestBranchNode` зарегистрирован в `BehaviorBranchRegistry` с приоритетом `200` (`soulmate:active_request`), корректно прерывая `ActiveTask` (`300`) с вызовом `onStop()` и возобновляя приказ после завершения просьбы.
+  - Переиспользуемые листья `GiveRequestedItemNode` и `CoverOwnerNode` (использует реальное `deltaTicks` и защиту владельца `CompanionWorldOps.assistOwnerAgainstHostiles` от враждебных мобов `Enemy` / атакующих владельца).
+- **3 эталонных обработчика в `feature/requests/` (dogfooding через `SoulMateCoreAddon`):**
+  - `AskForItemRequest` (`soulmate:ask_for_item`) — проверка инвентаря по `food`/`wood`/`any`/ID/`#тегу`, подход и передача предметов либо вежливый отказ с предложением добыть.
+  - `AskForHelpRequest` (`soulmate:ask_for_help`) — срочный подход и прикрытие владельца рядом на приоритете `200`.
+  - `AskToGatherRequest` (`soulmate:ask_to_gather`) — чистый мост `Request -> TaskQueue` без дублирования логики добычи.
+- **UI, сеть и команды:** вкладка **`Ask`** в `CompanionMenuScreen` (динамически строится из `RequestHandlerRegistry`, 0 захардкоженных кнопок), C2S-пакет `SubmitRequestC2SPayload` (`soulmate:submit_request`) с проверкой владельца, команда `/companion ask <requestId> [arg1] [arg2]`, расширение `/companion debug` и раздел рецептов в `EXTENDING.md`.
+- **Проверки:**
+  - JUnit 5: **20 тестов** (`Stage4RequestsTest` + регрессия Этапов 0–3) — **пройдены** (включая проверку прерывания `ActiveTask` приоритетом `200` с `onStop()` и возобновлением приказа).
+  - Реальный клиент `.\gradlew.bat runClientGameTest`: **BUILD SUCCESSFUL**, 0 ошибок мода:
+    - Визуально проверены оба скриншота меню (`0001_stage3_orders_menu.png` и `0002_stage4_ask_menu.png`) — вкладки `[Orders]` и `[Ask]`, все 3 просьбы и их поля параметров отрисованы чисто, без наложений.
+    - `AskForItemRequest`: при отсутствии `minecraft:diamond` вежливо отказал без зависания; при наличии хлеба подошёл и передал `ownerBread=2` (в сумке осталось `bagBread=2`).
+    - `AskForHelpRequest`: подбежал к владельцу (`distSq=2.83`) и чисто завершил прикрытие по `deltaTicks`.
+    - `AskToGatherRequest`: успешно сработал мост `Request -> TaskQueue -> FindFoodTask` и доставил `beef=2`; проверена команда `/companion ask`.
+    - Полная регрессия Этапов 1–4 и перезаход в мир (`count=1`) — 0 ошибок мода.

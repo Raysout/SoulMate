@@ -5,6 +5,7 @@ import com.soulmate.api.appearance.SkinSource;
 import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.api.bt.CompanionSensor;
+import com.soulmate.api.request.CompanionRequestHandler;
 import com.soulmate.api.task.CompanionTaskDefinition;
 
 /**
@@ -22,4 +23,6 @@ public interface SoulMateRegistries {
 	void registerSkinSource(SkinSource skinSource);
 
 	void registerTask(CompanionTaskDefinition taskDefinition);
+
+	void registerRequestHandler(CompanionRequestHandler requestHandler);
 }

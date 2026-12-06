@@ -6,6 +6,7 @@ import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.bt.BudgetedScanCursor;
 import com.soulmate.api.bt.FoodTarget;
 import com.soulmate.api.event.SoulMateEvents;
+import com.soulmate.api.request.ActiveRequest;
 import com.soulmate.api.task.TaskInstance;
 import com.soulmate.core.audio.CompanionVoiceService;
 import com.soulmate.core.state.WorldCompanionManager;
@@ -13,6 +14,7 @@ import com.soulmate.core.util.BudgetedBlockScanner;
 import com.soulmate.core.util.CompanionWorldOps;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -20,6 +22,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -244,7 +247,27 @@ final class CompanionEntityView implements CompanionView {
 
 	@Override public int inventoryItemCount() { return entity.inventory().countTotalItems(); }
 	@Override public int edibleItemCount() { return entity.inventory().countEdibleItems(); }
+	@Override public int countMatchingItems(String spec) { return entity.inventory().countMatchingItems(spec); }
+
+	@Override
+	public int transferMatchingItemsToOwner(String spec, int maxCount) {
+		ServerPlayer owner = resolveOwner();
+		return owner != null ? entity.inventory().transferMatchingToOwner(owner, spec, maxCount) : 0;
+	}
+
+	@Override
+	public boolean assistOwnerAgainstHostiles(double radius) {
+		ServerPlayer owner = resolveOwner();
+		return owner != null && entity.level() instanceof ServerLevel level
+				&& CompanionWorldOps.assistOwnerAgainstHostiles(entity, level, owner, radius);
+	}
+
 	@Override public Optional<TaskInstance> activeTask() { return entity.taskQueue().activeTask(); }
+
+	@Override
+	public boolean enqueueOrder(Identifier taskId, Map<String, String> params) {
+		return entity.enqueueOrderInternal(taskId, params);
+	}
 
 	@Override
 	public void completeActiveTask(String summary) {
@@ -261,6 +284,28 @@ final class CompanionEntityView implements CompanionView {
 	public void failActiveTask(String reason) {
 		entity.taskQueue().failActive(reason).ifPresent(failed -> {
 			SoulMateEvents.fireTaskFailed(this, failed);
+			playVoice(VoiceEvent.DECLINE);
+			if (reason != null && !reason.isBlank()) {
+				notifyOwner(reason);
+			}
+		});
+	}
+
+	@Override public Optional<ActiveRequest> activeRequest() { return entity.requestQueue().activeRequest(); }
+
+	@Override
+	public void completeActiveRequest(String summary) {
+		entity.requestQueue().completeActive(summary).ifPresent(done -> {
+			playVoice(VoiceEvent.TASK_DONE);
+			if (summary != null && !summary.isBlank()) {
+				notifyOwner(summary);
+			}
+		});
+	}
+
+	@Override
+	public void failActiveRequest(String reason) {
+		entity.requestQueue().failActive(reason).ifPresent(failed -> {
 			playVoice(VoiceEvent.DECLINE);
 			if (reason != null && !reason.isBlank()) {
 				notifyOwner(reason);

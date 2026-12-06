@@ -4,8 +4,11 @@ import com.soulmate.api.appearance.VoiceEvent;
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.bt.BudgetedScanCursor;
 import com.soulmate.api.bt.FoodTarget;
+import com.soulmate.api.request.ActiveRequest;
 import com.soulmate.api.task.TaskInstance;
+import net.minecraft.resources.Identifier;
 
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -103,11 +106,25 @@ public interface CompanionView {
 
 	int edibleItemCount();
 
+	int countMatchingItems(String itemOrTagSpec);
+
+	int transferMatchingItemsToOwner(String itemOrTagSpec, int maxCount);
+
+	boolean assistOwnerAgainstHostiles(double radius);
+
 	Optional<TaskInstance> activeTask();
+
+	boolean enqueueOrder(Identifier taskId, Map<String, String> params);
 
 	void completeActiveTask(String summary);
 
 	void failActiveTask(String reason);
+
+	Optional<ActiveRequest> activeRequest();
+
+	void completeActiveRequest(String summary);
+
+	void failActiveRequest(String reason);
 
 	void notifyOwner(String message);
 

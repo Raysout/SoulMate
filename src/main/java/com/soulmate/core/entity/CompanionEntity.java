@@ -6,11 +6,17 @@ import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
 import com.soulmate.api.CompanionView;
 import com.soulmate.api.appearance.VoiceEvent;
 import com.soulmate.api.event.SoulMateEvents;
+import com.soulmate.api.request.ActiveRequest;
+import com.soulmate.api.request.CompanionRequestHandler;
+import com.soulmate.api.request.RequestContext;
+import com.soulmate.api.request.RequestInstance;
+import com.soulmate.api.request.RequestResult;
 import com.soulmate.api.task.CompanionTaskDefinition;
 import com.soulmate.api.task.TaskInstance;
 import com.soulmate.core.audio.CompanionVoiceService;
 import com.soulmate.core.component.InventoryComponent;
 import com.soulmate.core.component.ProfileComponent;
+import com.soulmate.core.component.RequestQueueComponent;
 import com.soulmate.core.component.TaskQueueComponent;
 import com.soulmate.core.state.WorldCompanionManager;
 import com.soulmate.network.SoulMateNetworking;
@@ -55,6 +61,7 @@ public final class CompanionEntity extends PathfinderMob {
 	private ProfileComponent profile = ProfileComponent.DEFAULT_UNCONFIGURED;
 	private final InventoryComponent inventory = new InventoryComponent();
 	private final TaskQueueComponent taskQueue = new TaskQueueComponent();
+	private final RequestQueueComponent requestQueue = new RequestQueueComponent();
 	private BehaviorTreeRunner btRunner;
 	private final CompanionEntityView view = new CompanionEntityView(this);
 	private long lastPositionSyncTick = -1L;
@@ -94,6 +101,7 @@ public final class CompanionEntity extends PathfinderMob {
 	public ProfileComponent profile() { return profile; }
 	public InventoryComponent inventory() { return inventory; }
 	public TaskQueueComponent taskQueue() { return taskQueue; }
+	public RequestQueueComponent requestQueue() { return requestQueue; }
 	public CompanionView asView() { return view; }
 
 	public void applyProfile(ProfileComponent updated) {
@@ -122,12 +130,56 @@ public final class CompanionEntity extends PathfinderMob {
 		return true;
 	}
 
+	public boolean enqueueOrderInternal(Identifier taskId, Map<String, String> rawParams) {
+		if (ownerUuid == null) {
+			return false;
+		}
+		Optional<CompanionTaskDefinition> defOpt = SoulMateRegistriesImpl.instance().tasks().get(taskId);
+		if (defOpt.isEmpty()) {
+			return false;
+		}
+		CompanionTaskDefinition def = defOpt.get();
+		TaskInstance instance = new TaskInstance(
+				def.id(), def.normalizeParams(rawParams), ownerUuid, level().getGameTime());
+		boolean queued = taskQueue.enqueue(instance);
+		if (queued) {
+			SoulMateEvents.fireTaskStarted(view, instance);
+		}
+		return queued;
+	}
+
+	public Optional<RequestResult> submitRequest(
+			ServerPlayer requester, Identifier requestId, Map<String, String> rawParams) {
+		if (ownerUuid == null || !ownerUuid.equals(requester.getUUID())) {
+			return Optional.empty();
+		}
+		Optional<CompanionRequestHandler> handlerOpt = SoulMateRegistriesImpl.instance().requests().get(requestId);
+		if (handlerOpt.isEmpty()) {
+			return Optional.empty();
+		}
+		CompanionRequestHandler handler = handlerOpt.get();
+		long gameTime = level().getGameTime();
+		RequestInstance instance = new RequestInstance(
+				handler.id(), handler.normalizeParams(rawParams), requester.getUUID(), gameTime);
+		RequestResult result = handler.evaluate(new RequestContext(view, instance, gameTime));
+		CompanionVoiceService.play(this, result.voiceEvent());
+		if (!result.responseMessage().isBlank()) {
+			view.notifyOwner(result.responseMessage());
+		}
+		if (result.outcome() == RequestResult.Outcome.ACCEPTED_ASYNC && result.followUpSubtree().isPresent()) {
+			requestQueue.setActive(new ActiveRequest(instance, result.followUpSubtree().get()));
+		}
+		SoulMateEvents.fireRequestHandled(view, instance);
+		return Optional.of(result);
+	}
+
 	public boolean cancelOrders(ServerPlayer requester) {
 		if (ownerUuid == null || !ownerUuid.equals(requester.getUUID())) {
 			return false;
 		}
-		boolean hadActive = taskQueue.activeTask().isPresent();
+		boolean hadActive = taskQueue.activeTask().isPresent() || requestQueue.activeRequest().isPresent();
 		taskQueue.clearAll();
+		requestQueue.clear();
 		if (btRunner != null && level() instanceof ServerLevel serverLevel) {
 			btRunner.stopAll(view, serverLevel.getGameTime());
 		}

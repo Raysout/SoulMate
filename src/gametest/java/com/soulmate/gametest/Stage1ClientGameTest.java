@@ -19,6 +19,9 @@ import com.soulmate.core.skin.ServerSkinStorage;
 import com.soulmate.core.skin.SkinValidator;
 import com.soulmate.core.state.CompanionRecord;
 import com.soulmate.core.state.WorldCompanionManager;
+import com.soulmate.feature.requests.AskForHelpRequest;
+import com.soulmate.feature.requests.AskForItemRequest;
+import com.soulmate.feature.requests.AskToGatherRequest;
 import com.soulmate.feature.tasks.ChopWoodTask;
 import com.soulmate.feature.tasks.FindFoodTask;
 import com.soulmate.feature.tasks.MineBlocksTask;
@@ -26,6 +29,7 @@ import com.soulmate.network.CancelTaskC2SPayload;
 import com.soulmate.network.IssueTaskC2SPayload;
 import com.soulmate.network.SaveProfileC2SPayload;
 import com.soulmate.network.SoulMateNetworking;
+import com.soulmate.network.SubmitRequestC2SPayload;
 import com.soulmate.network.UploadSkinC2SPayload;
 import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -111,7 +115,7 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 				return record.companionUuid();
 			});
 
-			// === STAGE 3A: Dynamic Orders Menu UI ===
+			// === STAGE 3A & 4A: Dynamic Companion Menu UI (Orders + Ask tabs) ===
 			singleplayer.getServer().runOnServer(server -> {
 				ServerPlayer player = firstPlayer(server);
 				assertTrue(executeCommand(server, player, "companion menu") == 1, "/companion menu failed");
@@ -119,6 +123,13 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 			context.waitForScreen(CompanionMenuScreen.class);
 			context.waitTicks(5);
 			context.takeScreenshot("stage3_orders_menu");
+			context.runOnClient(mc -> {
+				if (mc.gui.screen() instanceof CompanionMenuScreen menu) {
+					menu.selectTab(CompanionMenuScreen.Tab.ASK);
+				}
+			});
+			context.waitTicks(5);
+			context.takeScreenshot("stage4_ask_menu");
 			context.runOnClient(mc -> mc.gui.setScreen(null));
 
 			// === STAGE 3B: ChopWoodTask + Anti-Griefing (natural tree chopped, player log house untouched!) ===
@@ -240,6 +251,93 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
 				assertTrue(companion.taskQueue().activeTask().isEmpty(), "Expected cancelled task to clear cleanly");
 				SoulMateMod.LOGGER.info("[Stage3GameTest] CancelTask verified cleanly");
+			});
+
+			// === STAGE 4B: AskForItemRequest (missing item -> polite decline, then present -> delivers to owner) ===
+			context.runOnClient(mc -> ClientPlayNetworking.send(new SubmitRequestC2SPayload(
+					SoulMateNetworking.PROTOCOL_VERSION,
+					AskForItemRequest.ID,
+					Map.of("item", "minecraft:diamond", "count", "1"))));
+			context.waitTicks(8);
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				assertTrue(companion.requestQueue().activeRequest().isEmpty(),
+						"Missing item request must decline immediately without hanging activeRequest");
+				// Place 4 bread in companion bag for the next AskForItemRequest
+				companion.inventory().addItem(new ItemStack(Items.BREAD, 4));
+			});
+
+			context.runOnClient(mc -> ClientPlayNetworking.send(new SubmitRequestC2SPayload(
+					SoulMateNetworking.PROTOCOL_VERSION,
+					AskForItemRequest.ID,
+					Map.of("item", "food", "count", "2"))));
+
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null
+						&& player.getInventory().countItem(Items.BREAD) >= 2
+						&& companion.requestQueue().activeRequest().isEmpty();
+			}, 240);
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				int ownerBread = player.getInventory().countItem(Items.BREAD);
+				int bagBread = companion.inventory().countMatchingItems("minecraft:bread");
+				assertTrue(ownerBread >= 2, "Expected AskForItemRequest to hand over 2 bread, got " + ownerBread);
+				assertTrue(bagBread == 2, "Expected 2 bread remaining in companion bag, got " + bagBread);
+				SoulMateMod.LOGGER.info("[Stage4GameTest] AskForItem verified: ownerBread={}, bagBread={}", ownerBread, bagBread);
+			});
+
+			// === STAGE 4C: AskForHelpRequest (priority 200 hurries to owner and finishes cleanly) ===
+			context.runOnClient(mc -> ClientPlayNetworking.send(new SubmitRequestC2SPayload(
+					SoulMateNetworking.PROTOCOL_VERSION,
+					AskForHelpRequest.ID,
+					Map.of("duration", "2"))));
+
+			waitForRequestCompleted(singleplayer, 220);
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				assertTrue(companion.distanceToSqr(player) <= 25.0, "Expected companion near owner after AskForHelp");
+				SoulMateMod.LOGGER.info("[Stage4GameTest] AskForHelp verified: distSq={}", companion.distanceToSqr(player));
+			});
+
+			// === STAGE 4D: AskToGatherRequest (bridge Request -> TaskQueue -> FindFoodTask) ===
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				BlockPos dropPos = player.blockPosition().offset(-2, 0, 2);
+				level.addFreshEntity(new ItemEntity(
+						level, dropPos.getX() + 0.5, dropPos.getY() + 0.3, dropPos.getZ() + 0.5,
+						new ItemStack(Items.COOKED_BEEF, 2)));
+			});
+
+			context.runOnClient(mc -> ClientPlayNetworking.send(new SubmitRequestC2SPayload(
+					SoulMateNetworking.PROTOCOL_VERSION,
+					AskToGatherRequest.ID,
+					Map.of("resource", "food", "count", "2"))));
+
+			waitForTaskStartedAndCompleted(singleplayer, FindFoodTask.ID, 300);
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				int beef = player.getInventory().countItem(Items.COOKED_BEEF);
+				assertTrue(beef >= 2, "Expected AskToGather(food) bridge to deliver 2 cooked beef, got " + beef);
+				assertTrue(executeCommand(server, player, "companion ask ask_for_item diamond 1") == 1,
+						"/companion ask command failed");
+				SoulMateMod.LOGGER.info("[Stage4GameTest] AskToGather bridge & /companion ask verified: beef={}", beef);
 			});
 
 			// === STAGE 1 REGRESSION: FollowOwner + /companion recall ===
@@ -367,6 +465,28 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 			CompanionEntity companion = WorldCompanionManager.get(server)
 					.findLoadedCompanion(server, player.getUUID()).orElse(null);
 			return companion != null && companion.taskQueue().activeTask().isEmpty();
+		}, timeoutTicks);
+	}
+
+	private static void waitForRequestCompleted(TestSingleplayerContext singleplayer, int timeoutTicks) {
+		singleplayer.getServer().waitFor(server -> {
+			ServerPlayer player = firstPlayer(server);
+			if (player == null) {
+				return false;
+			}
+			CompanionEntity companion = WorldCompanionManager.get(server)
+					.findLoadedCompanion(server, player.getUUID()).orElse(null);
+			return companion != null && companion.requestQueue().activeRequest().isPresent();
+		}, 60);
+
+		singleplayer.getServer().waitFor(server -> {
+			ServerPlayer player = firstPlayer(server);
+			if (player == null) {
+				return false;
+			}
+			CompanionEntity companion = WorldCompanionManager.get(server)
+					.findLoadedCompanion(server, player.getUUID()).orElse(null);
+			return companion != null && companion.requestQueue().activeRequest().isEmpty();
 		}, timeoutTicks);
 	}
 

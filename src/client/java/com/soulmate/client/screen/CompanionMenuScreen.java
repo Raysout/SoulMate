@@ -1,11 +1,13 @@
 package com.soulmate.client.screen;
 
+import com.soulmate.api.request.CompanionRequestHandler;
 import com.soulmate.api.task.CompanionTaskDefinition;
 import com.soulmate.api.task.TaskParamSpec;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.network.CancelTaskC2SPayload;
 import com.soulmate.network.IssueTaskC2SPayload;
 import com.soulmate.network.SoulMateNetworking;
+import com.soulmate.network.SubmitRequestC2SPayload;
 import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -13,6 +15,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -20,26 +23,50 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Dynamic Companion Orders Menu (Registry-First: zero hardcoded task buttons!).
- * Automatically builds task list buttons and parameter inputs from {@link com.soulmate.registry.CompanionTaskRegistry}.
+ * Dynamic Companion Interaction Menu with Registry-First tabs:
+ * <ul>
+ *   <li><b>Orders</b> — built from {@link com.soulmate.registry.CompanionTaskRegistry}</li>
+ *   <li><b>Ask</b> («Попросить») — built from {@link com.soulmate.registry.RequestHandlerRegistry}</li>
+ * </ul>
+ * Zero hardcoded action buttons: registering a task or request handler automatically exposes it here.
  */
 public final class CompanionMenuScreen extends Screen {
+	public enum Tab {
+		ORDERS,
+		ASK
+	}
+
 	private final ProfileComponent profile;
-	private final String activeTaskSummary;
+	private final String activeSummary;
 	private final int inventoryItemCount;
 	private final List<CompanionTaskDefinition> tasks;
+	private final List<CompanionRequestHandler> requests;
 
+	private Tab activeTab = Tab.ORDERS;
 	private int selectedTaskIndex = 0;
+	private int selectedRequestIndex = 0;
 	private final Map<String, EditBox> paramInputs = new LinkedHashMap<>();
 	private final List<String> paramLabels = new ArrayList<>();
 	private final List<Integer> paramLabelY = new ArrayList<>();
 
-	public CompanionMenuScreen(ProfileComponent profile, String activeTaskSummary, int inventoryItemCount) {
-		super(Component.literal(profile.name() + " — Orders"));
+	public CompanionMenuScreen(ProfileComponent profile, String activeSummary, int inventoryItemCount) {
+		super(Component.literal(profile.name() + " — Companion Menu"));
 		this.profile = profile;
-		this.activeTaskSummary = activeTaskSummary != null ? activeTaskSummary : "Idle";
+		this.activeSummary = activeSummary != null ? activeSummary : "Idle";
 		this.inventoryItemCount = inventoryItemCount;
 		this.tasks = SoulMateRegistriesImpl.instance().tasks().all();
+		this.requests = SoulMateRegistriesImpl.instance().requests().all();
+	}
+
+	public void selectTab(Tab tab) {
+		if (tab != null && tab != this.activeTab) {
+			this.activeTab = tab;
+			rebuildWidgets();
+		}
+	}
+
+	public Tab activeTab() {
+		return activeTab;
 	}
 
 	@Override
@@ -50,49 +77,34 @@ public final class CompanionMenuScreen extends Screen {
 
 		int totalW = 340;
 		int leftX = (this.width - totalW) / 2;
-		int topY = Math.max(42, (this.height - 210) / 2);
+		int topY = Math.max(58, (this.height - 210) / 2);
 
-		// Left column: dynamic buttons for every registered task
+		// Top tab switcher
+		int tabY = topY - 26;
+		addRenderableWidget(Button.builder(
+						Component.literal((activeTab == Tab.ORDERS ? "[Orders]" : "Orders")),
+						btn -> selectTab(Tab.ORDERS))
+				.bounds(leftX, tabY, 166, 20)
+				.build());
+		addRenderableWidget(Button.builder(
+						Component.literal((activeTab == Tab.ASK ? "[Ask]" : "Ask")),
+						btn -> selectTab(Tab.ASK))
+				.bounds(leftX + 174, tabY, 166, 20)
+				.build());
+
 		int listW = 136;
-		int rowY = topY;
-		for (int i = 0; i < tasks.size(); i++) {
-			final int index = i;
-			CompanionTaskDefinition def = tasks.get(i);
-			String label = (i == selectedTaskIndex ? "> " : "") + def.displayName();
-			addRenderableWidget(Button.builder(Component.literal(label), btn -> selectTask(index))
-					.bounds(leftX, rowY, listW, 20)
-					.build());
-			rowY += 24;
-		}
-
-		// Right column: dynamic parameter EditBoxes for the selected task
 		int detailX = leftX + listW + 14;
 		int detailW = totalW - listW - 14;
-		int detailY = topY + 28;
 
-		if (!tasks.isEmpty()) {
-			CompanionTaskDefinition selected = tasks.get(selectedTaskIndex);
-			List<TaskParamSpec> params = selected.parameters();
-			for (int i = 0; i < params.size(); i++) {
-				TaskParamSpec spec = params.get(i);
-				paramLabels.add(spec.name() + " (" + spec.type().name().toLowerCase() + ")");
-				paramLabelY.add(detailY);
-				EditBox box = new EditBox(this.font, detailX, detailY + 12, detailW, 18, Component.literal(spec.name()));
-				box.setMaxLength(96);
-				box.setValue(spec.defaultValue());
-				addRenderableWidget(box);
-				paramInputs.put(spec.name(), box);
-				detailY += 36;
-			}
-
-			addRenderableWidget(Button.builder(Component.literal("Start Order"), btn -> issueSelectedOrder())
-					.bounds(detailX, Math.max(detailY + 4, topY + 114), detailW, 22)
-					.build());
+		if (activeTab == Tab.ORDERS) {
+			buildOrdersTab(leftX, topY, listW, detailX, detailW);
+		} else {
+			buildAskTab(leftX, topY, listW, detailX, detailW);
 		}
 
 		// Bottom action bar
 		int bottomY = topY + 150;
-		addRenderableWidget(Button.builder(Component.literal("Cancel Order"), btn -> cancelOrder())
+		addRenderableWidget(Button.builder(Component.literal("Cancel Active"), btn -> cancelOrder())
 				.bounds(leftX, bottomY, 110, 20)
 				.build());
 		addRenderableWidget(Button.builder(Component.literal("Customize..."), btn -> openCustomize())
@@ -103,6 +115,62 @@ public final class CompanionMenuScreen extends Screen {
 				.build());
 	}
 
+	private void buildOrdersTab(int leftX, int topY, int listW, int detailX, int detailW) {
+		int rowY = topY;
+		for (int i = 0; i < tasks.size(); i++) {
+			final int index = i;
+			CompanionTaskDefinition def = tasks.get(i);
+			String label = (i == selectedTaskIndex ? "> " : "") + def.displayName();
+			addRenderableWidget(Button.builder(Component.literal(label), btn -> selectTask(index))
+					.bounds(leftX, rowY, listW, 20)
+					.build());
+			rowY += 24;
+		}
+		if (!tasks.isEmpty()) {
+			CompanionTaskDefinition selected = tasks.get(selectedTaskIndex);
+			int detailY = buildParamInputs(selected.parameters(), detailX, topY + 28, detailW);
+			addRenderableWidget(Button.builder(Component.literal("Start Order"), btn -> issueSelectedOrder())
+					.bounds(detailX, Math.max(detailY + 4, topY + 114), detailW, 22)
+					.build());
+		}
+	}
+
+	private void buildAskTab(int leftX, int topY, int listW, int detailX, int detailW) {
+		int rowY = topY;
+		for (int i = 0; i < requests.size(); i++) {
+			final int index = i;
+			CompanionRequestHandler handler = requests.get(i);
+			String label = (i == selectedRequestIndex ? "> " : "") + handler.displayName();
+			addRenderableWidget(Button.builder(Component.literal(label), btn -> selectRequest(index))
+					.bounds(leftX, rowY, listW, 20)
+					.build());
+			rowY += 24;
+		}
+		if (!requests.isEmpty()) {
+			CompanionRequestHandler selected = requests.get(selectedRequestIndex);
+			int detailY = buildParamInputs(selected.parameters(), detailX, topY + 28, detailW);
+			addRenderableWidget(Button.builder(Component.literal("Ask Companion"), btn -> submitSelectedRequest())
+					.bounds(detailX, Math.max(detailY + 4, topY + 114), detailW, 22)
+					.build());
+		}
+	}
+
+	private int buildParamInputs(List<TaskParamSpec> params, int detailX, int startY, int detailW) {
+		int y = startY;
+		for (int i = 0; i < params.size(); i++) {
+			TaskParamSpec spec = params.get(i);
+			paramLabels.add(spec.name() + " (" + spec.type().name().toLowerCase() + ")");
+			paramLabelY.add(y);
+			EditBox box = new EditBox(this.font, detailX, y + 12, detailW, 18, Component.literal(spec.name()));
+			box.setMaxLength(96);
+			box.setValue(spec.defaultValue());
+			addRenderableWidget(box);
+			paramInputs.put(spec.name(), box);
+			y += 36;
+		}
+		return y;
+	}
+
 	private void selectTask(int index) {
 		if (index >= 0 && index < tasks.size() && index != selectedTaskIndex) {
 			selectedTaskIndex = index;
@@ -110,18 +178,41 @@ public final class CompanionMenuScreen extends Screen {
 		}
 	}
 
-	private void issueSelectedOrder() {
-		if (tasks.isEmpty()) {
-			return;
+	private void selectRequest(int index) {
+		if (index >= 0 && index < requests.size() && index != selectedRequestIndex) {
+			selectedRequestIndex = index;
+			rebuildWidgets();
 		}
-		CompanionTaskDefinition selected = tasks.get(selectedTaskIndex);
+	}
+
+	private Map<String, String> collectParams() {
 		Map<String, String> params = new LinkedHashMap<>();
 		for (Map.Entry<String, EditBox> entry : paramInputs.entrySet()) {
 			params.put(entry.getKey(), entry.getValue().getValue());
 		}
+		return params;
+	}
+
+	private void issueSelectedOrder() {
+		if (tasks.isEmpty()) {
+			return;
+		}
+		Identifier taskId = tasks.get(selectedTaskIndex).id();
 		if (ClientPlayNetworking.canSend(IssueTaskC2SPayload.TYPE)) {
 			ClientPlayNetworking.send(new IssueTaskC2SPayload(
-					SoulMateNetworking.PROTOCOL_VERSION, selected.id(), params));
+					SoulMateNetworking.PROTOCOL_VERSION, taskId, collectParams()));
+		}
+		onClose();
+	}
+
+	private void submitSelectedRequest() {
+		if (requests.isEmpty()) {
+			return;
+		}
+		Identifier reqId = requests.get(selectedRequestIndex).id();
+		if (ClientPlayNetworking.canSend(SubmitRequestC2SPayload.TYPE)) {
+			ClientPlayNetworking.send(new SubmitRequestC2SPayload(
+					SoulMateNetworking.PROTOCOL_VERSION, reqId, collectParams()));
 		}
 		onClose();
 	}
@@ -145,19 +236,28 @@ public final class CompanionMenuScreen extends Screen {
 
 		int totalW = 340;
 		int leftX = (this.width - totalW) / 2;
-		int topY = Math.max(42, (this.height - 210) / 2);
+		int topY = Math.max(58, (this.height - 210) / 2);
 		int detailX = leftX + 150;
 
-		graphics.centeredText(this.font, this.title, this.width / 2, topY - 26, 0xFFFFFFFF);
-		String statusLine = "Status: " + activeTaskSummary + "  |  Bag: " + inventoryItemCount + " item(s)";
-		graphics.centeredText(this.font, statusLine, this.width / 2, topY - 12, 0xFFBBBBBB);
+		graphics.centeredText(this.font, this.title, this.width / 2, topY - 52, 0xFFFFFFFF);
+		String statusLine = "Status: " + activeSummary + "  |  Bag: " + inventoryItemCount + " item(s)";
+		graphics.centeredText(this.font, statusLine, this.width / 2, topY - 40, 0xFFBBBBBB);
 
-		if (!tasks.isEmpty()) {
-			CompanionTaskDefinition selected = tasks.get(selectedTaskIndex);
-			graphics.text(this.font, selected.displayName(), detailX, topY, 0xFFFFE080);
-			String shortDesc = selected.description().length() > 38
-					? selected.description().substring(0, 38) + "..."
-					: selected.description();
+		String selTitle = "";
+		String selDesc = "";
+		if (activeTab == Tab.ORDERS && !tasks.isEmpty()) {
+			CompanionTaskDefinition sel = tasks.get(selectedTaskIndex);
+			selTitle = sel.displayName();
+			selDesc = sel.description();
+		} else if (activeTab == Tab.ASK && !requests.isEmpty()) {
+			CompanionRequestHandler sel = requests.get(selectedRequestIndex);
+			selTitle = sel.displayName();
+			selDesc = sel.description();
+		}
+
+		if (!selTitle.isEmpty()) {
+			graphics.text(this.font, selTitle, detailX, topY, 0xFFFFE080);
+			String shortDesc = selDesc.length() > 38 ? selDesc.substring(0, 38) + "..." : selDesc;
 			graphics.text(this.font, shortDesc, detailX, topY + 12, 0xFFCCCCCC);
 		}
 

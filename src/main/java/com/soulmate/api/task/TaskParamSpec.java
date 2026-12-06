@@ -35,6 +35,10 @@ public record TaskParamSpec(
 		return new TaskParamSpec(name, ParamType.BLOCK_OR_TAG, defaultVal, 0, 0, description);
 	}
 
+	public static TaskParamSpec string(String name, String defaultVal, String description) {
+		return new TaskParamSpec(name, ParamType.STRING, defaultVal, 0, 0, description);
+	}
+
 	public String normalize(String raw) {
 		String trimmed = raw != null ? raw.trim() : "";
 		if (trimmed.isEmpty()) {

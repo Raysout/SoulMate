@@ -1,6 +1,7 @@
 package com.soulmate.api.event;
 
 import com.soulmate.api.CompanionView;
+import com.soulmate.api.request.RequestInstance;
 import com.soulmate.api.task.TaskInstance;
 
 import java.util.List;
@@ -18,6 +19,7 @@ public final class SoulMateEvents {
 	private static final List<BiConsumer<CompanionView, TaskInstance>> TASK_STARTED = new CopyOnWriteArrayList<>();
 	private static final List<BiConsumer<CompanionView, TaskInstance>> TASK_COMPLETED = new CopyOnWriteArrayList<>();
 	private static final List<BiConsumer<CompanionView, TaskInstance>> TASK_FAILED = new CopyOnWriteArrayList<>();
+	private static final List<BiConsumer<CompanionView, RequestInstance>> REQUEST_HANDLED = new CopyOnWriteArrayList<>();
 
 	private SoulMateEvents() {
 	}
@@ -40,6 +42,10 @@ public final class SoulMateEvents {
 
 	public static void onTaskFailed(BiConsumer<CompanionView, TaskInstance> listener) {
 		TASK_FAILED.add(Objects.requireNonNull(listener, "listener"));
+	}
+
+	public static void onRequestHandled(BiConsumer<CompanionView, RequestInstance> listener) {
+		REQUEST_HANDLED.add(Objects.requireNonNull(listener, "listener"));
 	}
 
 	public static void fireCompanionSpawned(CompanionView view) {
@@ -69,6 +75,12 @@ public final class SoulMateEvents {
 	public static void fireTaskFailed(CompanionView view, TaskInstance task) {
 		for (BiConsumer<CompanionView, TaskInstance> listener : TASK_FAILED) {
 			listener.accept(view, task);
+		}
+	}
+
+	public static void fireRequestHandled(CompanionView view, RequestInstance request) {
+		for (BiConsumer<CompanionView, RequestInstance> listener : REQUEST_HANDLED) {
+			listener.accept(view, request);
 		}
 	}
 }

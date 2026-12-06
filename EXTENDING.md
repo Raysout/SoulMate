@@ -61,7 +61,57 @@ public final class GatherLootTask {
 
 ---
 
-## 2. Как добавить свои голоса (без кода и без модов)
+## 2. Как добавить новый сценарий «Попросить» (`CompanionRequestHandler`) за 5 минут
+
+В отличие от жёстких приказов (`Orders`), сценарии **«Попросить»** (`Requests`) оценивают текущий контекст Друга и могут:
+- мгновенно выполнить просьбу (`RequestResult.fulfilled(...)`);
+- вежливо отказать с подсказкой (`RequestResult.declined(...)` / `declinedWithSuggestion(...)`);
+- запустить срочное BT-поддерево в ветке `ActiveRequest` с приоритетом `200` (`RequestResult.asyncSubtree(...)`), прерывающее нижние приказы с вызовом `onStop()`;
+- поставить обычный приказ в очередь (`ctx.companion().enqueueOrder(...)` — мост `Request -> TaskQueue`).
+
+Любой обработчик в `RequestHandlerRegistry` **автоматически** появляется на вкладке **Ask** в `CompanionMenuScreen`, в команде `/companion ask` и в схеме инструментов для ИИ.
+
+### Шаг 1. Создай класс, реализующий `CompanionRequestHandler`
+```java
+package com.example.myaddon;
+
+import com.soulmate.api.appearance.VoiceEvent;
+import com.soulmate.api.request.CompanionRequestHandler;
+import com.soulmate.api.request.RequestContext;
+import com.soulmate.api.request.RequestResult;
+import com.soulmate.api.task.TaskParamSpec;
+import net.minecraft.resources.Identifier;
+
+import java.util.List;
+
+public final class AskStatusRequest implements CompanionRequestHandler {
+	public static final Identifier ID = Identifier.fromNamespaceAndPath("myaddon", "ask_status");
+
+	@Override public Identifier id() { return ID; }
+	@Override public String displayName() { return "Check Health"; }
+	@Override public String description() { return "Ask how your companion is feeling right now."; }
+	@Override public List<TaskParamSpec> parameters() { return List.of(); }
+
+	@Override
+	public RequestResult evaluate(RequestContext ctx) {
+		float hp = ctx.companion().health();
+		int bag = ctx.companion().inventoryItemCount();
+		return RequestResult.fulfilled(
+				"I'm at " + Math.round(hp) + " HP with " + bag + " items in my bag!",
+				VoiceEvent.GREETING);
+	}
+}
+```
+
+### Шаг 2. Зарегистрируй обработчик
+- Внутри SoulMate — `registries.registerRequestHandler(new AskStatusRequest());` в `SoulMateCoreAddon.java`.
+- В стороннем аддоне — внутри `SoulMateAddon.register(SoulMateRegistries)`.
+
+Править `CompanionMenuScreen`, пакеты или `CompanionEntity` не нужно!
+
+---
+
+## 3. Как добавить свои голоса (без кода и без модов)
 
 1. Открой папку `config/soulmate/voices/` в директории игры.
 2. Создай подпапку с именем пака в нижнем регистре, например: `config/soulmate/voices/my_voice/`.
@@ -82,7 +132,7 @@ public final class GatherLootTask {
 
 ---
 
-## 3. Как написать внешний аддон к SoulMate (`soulmate_addon`)
+## 4. Как написать внешний аддон к SoulMate (`soulmate_addon`)
 
 1. В `fabric.mod.json` твоего мода объяви entrypoint `"soulmate_addon"`:
    ```json
@@ -98,6 +148,7 @@ public final class GatherLootTask {
        @Override
        public void register(SoulMateRegistries registries) {
            registries.registerTask(GatherLootTask.definition());
+           registries.registerRequestHandler(new AskStatusRequest());
            // Можно также регистрировать:
            // registries.registerBehaviorBranch(new BehaviorBranch(id, 250, MyBranch::new));
            // registries.registerSensor(new MySensor());
@@ -107,5 +158,5 @@ public final class GatherLootTask {
    }
    ```
 3. Используй только публичный пакет `com.soulmate.api.*` и всегда указывай свой namespace (`myaddon:...`).
-4. Подписывайся на жизненный цикл через `SoulMateEvents` (`onCompanionSpawned`, `onCompanionDied`, `onTaskStarted`, `onTaskCompleted`, `onTaskFailed`).
+4. Подписывайся на жизненный цикл через `SoulMateEvents` (`onCompanionSpawned`, `onCompanionDied`, `onTaskStarted`, `onTaskCompleted`, `onTaskFailed`, `onRequestHandled`).
 5. Для добавления совместимых с Другом съедобных предметов из других модов расширяй датапак-тег `data/soulmate/tags/item/companion_edible.json`.

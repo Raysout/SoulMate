@@ -1,7 +1,7 @@
 # STATUS — Текущий статус разработки SoulMate
 
 **Последнее обновление:** 2026-12-06  
-**Текущий этап:** Этап 3 завершён → готов к переходу на **Этап 4**
+**Текущий этап:** Этап 4 завершён → готов к переходу на **Этап 5**
 
 ---
 
@@ -13,28 +13,26 @@
 | **1** | Ядро BT + Thin Entity + Персистентность | **Завершён** | Да (`runClientGameTest` + JUnit 5) |
 | **2** | Онбординг, Профиль, Пол, Свои голоса, Скины | **Завершён** | Да (`runClientGameTest` + скриншоты + хотфиксы) |
 | **3** | Система приказов (`CompanionTaskRegistry`) + 3 действия | **Завершён** | Да (`runClientGameTest` + скриншот UI + 16 JUnit 5) |
-| **4** | Функция «Попросить» (`RequestHandlerRegistry`) | Не начат | — |
+| **4** | Функция «Попросить» (`RequestHandlerRegistry`) | **Завершён** | Да (`runClientGameTest` + скриншот вкладки Ask + 20 JUnit 5) |
 | **5** | Ветка навыков (`SkillRegistry`, data-driven) | Не начат | — |
 | **6** | Чат + легковесный ИИ + `IntentBridge` | Не начат | — |
 | **7** | Оптимизация, аудит расширяемости, финализация | Не начат | — |
 
 ---
 
-## Что реально проверено на Этапе 3
-- **JUnit 5 (`.\gradlew.bat build`):** 16 тестов (включая 5 новых в `Stage3OrdersTest`: `CompanionTaskRegistry` + клампинг параметров + AI Tool Schema, точный обход объёма `BudgetedScanCursor`, `BreakBlockNode` с `deltaTicks` и сбросом трещин в `onStop()`, динамическая сборка и отмена в `ActiveTaskBranchNode`, FIFO-очередь `TaskQueueComponent`).
+## Что реально проверено на Этапе 4
+- **JUnit 5 (`.\gradlew.bat build`):** 20 тестов (включая 4 новых в `Stage4RequestsTest`: регистрация/клампинг/AI-схема `RequestHandlerRegistry`, отказ и передача предмета в `AskForItemRequest`, прерывание `ActiveTask` (300) приоритетной веткой `ActiveRequest` (200) с вызовом `onStop()` и `deltaTicks` в `CoverOwnerNode`, мост `AskToGatherRequest -> TaskQueue`).
 - **Реальный клиент Minecraft 26.3 (`.\gradlew.bat runClientGameTest`):**
-  - Инициализация 4 веток BT (`survival`, `active_task`, `follow_owner`, `idle_look_around`), 1 сенсора и 3 приказов через `soulmate_addon`.
-  - Открытие `CompanionMenuScreen` по `/companion menu` — визуально проверено по скриншоту `0001_stage3_orders_menu.png` (все 3 приказа и поля параметров построены динамически из `CompanionTaskRegistry`).
-  - `ChopWoodTask`: срубил 2 естественных бревна, передал игроку (`ownerLogs=2`), деревянная постройка игрока без естественной листвы осталась целой (`houseIntact=true`).
-  - `FindFoodTask`: собрал и передал игроку 3 яблока (`ownerApples=3`).
-  - `MineBlocksTask`: авто-экипировал железную кирку, добыл 2 блока `minecraft:stone` и передал 2 булыжника (`ownerCobble=2`).
-  - `CancelTask`: мгновенно отменил активный приказ и освободил BT.
-  - Регрессия Этапов 1–2 и перезаход в сейв: `uuid`, профиль `Luna` сохраняются, `count=1`, 0 ошибок мода в логах.
+  - Инициализация 5 веток BT (`survival`, `active_request`, `active_task`, `follow_owner`, `idle_look_around`), 3 приказов и 3 обработчиков «Попросить» через `soulmate_addon`.
+  - Визуально проверены скриншоты обеих вкладок `CompanionMenuScreen`: `0001_stage3_orders_menu.png` (`[Orders]`) и `0002_stage4_ask_menu.png` (`[Ask]`) — кнопки и поля параметров строятся динамически из реестров без наложений.
+  - `AskForItemRequest`: при отсутствии предмета (`minecraft:diamond`) вежливо отказал без зависания; при наличии 4 хлеба в сумке подошёл и отдал 2 владельцу (`ownerBread=2`, `bagBread=2`).
+  - `AskForHelpRequest`: подбежал к владельцу (`distSq=2.83`) и корректно завершил прикрытие.
+  - `AskToGatherRequest`: отработал мост `Request -> TaskQueue -> FindFoodTask`, доставив `beef=2`; проверена команда `/companion ask`.
+  - Регрессия Этапов 1–3 и перезаход в мир (`count=1`, 0 ошибок мода в логах).
 
 ## Что осталось непроверенным / ограничения
-- В `ClientGameTest` для `FindFoodTask` проверен приоритет #1 (выпавшая еда); сбор спелых культур с посадкой (приоритет #2) и охота на диких животных без заборов (приоритет #3) реализованы в `CompanionWorldOps`, но ещё не проверялись отдельными сценариями в GameTest.
-- Ветка `SurvivalNode` (побег из лавы / поедание еды при низком HP) реализована и зарегистрирована (приоритет 100), но требует отдельного сценария проверки уроном/лавой на Этапе 7.
-- Открытие `CompanionMenuScreen` по ПКМ по Другу (`mobInteract`) реализовано на сервере с проверкой владельца; в GameTest проверялось через `/companion menu`.
+- Сценарий `CoverOwnerNode` против реального враждебного моба (`Enemy` / `Zombie`) проверен на уровне кода (`CompanionWorldOps.assistOwnerAgainstHostiles`), но в реальном клиенте `AskForHelpRequest` тестировался в мирной зоне (без спавна врага) — добавить боевую проверку на Этапе 7.
+- Прошлые ограничения Этапа 3 (спелые культуры/дикие животные в `FindFoodTask`, сценарий `SurvivalNode` с лавой/уроном, прямое открытие по ПКМ `mobInteract`) также запланированы на комплексную проверку Этапа 7.
 
 ## Следующий шаг
-Переход к **Этапу 4** из `ROADMAP.md`: система мягких контекстных просьб **«Попросить» (`RequestHandlerRegistry`)**, 3 эталонных сценария (`AskForItemRequest`, `AskForHelpRequest`, `AskToGatherRequest`), приоритетная ветка `ActiveRequest` (приоритет 200), вкладка «Попросить» в `CompanionMenuScreen` и дополнение `EXTENDING.md`.
+Переход к **Этапу 5** из `ROADMAP.md`: data-driven **ветка навыков (`SkillRegistry`, `SkillEventBus`, `SkillComponent`, `SkillModifierQuery`, `SkillTreeScreen`)**, прокачиваемая совместными действиями игрока и Друга и измеримо влияющая на BT-задачи.

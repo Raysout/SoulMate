@@ -182,12 +182,14 @@ src/client/java/com/soulmate/client/      // Строго клиентский �
 ### Зарегистрированные точки расширения
 - **Fabric entrypoint `"soulmate_addon"`** → `com.soulmate.api.SoulMateAddon` (встроенный `com.soulmate.core.SoulMateCoreAddon` использует те же публичные контракты — dogfooding).
 - **Публичные интерфейсы `com.soulmate.api.*`:**
-  - `CompanionView`, `SoulMateRegistries`, `SoulMateEvents` (`onCompanionSpawned`, `onCompanionDied`, `onTaskStarted`, `onTaskCompleted`, `onTaskFailed`)
+  - `CompanionView`, `SoulMateRegistries`, `SoulMateEvents` (`onCompanionSpawned`, `onCompanionDied`, `onTaskStarted`, `onTaskCompleted`, `onTaskFailed`, `onRequestHandled`)
   - `bt`: `BtNode`, `BtContext`, `BtBlackboard`, `MemoryKey<T>`, `BehaviorBranch`, `CompanionSensor`, `BlockPos3i`, `BudgetedScanCursor`, `FoodTarget`
   - `task`: `CompanionTaskDefinition`, `TaskParamSpec`, `TaskInstance`
+  - `request`: `CompanionRequestHandler`, `RequestContext`, `RequestInstance`, `RequestResult`, `ActiveRequest`
   - `appearance`: `GenderProfile`, `VoicePack`, `VoiceEvent`, `SkinModelType`, `SkinRef`, `SkinSource`
 - **Реестр `BehaviorBranchRegistry`:**
   - `soulmate:survival` (приоритет `100`, `SurvivalNode`)
+  - `soulmate:active_request` (приоритет `200`, `ActiveRequestBranchNode`)
   - `soulmate:active_task` (приоритет `300`, `ActiveTaskBranchNode`)
   - `soulmate:follow_owner` (приоритет `400`, `FollowOwnerNode`)
   - `soulmate:idle_look_around` (приоритет `500`, `IdleLookAroundNode`)
@@ -195,10 +197,14 @@ src/client/java/com/soulmate/client/      // Строго клиентский �
   - `soulmate:chop_wood` (`ChopWoodTask`, анти-грифинг по `#minecraft:logs` + естественная листва)
   - `soulmate:find_food` (`FindFoodTask`, приоритеты: выпавшая еда → спелые культуры с посадкой → дикие животные без заборов/имени)
   - `soulmate:mine_blocks` (`MineBlocksTask`, блок или `#тег` + проверка тира инструмента)
+- **Реестр `RequestHandlerRegistry` (система мягких просьб «Попросить» для UI + BT + AI Tool Schema):**
+  - `soulmate:ask_for_item` (`AskForItemRequest` — делится предметом/едой из инвентаря Друга или вежливо отказывает с подсказкой)
+  - `soulmate:ask_for_help` (`AskForHelpRequest` — срочно подбегает на приоритете `200` и прикрывает владельца от врагов)
+  - `soulmate:ask_to_gather` (`AskToGatherRequest` — вежливый мост `Request -> TaskQueue`)
 - **Реестр `SensorRegistry`:** `soulmate:owner_sensor` (интервал `4` тика, `OwnerSensor`).
 - **Реестр `GenderProfileRegistry`:** `soulmate:male` (WIDE), `soulmate:female` (SLIM, `femaleModel=true`).
 - **Реестр `VoicePackRegistry`:** встроенные `soulmate:voice_male_default` / `soulmate:voice_female_default` + авто-сканирование пользовательских паков в `config/soulmate/voices/<pack_id>/`.
 - **Реестр `SkinSourceRegistry`:** `soulmate:preset`, `soulmate:file` (валидируемый PNG ≤ 24 КБ по SHA-256), `soulmate:player`.
 - **Датапак-теги:** `#soulmate:companion_edible` (`data/soulmate/tags/item/companion_edible.json`).
 - **Клиентский реестр `CompanionVisualLayerRegistry`:** `soulmate:builtin_female_chest` (`BuiltinFemaleChestLayer`) + условный `soulmate:wildfire_gender_compat`.
-- **Сетевые пакеты (`PROTOCOL_VERSION = 1`):** `open_onboarding`, `open_menu`, `profile_sync`, `save_profile`, `upload_skin` (≤ 24 КБ), `request_skin`, `skin_data`, `play_voice`, `issue_task`, `cancel_task`.
+- **Сетевые пакеты (`PROTOCOL_VERSION = 1`):** `open_onboarding`, `open_menu`, `profile_sync`, `save_profile`, `upload_skin` (≤ 24 КБ), `request_skin`, `skin_data`, `play_voice`, `issue_task`, `cancel_task`, `submit_request`.

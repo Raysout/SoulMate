@@ -8,6 +8,8 @@ import com.soulmate.SoulMateMod;
 import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
 import com.soulmate.ai.bt.engine.BtDebugger;
 import com.soulmate.api.appearance.VoicePack;
+import com.soulmate.api.request.CompanionRequestHandler;
+import com.soulmate.api.task.TaskParamSpec;
 import com.soulmate.core.audio.CustomVoicePackLoader;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.entity.CompanionEntity;
@@ -38,6 +40,16 @@ public final class CompanionCommands {
 				.then(Commands.literal("menu").executes(CompanionCommands::runMenu))
 				.then(Commands.literal("cancel").executes(CompanionCommands::runCancel))
 				.then(Commands.literal("voices").executes(CompanionCommands::runVoices))
+				.then(Commands.literal("ask")
+						.then(Commands.argument("requestId", StringArgumentType.string())
+								.executes(ctx -> runAsk(ctx, null, null))
+								.then(Commands.argument("arg1", StringArgumentType.string())
+										.executes(ctx -> runAsk(ctx, StringArgumentType.getString(ctx, "arg1"), null))
+										.then(Commands.argument("arg2", StringArgumentType.string())
+												.executes(ctx -> runAsk(
+														ctx,
+														StringArgumentType.getString(ctx, "arg1"),
+														StringArgumentType.getString(ctx, "arg2")))))))
 				.then(Commands.literal("task")
 						.then(Commands.argument("taskId", StringArgumentType.string())
 								.executes(ctx -> runTask(ctx, null, null))
@@ -80,6 +92,8 @@ public final class CompanionCommands {
 			long gameTime = companion.level().getGameTime();
 			sb.append("  Active Task: ").append(companion.taskQueue().activeTask()
 					.map(t -> t.taskId() + " " + t.params()).orElse("none"))
+					.append(" | Request: ").append(companion.requestQueue().activeRequest()
+							.map(r -> r.instance().requestId().toString()).orElse("none"))
 					.append(" | Bag: ").append(companion.inventory().countTotalItems()).append(" item(s)\n");
 			sb.append("  Active Branch: ").append(dbg.activeBranchId()).append(" (").append(dbg.activeNodeName()).append(")\n");
 			sb.append("  Status: ").append(dbg.lastStatus())
@@ -177,6 +191,37 @@ public final class CompanionCommands {
 			return 0;
 		}
 		return 1;
+	}
+
+	private static int runAsk(CommandContext<CommandSourceStack> ctx, String arg1, String arg2) {
+		ServerPlayer player = ctx.getSource().getPlayer();
+		if (player == null) {
+			return 0;
+		}
+		String rawId = StringArgumentType.getString(ctx, "requestId").trim();
+		Identifier reqId = rawId.indexOf(':') >= 0 ? Identifier.tryParse(rawId) : SoulMateMod.id(rawId);
+		if (reqId == null) {
+			ctx.getSource().sendFailure(Component.literal("[SoulMate] Invalid request ID: " + rawId));
+			return 0;
+		}
+		Optional<CompanionRequestHandler> handlerOpt = SoulMateRegistriesImpl.instance().requests().get(reqId);
+		if (handlerOpt.isEmpty()) {
+			ctx.getSource().sendFailure(Component.literal("[SoulMate] Unknown request: " + reqId));
+			return 0;
+		}
+		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).ensureCompanionForPlayer(player);
+		if (companion == null) {
+			return 0;
+		}
+		Map<String, String> params = new HashMap<>();
+		List<TaskParamSpec> specs = handlerOpt.get().parameters();
+		if (arg1 != null && !specs.isEmpty()) {
+			params.put(specs.get(0).name(), arg1);
+		}
+		if (arg2 != null && specs.size() > 1) {
+			params.put(specs.get(1).name(), arg2);
+		}
+		return companion.submitRequest(player, reqId, params).isPresent() ? 1 : 0;
 	}
 
 	private static int runVoices(CommandContext<CommandSourceStack> ctx) {

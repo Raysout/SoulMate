@@ -6,6 +6,7 @@ import com.soulmate.api.appearance.SkinSource;
 import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.api.bt.CompanionSensor;
+import com.soulmate.api.request.CompanionRequestHandler;
 import com.soulmate.api.task.CompanionTaskDefinition;
 
 public final class SoulMateRegistriesImpl implements SoulMateRegistries {
@@ -17,6 +18,7 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 	private final VoicePackRegistry voicePacks = new VoicePackRegistry();
 	private final SkinSourceRegistry skinSources = new SkinSourceRegistry();
 	private final CompanionTaskRegistry tasks = new CompanionTaskRegistry();
+	private final RequestHandlerRegistry requests = new RequestHandlerRegistry();
 
 	public static SoulMateRegistriesImpl instance() {
 		return INSTANCE;
@@ -52,6 +54,11 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 		tasks.register(taskDefinition);
 	}
 
+	@Override
+	public void registerRequestHandler(CompanionRequestHandler requestHandler) {
+		requests.register(requestHandler);
+	}
+
 	public BehaviorBranchRegistry behaviorBranches() {
 		return behaviorBranches;
 	}
@@ -74,5 +81,9 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 
 	public CompanionTaskRegistry tasks() {
 		return tasks;
+	}
+
+	public RequestHandlerRegistry requests() {
+		return requests;
 	}
 }

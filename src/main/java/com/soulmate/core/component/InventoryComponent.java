@@ -5,17 +5,24 @@ import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.util.SoulMateTags;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Persistent 27-slot companion inventory supporting item pickup, automatic tool selection,
@@ -186,6 +193,89 @@ public final class InventoryComponent {
 			}
 		}
 		return total;
+	}
+
+	public int countMatchingItems(String spec) {
+		int total = 0;
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack stack = slots.get(i);
+			if (!stack.isEmpty() && matchesItemSpec(stack, spec)) {
+				total += stack.getCount();
+			}
+		}
+		return total;
+	}
+
+	public int transferMatchingToOwner(ServerPlayer owner, String spec, int maxCount) {
+		int remaining = Math.max(1, maxCount);
+		int given = 0;
+		for (int i = 0; i < SIZE && remaining > 0; i++) {
+			ItemStack stack = slots.get(i);
+			if (stack.isEmpty() || !matchesItemSpec(stack, spec)) {
+				continue;
+			}
+			int take = Math.min(remaining, stack.getCount());
+			ItemStack toGive = stack.copyWithCount(take);
+			int before = toGive.getCount();
+			if (owner.getInventory().add(toGive)) {
+				stack.shrink(before);
+				if (stack.isEmpty()) {
+					slots.set(i, ItemStack.EMPTY);
+				}
+				given += before;
+				remaining -= before;
+			} else if (toGive.getCount() < before) {
+				int moved = before - toGive.getCount();
+				stack.shrink(moved);
+				if (stack.isEmpty()) {
+					slots.set(i, ItemStack.EMPTY);
+				}
+				given += moved;
+				remaining -= moved;
+			} else {
+				owner.level().addFreshEntity(new ItemEntity(
+						owner.level(), owner.getX(), owner.getY() + 0.5, owner.getZ(), toGive));
+				stack.shrink(before);
+				if (stack.isEmpty()) {
+					slots.set(i, ItemStack.EMPTY);
+				}
+				given += before;
+				remaining -= before;
+			}
+		}
+		return given;
+	}
+
+	public static boolean matchesItemSpec(ItemStack stack, String rawSpec) {
+		if (stack == null || stack.isEmpty()) {
+			return false;
+		}
+		String spec = rawSpec == null ? "" : rawSpec.trim().toLowerCase(Locale.ROOT);
+		if (spec.isEmpty() || spec.equals("any") || spec.equals("*")) {
+			return !isEquipmentOrTool(stack);
+		}
+		if (spec.equals("food") || spec.equals("edible")) {
+			return isEdible(stack);
+		}
+		if (spec.equals("wood") || spec.equals("logs")) {
+			return stack.is(ItemTags.LOGS);
+		}
+		if (spec.startsWith("#")) {
+			Identifier tagId = Identifier.tryParse(spec.substring(1));
+			if (tagId == null) {
+				return false;
+			}
+			TagKey<Item> tagKey = TagKey.create(Registries.ITEM, tagId);
+			return stack.is(tagKey);
+		}
+		Identifier itemKey = BuiltInRegistries.ITEM.getKey(stack.getItem());
+		Identifier parsed = spec.indexOf(':') >= 0
+				? Identifier.tryParse(spec)
+				: Identifier.tryParse("minecraft:" + spec);
+		if (parsed != null && itemKey.equals(parsed)) {
+			return true;
+		}
+		return itemKey.getPath().contains(spec);
 	}
 
 	public List<ItemStack> toList() {

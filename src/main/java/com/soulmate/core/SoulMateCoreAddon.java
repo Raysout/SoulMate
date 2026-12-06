@@ -1,6 +1,7 @@
 package com.soulmate.core;
 
 import com.soulmate.SoulMateMod;
+import com.soulmate.ai.bt.leaf.ActiveRequestBranchNode;
 import com.soulmate.ai.bt.leaf.ActiveTaskBranchNode;
 import com.soulmate.ai.bt.leaf.FollowOwnerNode;
 import com.soulmate.ai.bt.leaf.IdleLookAroundNode;
@@ -15,6 +16,9 @@ import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.core.audio.SoulMateSounds;
 import com.soulmate.core.component.ProfileComponent;
+import com.soulmate.feature.requests.AskForHelpRequest;
+import com.soulmate.feature.requests.AskForItemRequest;
+import com.soulmate.feature.requests.AskToGatherRequest;
 import com.soulmate.feature.tasks.ChopWoodTask;
 import com.soulmate.feature.tasks.FindFoodTask;
 import com.soulmate.feature.tasks.MineBlocksTask;
@@ -26,6 +30,7 @@ import com.soulmate.registry.SoulMateRegistriesImpl;
  */
 public final class SoulMateCoreAddon implements SoulMateAddon {
 	public static final int PRIORITY_SURVIVAL = 100;
+	public static final int PRIORITY_ACTIVE_REQUEST = 200;
 	public static final int PRIORITY_ACTIVE_TASK = 300;
 	public static final int PRIORITY_FOLLOW_OWNER = 400;
 	public static final int PRIORITY_IDLE = 500;
@@ -36,6 +41,8 @@ public final class SoulMateCoreAddon implements SoulMateAddon {
 
 		registries.registerBehaviorBranch(
 				new BehaviorBranch(SoulMateMod.id("survival"), PRIORITY_SURVIVAL, SurvivalNode::new));
+		registries.registerBehaviorBranch(
+				new BehaviorBranch(SoulMateMod.id("active_request"), PRIORITY_ACTIVE_REQUEST, ActiveRequestBranchNode::new));
 		registries.registerBehaviorBranch(
 				new BehaviorBranch(
 						SoulMateMod.id("active_task"),
@@ -50,6 +57,11 @@ public final class SoulMateCoreAddon implements SoulMateAddon {
 		registries.registerTask(ChopWoodTask.definition());
 		registries.registerTask(FindFoodTask.definition());
 		registries.registerTask(MineBlocksTask.definition());
+
+		// Reference soft contextual requests ("Ask" / Попросить)
+		registries.registerRequestHandler(new AskForItemRequest());
+		registries.registerRequestHandler(new AskForHelpRequest());
+		registries.registerRequestHandler(new AskToGatherRequest());
 
 		registries.registerVoicePack(new VoicePack(
 				ProfileComponent.VOICE_MALE_DEFAULT,

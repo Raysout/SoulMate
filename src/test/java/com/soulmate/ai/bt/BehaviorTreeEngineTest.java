@@ -24,11 +24,14 @@ import com.soulmate.api.bt.BtStatus;
 import com.soulmate.api.bt.BudgetedScanCursor;
 import com.soulmate.api.bt.FoodTarget;
 import com.soulmate.api.bt.MemoryKey;
+import com.soulmate.api.request.ActiveRequest;
 import com.soulmate.api.task.TaskInstance;
 import com.soulmate.registry.BehaviorBranchRegistry;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -200,6 +203,15 @@ public class BehaviorTreeEngineTest {
 		public int lastBreakStage = -99;
 		public boolean blockBroken = false;
 		public TaskInstance activeTask = null;
+		public ActiveRequest activeRequest = null;
+		public int matchingItemCount = 0;
+		public int transferredMatchingItems = 0;
+		public boolean hostileAssisted = false;
+		public Identifier lastEnqueuedTaskId = null;
+		public Map<String, String> lastEnqueuedTaskParams = Map.of();
+		public boolean enqueueAllowed = true;
+		public String lastCompletedRequestMsg = null;
+		public String lastFailedRequestMsg = null;
 
 		@Override public UUID companionUuid() { return companionUuid; }
 		@Override public UUID ownerUuid() { return ownerUuid; }
@@ -250,11 +262,48 @@ public class BehaviorTreeEngineTest {
 		@Override public boolean huntWildFoodTarget(int entityId) { return false; }
 		@Override public int pickupNearbyItems(double radius) { return 0; }
 		@Override public int offerCollectedItemsToOwner(int maxStacks) { return 0; }
-		@Override public int inventoryItemCount() { return 0; }
-		@Override public int edibleItemCount() { return 0; }
+		@Override public int inventoryItemCount() { return matchingItemCount; }
+		@Override public int edibleItemCount() { return matchingItemCount; }
+		@Override public int countMatchingItems(String spec) { return matchingItemCount; }
+
+		@Override
+		public int transferMatchingItemsToOwner(String spec, int maxCount) {
+			int give = Math.min(matchingItemCount, maxCount);
+			matchingItemCount -= give;
+			transferredMatchingItems += give;
+			return give;
+		}
+
+		@Override public boolean assistOwnerAgainstHostiles(double radius) { return hostileAssisted; }
 		@Override public Optional<TaskInstance> activeTask() { return Optional.ofNullable(activeTask); }
+
+		@Override
+		public boolean enqueueOrder(Identifier taskId, Map<String, String> params) {
+			if (!enqueueAllowed) {
+				return false;
+			}
+			lastEnqueuedTaskId = taskId;
+			lastEnqueuedTaskParams = params != null ? Map.copyOf(params) : Map.of();
+			activeTask = new TaskInstance(taskId, lastEnqueuedTaskParams, ownerUuid, 0L);
+			return true;
+		}
+
 		@Override public void completeActiveTask(String summary) { activeTask = null; }
 		@Override public void failActiveTask(String reason) { activeTask = null; }
+		@Override public Optional<ActiveRequest> activeRequest() { return Optional.ofNullable(activeRequest); }
+
+		@Override
+		public void completeActiveRequest(String summary) {
+			activeRequest = null;
+			lastCompletedRequestMsg = summary;
+		}
+
+		@Override
+		public void failActiveRequest(String reason) {
+			activeRequest = null;
+			lastFailedRequestMsg = reason;
+		}
+
 		@Override public void notifyOwner(String message) {}
 		@Override public void playVoice(VoiceEvent event) {}
 	}
