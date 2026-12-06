@@ -302,3 +302,7 @@
   - `CompanionNavigationService`: не сбрасывает текущий путь (`executor.clearPath()`) при старте нового поиска A*, чтобы Друг не тормозил на месте в середине шага.
   - `CompanionEntity`: скорость поворота `45°/тик` (нет ни ванильных 90°-рывков, ни орбит вокруг вейпойнта), `getMaxHeadYRot() = 65°`, плавный поворот плеч `yBodyRot` к цели взгляда в покое.
 - **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL`** (47 JUnit 5 тестов, полный прогон реального клиента, 0 ошибок мода).
+
+### Полировка A* #4: Привязка взгляда Друга к игроку / конечной точке маршрута
+- **По предложению пользователя:** в `CompanionNavigationService.tickSteering` добавлена 20 Hz привязка взгляда `updateDestinationGaze(level)` — при следовании взгляд держится на глазах владельца (`owner.getEyeY()`), при выполнении приказа — на конечной точке/блоке `activeGoal` (уступая приоритет ломаемому блоку, пока `executor.isActivelyBreaking()`), при этом `CompanionEntity.lookControl` ограничивает поворот шеи естественными `±65°` от корпуса.
+- **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL`** (47 JUnit 5 тестов, полный прогон реального клиента, 0 ошибок мода).

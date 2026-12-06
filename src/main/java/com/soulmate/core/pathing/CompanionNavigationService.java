@@ -33,6 +33,7 @@ public final class CompanionNavigationService {
 	private PathResult lastResult;
 	private double activeSpeed = 1.12;
 	private boolean activeAllowModifyTerrain = false;
+	private boolean trackingOwner = false;
 	private long lastPlanGameTime = Long.MIN_VALUE;
 	private long lastParticleGameTime = Long.MIN_VALUE;
 	private boolean pathDebugEnabled = false;
@@ -75,6 +76,9 @@ public final class CompanionNavigationService {
 				startJob(level, activeGoal, activeAllowModifyTerrain);
 			}
 		}
+		if (isActive() && !executor.isActivelyBreaking() && activeGoal != null) {
+			updateDestinationGaze(level);
+		}
 		if (pathDebugEnabled && executor.hasActivePath()) {
 			long now = level.getGameTime();
 			if (now - lastParticleGameTime >= PARTICLE_INTERVAL_TICKS) {
@@ -85,6 +89,15 @@ public final class CompanionNavigationService {
 	}
 
 	public PathStepStatus stepNavigateToGoal(
+			ServerLevel level,
+			AStarPathfinder.Goal goal,
+			double speed,
+			boolean allowModifyTerrain) {
+		this.trackingOwner = false;
+		return stepNavigateToGoalInternal(level, goal, speed, allowModifyTerrain);
+	}
+
+	private PathStepStatus stepNavigateToGoalInternal(
 			ServerLevel level,
 			AStarPathfinder.Goal goal,
 			double speed,
@@ -141,6 +154,7 @@ public final class CompanionNavigationService {
 	}
 
 	public PathStepStatus stepNavigateToOwner(ServerLevel level, ServerPlayer owner, double stopDistance, double speed) {
+		this.trackingOwner = true;
 		BlockPos3i ownerFloor = projectOwnerFloor(level, owner);
 		AStarPathfinder.Goal goal = AStarPathfinder.Goal.near(
 				ownerFloor.x(), ownerFloor.y(), ownerFloor.z(), stopDistance);
@@ -155,7 +169,7 @@ public final class CompanionNavigationService {
 				return activeJob != null ? PathStepStatus.PLANNING : PathStepStatus.MOVING;
 			}
 		}
-		return stepNavigateToGoal(level, goal, speed, true);
+		return stepNavigateToGoalInternal(level, goal, speed, true);
 	}
 
 	public boolean isReachable(ServerLevel level, int targetX, int targetY, int targetZ, double reachRadius, boolean allowBreak) {
@@ -171,7 +185,40 @@ public final class CompanionNavigationService {
 	public void clear() {
 		activeGoal = null;
 		activeJob = null;
+		trackingOwner = false;
 		executor.clearPath();
+	}
+
+	/**
+	 * Locks the companion's gaze steadily onto the owner (when following) or the destination block/point (when executing an order).
+	 * {@link CompanionEntity}'s custom LookControl still clamps head yaw to +/-65 degrees of the body so it never twists backward.
+	 */
+	private void updateDestinationGaze(ServerLevel level) {
+		double gx;
+		double gy;
+		double gz;
+		if (trackingOwner && companion.ownerUuid() != null) {
+			ServerPlayer owner = level.getServer().getPlayerList().getPlayer(companion.ownerUuid());
+			if (owner != null && owner.level() == level) {
+				gx = owner.getX();
+				gy = owner.getEyeY();
+				gz = owner.getZ();
+			} else {
+				gx = activeGoal.targetX() + 0.5;
+				gy = activeGoal.targetY() + 1.55;
+				gz = activeGoal.targetZ() + 0.5;
+			}
+		} else {
+			gx = activeGoal.targetX() + 0.5;
+			gy = activeGoal.targetY() + (activeGoal.eyeReach() ? 0.5 : 1.55);
+			gz = activeGoal.targetZ() + 0.5;
+		}
+		double dx = gx - companion.getX();
+		double dz = gz - companion.getZ();
+		if (dx * dx + dz * dz < 0.36) {
+			return;
+		}
+		companion.getLookControl().setLookAt(gx, gy, gz, 16.0f, 35.0f);
 	}
 
 	public boolean isActive() {

@@ -107,6 +107,10 @@ public final class AStarPathExecutor {
 		return stepIndex < steps.size();
 	}
 
+	public boolean isActivelyBreaking() {
+		return activeBreakPos != null;
+	}
+
 	/**
 	 * True while executing an atomic interaction/climb/break that should not be cancelled by minor owner drift.
 	 */
