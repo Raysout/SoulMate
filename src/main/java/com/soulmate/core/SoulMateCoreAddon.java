@@ -6,6 +6,11 @@ import com.soulmate.ai.bt.leaf.ActiveTaskBranchNode;
 import com.soulmate.ai.bt.leaf.FollowOwnerNode;
 import com.soulmate.ai.bt.leaf.IdleLookAroundNode;
 import com.soulmate.ai.bt.leaf.SurvivalNode;
+import com.soulmate.ai.pathing.rules.DoorAndGateRule;
+import com.soulmate.ai.pathing.rules.FluidAndClimbRule;
+import com.soulmate.ai.pathing.rules.TerrainModifyRule;
+import com.soulmate.ai.pathing.rules.VerticalParkourRule;
+import com.soulmate.ai.pathing.rules.WalkAndDiagonalRule;
 import com.soulmate.ai.sensor.OwnerSensor;
 import com.soulmate.ai.tactical.GatherScaffoldBlocksAdvisor;
 import com.soulmate.api.SoulMateAddon;
@@ -66,6 +71,13 @@ public final class SoulMateCoreAddon implements SoulMateAddon {
 
 		// Core tactical mini-brain advisors (dogfooded via SoulMateRegistries)
 		registries.registerTacticalAdvisor(new GatherScaffoldBlocksAdvisor());
+
+		// Core 3D A* movement rules (dogfooded via SoulMateRegistries)
+		registries.registerMovementRule(new WalkAndDiagonalRule());
+		registries.registerMovementRule(new VerticalParkourRule());
+		registries.registerMovementRule(new FluidAndClimbRule());
+		registries.registerMovementRule(new DoorAndGateRule());
+		registries.registerMovementRule(new TerrainModifyRule());
 
 		registries.registerVoicePack(new VoicePack(
 				ProfileComponent.VOICE_MALE_DEFAULT,

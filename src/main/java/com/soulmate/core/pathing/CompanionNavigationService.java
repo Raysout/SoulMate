@@ -8,12 +8,9 @@ import com.soulmate.api.pathing.PathResult;
 import com.soulmate.api.pathing.PathStepStatus;
 import com.soulmate.core.brain.GazeController;
 import com.soulmate.core.entity.CompanionEntity;
-import net.minecraft.core.particles.ParticleOptions;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
-import java.util.List;
 import java.util.Locale;
 
 /**
@@ -101,7 +98,7 @@ public final class CompanionNavigationService {
 			long now = level.getGameTime();
 			if (now - lastParticleGameTime >= PARTICLE_INTERVAL_TICKS) {
 				lastParticleGameTime = now;
-				spawnDebugParticles(level, executor.remainingSteps());
+				PathDebugRenderer.spawnPathParticles(level, executor.remainingSteps());
 			}
 		}
 	}
@@ -322,21 +319,5 @@ public final class CompanionNavigationService {
 			cursor.setY(cursor.getY() - 1);
 		}
 		return new BlockPos3i(x, y, z);
-	}
-
-	private static void spawnDebugParticles(ServerLevel level, List<MoveStep> steps) {
-		int limit = Math.min(steps.size(), 24);
-		for (int i = 0; i < limit; i++) {
-			MoveStep step = steps.get(i);
-			ParticleOptions particle = switch (step.kind()) {
-				case WALK, DIAGONAL -> ParticleTypes.HAPPY_VILLAGER;
-				case STEP_UP, JUMP_GAP, CLIMB -> ParticleTypes.CRIT;
-				case DROP_DOWN -> ParticleTypes.MYCELIUM;
-				case SWIM -> ParticleTypes.SPLASH;
-				case OPEN_DOOR, OPEN_GATE, ACTIVATE_DOOR -> ParticleTypes.ENCHANT;
-				case PLACE_BRIDGE, PILLAR_UP, BREAK_WALK, DESCEND_BREAK -> ParticleTypes.FLAME;
-			};
-			level.sendParticles(particle, step.x() + 0.5, step.y() + 0.35, step.z() + 0.5, 1, 0.05, 0.05, 0.05, 0.0);
-		}
 	}
 }

@@ -3,8 +3,11 @@ package com.soulmate.ai.pathing;
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.pathing.CellType;
 import com.soulmate.api.pathing.MoveStep;
+import com.soulmate.api.pathing.MovementRule;
 import com.soulmate.api.pathing.PathCapabilities;
 import com.soulmate.api.pathing.PathResult;
+import com.soulmate.registry.MovementRuleRegistry;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -496,6 +499,36 @@ class AStarPathfinderTest {
 		long descendCount = res.steps().stream().filter(s -> s.kind() == MoveStep.Kind.DESCEND_BREAK).count();
 		assertEquals(4, descendCount,
 				"Own scaffold discount should cause companion to cleanly dismantle all 4 scaffold blocks down to ground");
+	}
+
+	@Test
+	void movementRuleRegistryOrdersCustomRulesAndGeneratesTransitions() {
+		MovementRuleRegistry registry = new MovementRuleRegistry();
+		registry.register(new MovementRule() {
+			@Override public Identifier id() { return Identifier.fromNamespaceAndPath("test", "late"); }
+			@Override public int priority() { return 50; }
+			@Override public void generate(MovementContext ctx, NeighborConsumer out) {
+				out.accept(MoveStep.simple(ctx.x() + 2, ctx.y(), ctx.z(), MoveStep.Kind.JUMP_GAP), 1.0);
+			}
+		});
+		registry.register(new MovementRule() {
+			@Override public Identifier id() { return Identifier.fromNamespaceAndPath("test", "early"); }
+			@Override public int priority() { return 5; }
+			@Override public void generate(MovementContext ctx, NeighborConsumer out) {
+				out.accept(MoveStep.simple(ctx.x() + 1, ctx.y(), ctx.z(), MoveStep.Kind.WALK), 0.5);
+			}
+		});
+		assertEquals(2, registry.size());
+		assertEquals(Identifier.fromNamespaceAndPath("test", "early"), registry.orderedRules().get(0).id());
+
+		TestGridTerrain terrain = TestGridTerrain.flatFloor(5, 5);
+		java.util.List<MoveStep> emitted = new java.util.ArrayList<>();
+		TerrainAnalyzer.forEachNeighbor(
+				terrain, PathCapabilities.NON_DESTRUCTIVE, 1, 1, 1, 1, false, 0,
+				registry.orderedArray(), (step, cost) -> emitted.add(step));
+		assertEquals(2, emitted.size());
+		assertEquals(MoveStep.Kind.WALK, emitted.get(0).kind());
+		assertEquals(MoveStep.Kind.JUMP_GAP, emitted.get(1).kind());
 	}
 
 	private static void assertPathNeverTouchesHazard(TestGridTerrain terrain, PathResult res) {
