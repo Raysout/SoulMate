@@ -148,15 +148,16 @@ public final class AStarPathExecutor {
 		}
 
 		boolean actionPending = isActionPending(level, step);
-		boolean upwardStep = step.kind() == MoveStep.Kind.STEP_UP
+		boolean requireLanding = step.kind() == MoveStep.Kind.STEP_UP
 				|| step.kind() == MoveStep.Kind.PILLAR_UP
-				|| step.kind() == MoveStep.Kind.JUMP_GAP
-				|| step.kind() == MoveStep.Kind.BREAK_WALK;
+				|| step.kind() == MoveStep.Kind.JUMP_GAP;
+		boolean upwardStep = requireLanding || step.kind() == MoveStep.Kind.BREAK_WALK;
 		boolean verticalArrived = upwardStep
 				? (companion.getY() >= ty - 0.18 && companion.getY() <= ty + 0.85)
 				: (Math.abs(dy) <= 0.65);
+		boolean landedOrNotRequired = !requireLanding || companion.onGround();
 
-		if (horizSq <= ARRIVAL_HORIZ_SQ && verticalArrived && activeBreakPos == null && !actionPending) {
+		if (horizSq <= ARRIVAL_HORIZ_SQ && verticalArrived && landedOrNotRequired && activeBreakPos == null && !actionPending) {
 			advanceStep(now);
 			if (stepIndex >= steps.size()) {
 				return ExecState.COMPLETED;
@@ -267,7 +268,7 @@ public final class AStarPathExecutor {
 						companion.getMoveControl().setWantedPosition(cx, companion.getY(), cz, moveSpeed);
 						return ExecState.EXECUTING;
 					}
-					if (companion.getY() < underPos.getY() + 1.00) {
+					if (companion.getY() < underPos.getY() + 0.96) {
 						if (companion.onGround()) {
 							companion.getJumpControl().jump();
 							companion.setDeltaMovement(0.0, 0.44, 0.0);
@@ -283,6 +284,9 @@ public final class AStarPathExecutor {
 					if (!placeBlockFromBag(level, underPos)) {
 						clearPath();
 						return ExecState.NEEDS_REPLAN;
+					}
+					if (companion.getY() < underPos.getY() + 1.01) {
+						companion.setPos(cx, underPos.getY() + 1.01, cz);
 					}
 					companion.setDeltaMovement(0.0, Math.min(companion.getDeltaMovement().y, 0.0), 0.0);
 				}
@@ -309,11 +313,11 @@ public final class AStarPathExecutor {
 		double dz = tz - companion.getZ();
 		double horizDist = Math.hypot(dx, dz);
 		if (companion.onGround() && companion.getY() < ty - 0.1) {
-			if (horizDist <= 1.35) {
+			if (horizDist <= 1.20) {
 				companion.getJumpControl().jump();
 			}
-		} else if (!companion.onGround() && companion.getY() >= ty - 0.25 && horizDist > 0.12) {
-			nudgeHorizontallyToward(tx, tz, 0.19);
+		} else if (!companion.onGround() && companion.getY() >= ty - 0.30 && horizDist > 0.12) {
+			nudgeHorizontallyToward(tx, tz, 0.21);
 		}
 	}
 
@@ -443,7 +447,7 @@ public final class AStarPathExecutor {
 	}
 
 	private boolean placeBlockFromBag(ServerLevel level, BlockPos pos) {
-		Optional<BlockState> blockOpt = companion.inventory().consumePlaceableBlock();
+		Optional<BlockState> blockOpt = companion.inventory().consumePlaceableBlock(companion);
 		if (blockOpt.isEmpty()) {
 			return false;
 		}

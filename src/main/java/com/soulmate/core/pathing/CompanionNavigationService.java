@@ -227,7 +227,7 @@ public final class CompanionNavigationService {
 	}
 
 	private PathCapabilities buildCapabilities(boolean allowModifyTerrain) {
-		int placeable = allowModifyTerrain ? companion.inventory().countPlaceableBlocks() : 0;
+		int placeable = allowModifyTerrain ? companion.inventory().countPlaceableBlocks(companion) : 0;
 		return PathCapabilities.FULL_DEFAULT
 				.withBreakBlocks(allowModifyTerrain)
 				.withPlaceBlocks(placeable);

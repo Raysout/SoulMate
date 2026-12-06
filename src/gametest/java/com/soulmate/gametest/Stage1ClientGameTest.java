@@ -43,6 +43,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
@@ -732,7 +733,67 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 						"[AStarGameTest] PILLAR_UP bedrock pit escape verified: placedBlock={}, companionY={}, remainingDirt={}",
 						level.getBlockState(pillarPitBottom[0]).getBlock(),
 						companion.getBlockY(),
-						companion.inventory().countPlaceableBlocks());
+						companion.inventory().countPlaceableBlocks(companion));
+			});
+
+			// === A* CORE PLUS-SHAPED BEDROCK CROSS TEST 5: Exact video reproduction! ===
+			// 2-block-tall '+' bedrock cross sticking out of flat ground, 1x DIRT in MAINHAND (Slot 1), 0 in bag!
+			// Companion must PILLAR_UP using MAINHAND dirt, STEP_UP onto the narrow 1-block bedrock rim,
+			// land solidly without slipping back into the shaft, DROP_DOWN 2 blocks, and reach the owner!
+			BlockPos[] crossCenter = new BlockPos[1];
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				companion.inventory().loadFromList(List.of());
+				companion.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIRT, 1));
+				companion.navigationService().clear();
+
+				int cx = pitOrigin[0] + 6;
+				int cz = pitOrigin[1] - 6;
+				int surfY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, cx, cz);
+				crossCenter[0] = new BlockPos(cx, surfY, cz);
+
+				// Flat ground around the '+' cross
+				for (int dx = -3; dx <= 8; dx++) {
+					for (int dz = -3; dz <= 3; dz++) {
+						level.setBlockAndUpdate(new BlockPos(cx + dx, surfY - 1, cz + dz), Blocks.GRASS_BLOCK.defaultBlockState());
+						for (int dy = 0; dy <= 5; dy++) {
+							level.setBlockAndUpdate(new BlockPos(cx + dx, surfY + dy, cz + dz), Blocks.AIR.defaultBlockState());
+						}
+					}
+				}
+				// '+' shaped 2-block-tall bedrock cage around (cx, surfY, cz) (4 cardinal pillars, NO corners!)
+				int[][] cardinals = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+				for (int[] d : cardinals) {
+					level.setBlockAndUpdate(new BlockPos(cx + d[0], surfY, cz + d[1]), Blocks.BEDROCK.defaultBlockState());
+					level.setBlockAndUpdate(new BlockPos(cx + d[0], surfY + 1, cz + d[1]), Blocks.BEDROCK.defaultBlockState());
+				}
+				companion.teleportTo(cx + 0.5, surfY + 0.0, cz + 0.5);
+				player.teleportTo(cx + 5.5, surfY + 0.1, cz + 0.5);
+			});
+
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null && companion.distanceToSqr(player) <= 12.25;
+			}, 140);
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				assertTrue(level.getBlockState(crossCenter[0]).is(Blocks.DIRT),
+						"Expected MAINHAND dirt to be placed inside '+' bedrock cross at " + crossCenter[0]);
+				SoulMateMod.LOGGER.info(
+						"[AStarGameTest] '+' bedrock cross + MAINHAND PILLAR_UP -> rim STEP_UP -> DROP_DOWN verified: distSq={}",
+						companion.distanceToSqr(player));
 			});
 
 			// === STAGE 1 REGRESSION: FollowOwner + /companion recall ===

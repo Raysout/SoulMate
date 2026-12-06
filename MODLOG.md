@@ -264,3 +264,12 @@
   - В `AStarPathExecutor` добавлена универсальная проверка `isActionPending(level, step)` для всех шагов с изменением мира (`PILLAR_UP`, `PLACE_BRIDGE`, `BREAK_WALK`, `OPEN_DOOR`, `OPEN_GATE`, `ACTIVATE_DOOR`) — `advanceStep()` никогда не сработает, пока блок не поставлен / не сломан / дверь не открыта.
   - Для `PILLAR_UP`: центрирование по колонне в полёте, установка блока строго при `y >= underPos.y + 1.00` (исключает застревание ног в свежепоставленном блоке) и плавная посадка.
 - **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL`** (47 JUnit 5 тестов, 0 ошибок мода); добавлен и пройден живой тест выхода из 2-блоковой бедроковой ямы с 4 землёй в сумке (`[AStarGameTest] PILLAR_UP bedrock pit escape verified: placedBlock=Block{minecraft:dirt}, companionY=-60, remainingDirt=3` — пройден за ~1 секунду).
+
+### Хотфикс #12: Строительные блоки из руки (`MAINHAND`) + надёжное приземление на узкий 1-блоковый бортик
+- **Причины (по видео пользователя с `+`-образной бедроковой ловушкой):**
+  1. `InventoryComponent.countPlaceableBlocks()` и `consumePlaceableBlock()` проверяли только слоты рюкзака `2–27`, полностью игнорируя слот 1 (`EquipmentSlot.MAINHAND`), куда игрок положил землю; вдобавок список `isDisposableBuildingBlock` не включал `deepslate`, `blackstone`, `grass_block`, `mud`, `podzol`, `rooted_dirt`, `basalt`, `calcite`, `terracotta` и т.д.
+  2. На `STEP_UP` / `PILLAR_UP` / `JUMP_GAP` переход `advanceStep()` мог сработать ещё в полёте до фактического `companion.onGround()` на узком 1-блоковом краю бедрокового креста, из-за чего Друг срывался обратно в центр шахты.
+- **Фикс:**
+  - `InventoryComponent`: перегрузки `countPlaceableBlocks(CompanionEntity)` и `consumePlaceableBlock(CompanionEntity)` с поддержкой `MAINHAND` (слот 1) и расширенным набором безопасных строительных блоков; подключено в `CompanionNavigationService` и `AStarPathExecutor`.
+  - `AStarPathExecutor`: обязательное приземление `companion.onGround()` перед завершением `STEP_UP`, `PILLAR_UP` и `JUMP_GAP`; уточнён порог установки блока в `PILLAR_UP` (`underPos.y + 0.96` + мягкое выравнивание на `underPos.y + 1.01`) и выход на уступ в `steerStepUp` (`horizDist <= 1.20`, `0.21`).
+- **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL`** (47 JUnit 5 тестов, 0 ошибок мода); добавлен и пройден живой тест точь-в-точь из видео (`[AStarGameTest] '+' bedrock cross + MAINHAND PILLAR_UP -> rim STEP_UP -> DROP_DOWN verified: distSq=12.21` — ~1 секунда).

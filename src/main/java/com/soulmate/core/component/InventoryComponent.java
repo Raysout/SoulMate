@@ -208,6 +208,10 @@ public final class InventoryComponent {
 	}
 
 	public int countPlaceableBlocks() {
+		return countPlaceableBlocks(null);
+	}
+
+	public int countPlaceableBlocks(CompanionEntity companion) {
 		int total = 0;
 		for (int i = 0; i < SIZE; i++) {
 			ItemStack stack = slots.get(i);
@@ -215,10 +219,20 @@ public final class InventoryComponent {
 				total += stack.getCount();
 			}
 		}
+		if (companion != null) {
+			ItemStack mainHand = companion.getMainHandItem();
+			if (isDisposableBuildingBlock(mainHand)) {
+				total += mainHand.getCount();
+			}
+		}
 		return total;
 	}
 
 	public Optional<BlockState> consumePlaceableBlock() {
+		return consumePlaceableBlock(null);
+	}
+
+	public Optional<BlockState> consumePlaceableBlock(CompanionEntity companion) {
 		for (int i = 0; i < SIZE; i++) {
 			ItemStack stack = slots.get(i);
 			if (!isDisposableBuildingBlock(stack)) {
@@ -230,6 +244,17 @@ public final class InventoryComponent {
 				slots.set(i, ItemStack.EMPTY);
 			}
 			return Optional.of(block.defaultBlockState());
+		}
+		if (companion != null) {
+			ItemStack mainHand = companion.getMainHandItem();
+			if (isDisposableBuildingBlock(mainHand)) {
+				Block block = ((BlockItem) mainHand.getItem()).getBlock();
+				mainHand.shrink(1);
+				if (mainHand.isEmpty()) {
+					companion.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+				}
+				return Optional.of(block.defaultBlockState());
+			}
 		}
 		return Optional.empty();
 	}
@@ -244,9 +269,14 @@ public final class InventoryComponent {
 		}
 		BlockState state = block.defaultBlockState();
 		return state.is(Blocks.COBBLESTONE) || state.is(Blocks.DIRT) || state.is(Blocks.COBBLED_DEEPSLATE)
-				|| state.is(Blocks.STONE) || state.is(Blocks.NETHERRACK) || state.is(Blocks.SANDSTONE)
-				|| state.is(Blocks.ANDESITE) || state.is(Blocks.DIORITE) || state.is(Blocks.GRANITE)
-				|| state.is(Blocks.TUFF) || state.is(Blocks.COARSE_DIRT) || state.is(BlockTags.PLANKS);
+				|| state.is(Blocks.DEEPSLATE) || state.is(Blocks.STONE) || state.is(Blocks.NETHERRACK)
+				|| state.is(Blocks.SANDSTONE) || state.is(Blocks.ANDESITE) || state.is(Blocks.DIORITE)
+				|| state.is(Blocks.GRANITE) || state.is(Blocks.TUFF) || state.is(Blocks.COARSE_DIRT)
+				|| state.is(Blocks.ROOTED_DIRT) || state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.PODZOL)
+				|| state.is(Blocks.MUD) || state.is(Blocks.PACKED_MUD) || state.is(Blocks.BLACKSTONE)
+				|| state.is(Blocks.BASALT) || state.is(Blocks.CALCITE) || state.is(Blocks.DRIPSTONE_BLOCK)
+				|| state.is(Blocks.END_STONE) || state.is(Blocks.TERRACOTTA) || state.is(Blocks.SNOW_BLOCK)
+				|| state.is(BlockTags.PLANKS);
 	}
 
 	public int countMatchingItems(String spec) {
