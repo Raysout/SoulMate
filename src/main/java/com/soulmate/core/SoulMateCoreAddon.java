@@ -5,12 +5,16 @@ import com.soulmate.ai.bt.leaf.ActiveRequestBranchNode;
 import com.soulmate.ai.bt.leaf.ActiveTaskBranchNode;
 import com.soulmate.ai.bt.leaf.FollowOwnerNode;
 import com.soulmate.ai.bt.leaf.IdleLookAroundNode;
+import com.soulmate.ai.bt.leaf.ReflexBranchNode;
 import com.soulmate.ai.bt.leaf.SurvivalNode;
 import com.soulmate.ai.pathing.rules.DoorAndGateRule;
 import com.soulmate.ai.pathing.rules.FluidAndClimbRule;
 import com.soulmate.ai.pathing.rules.TerrainModifyRule;
 import com.soulmate.ai.pathing.rules.VerticalParkourRule;
 import com.soulmate.ai.pathing.rules.WalkAndDiagonalRule;
+import com.soulmate.ai.reflex.EscapeEnclosureReflex;
+import com.soulmate.ai.reflex.ExtinguishFireReflex;
+import com.soulmate.ai.reflex.YieldToBuilderReflex;
 import com.soulmate.ai.sensor.OwnerSensor;
 import com.soulmate.ai.tactical.GatherScaffoldBlocksAdvisor;
 import com.soulmate.api.SoulMateAddon;
@@ -35,6 +39,7 @@ import com.soulmate.registry.SoulMateRegistriesImpl;
  * as third-party addons (dogfooding).
  */
 public final class SoulMateCoreAddon implements SoulMateAddon {
+	public static final int PRIORITY_REFLEX = 80;
 	public static final int PRIORITY_SURVIVAL = 100;
 	public static final int PRIORITY_ACTIVE_REQUEST = 200;
 	public static final int PRIORITY_ACTIVE_TASK = 300;
@@ -45,6 +50,11 @@ public final class SoulMateCoreAddon implements SoulMateAddon {
 	public void register(SoulMateRegistries registries) {
 		registries.registerSensor(new OwnerSensor());
 
+		registries.registerBehaviorBranch(
+				new BehaviorBranch(
+						SoulMateMod.id("reflex"),
+						PRIORITY_REFLEX,
+						() -> new ReflexBranchNode(SoulMateRegistriesImpl.instance().reflexes())));
 		registries.registerBehaviorBranch(
 				new BehaviorBranch(SoulMateMod.id("survival"), PRIORITY_SURVIVAL, SurvivalNode::new));
 		registries.registerBehaviorBranch(
@@ -69,8 +79,11 @@ public final class SoulMateCoreAddon implements SoulMateAddon {
 		registries.registerRequestHandler(new AskForHelpRequest());
 		registries.registerRequestHandler(new AskToGatherRequest());
 
-		// Core tactical mini-brain advisors (dogfooded via SoulMateRegistries)
+		// Core tactical mini-brain advisors & proactive reflexes (dogfooded via SoulMateRegistries)
 		registries.registerTacticalAdvisor(new GatherScaffoldBlocksAdvisor());
+		registries.registerReflex(new ExtinguishFireReflex());
+		registries.registerReflex(new YieldToBuilderReflex());
+		registries.registerReflex(new EscapeEnclosureReflex());
 
 		// Core 3D A* movement rules (dogfooded via SoulMateRegistries)
 		registries.registerMovementRule(new WalkAndDiagonalRule());

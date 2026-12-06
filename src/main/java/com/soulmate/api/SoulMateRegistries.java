@@ -7,6 +7,7 @@ import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.api.bt.CompanionSensor;
 import com.soulmate.api.pathing.MovementRule;
 import com.soulmate.api.request.CompanionRequestHandler;
+import com.soulmate.api.tactical.CompanionReflex;
 import com.soulmate.api.tactical.TacticalAdvisor;
 import com.soulmate.api.task.CompanionTaskDefinition;
 
@@ -29,6 +30,8 @@ public interface SoulMateRegistries {
 	void registerRequestHandler(CompanionRequestHandler requestHandler);
 
 	void registerTacticalAdvisor(TacticalAdvisor advisor);
+
+	void registerReflex(CompanionReflex reflex);
 
 	void registerMovementRule(MovementRule rule);
 }

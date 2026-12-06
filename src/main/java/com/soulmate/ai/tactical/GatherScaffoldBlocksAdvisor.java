@@ -49,9 +49,11 @@ public final class GatherScaffoldBlocksAdvisor implements TacticalAdvisor {
 		if (earthPos.isEmpty()) {
 			return Optional.empty();
 		}
+		BlockPos3i source = earthPos.get();
 		return Optional.of(TacticalPlan.gatherScaffold(
-				earthPos.get(),
+				source,
 				deficit,
-				"gather_scaffold(" + deficit + " earth)"));
+				"gather_scaffold(" + deficit + " earth)",
+				() -> new GatherScaffoldActionNode(source, deficit, 1.12)));
 	}
 }

@@ -16,6 +16,7 @@ import com.soulmate.core.audio.CompanionVoiceService;
 import com.soulmate.core.state.WorldCompanionManager;
 import com.soulmate.core.util.BudgetedBlockScanner;
 import com.soulmate.core.util.CompanionWorldOps;
+import com.soulmate.core.world.ReflexPerceptionService;
 import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -486,6 +487,43 @@ final class CompanionEntityView implements CompanionView {
 		return entity.level() instanceof ServerLevel level
 				? CompanionWorldOps.findNearestCollectibleDrop(entity, level, radius, optionalItemSpec, excluded)
 				: Optional.empty();
+	}
+
+	@Override
+	public boolean isOnFire() {
+		return entity.isOnFire();
+	}
+
+	@Override
+	public Optional<BlockPos3i> findNearestWaterPos(int radius) {
+		return entity.level() instanceof ServerLevel level
+				? ReflexPerceptionService.findNearestWaterPos(entity, level, radius)
+				: Optional.empty();
+	}
+
+	@Override
+	public boolean isBlockingOwnerBuildAim() {
+		ServerPlayer owner = resolveOwner();
+		return owner != null && entity.level() instanceof ServerLevel level
+				&& ReflexPerceptionService.isBlockingOwnerBuildAim(entity, level, owner);
+	}
+
+	@Override
+	public Optional<BlockPos3i> findSafeSidestepPos() {
+		return entity.level() instanceof ServerLevel level
+				? ReflexPerceptionService.findSafeSidestepPos(entity, level, resolveOwner())
+				: Optional.empty();
+	}
+
+	@Override
+	public boolean isEnclosedInPitOrBox() {
+		return entity.level() instanceof ServerLevel level
+				&& ReflexPerceptionService.isEnclosedInPitOrBox(entity, level);
+	}
+
+	@Override
+	public void recordTacticalNote(String note) {
+		entity.navigationService().setLastTacticalNote(note);
 	}
 
 	private ServerPlayer resolveOwner() {

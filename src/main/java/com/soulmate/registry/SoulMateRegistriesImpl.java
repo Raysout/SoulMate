@@ -8,6 +8,7 @@ import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.api.bt.CompanionSensor;
 import com.soulmate.api.pathing.MovementRule;
 import com.soulmate.api.request.CompanionRequestHandler;
+import com.soulmate.api.tactical.CompanionReflex;
 import com.soulmate.api.tactical.TacticalAdvisor;
 import com.soulmate.api.task.CompanionTaskDefinition;
 
@@ -22,6 +23,7 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 	private final CompanionTaskRegistry tasks = new CompanionTaskRegistry();
 	private final RequestHandlerRegistry requests = new RequestHandlerRegistry();
 	private final TacticalAdvisorRegistry tacticalAdvisors = new TacticalAdvisorRegistry();
+	private final ReflexRegistry reflexes = new ReflexRegistry();
 	private final MovementRuleRegistry movementRules = new MovementRuleRegistry();
 
 	public static SoulMateRegistriesImpl instance() {
@@ -69,6 +71,11 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 	}
 
 	@Override
+	public void registerReflex(CompanionReflex reflex) {
+		reflexes.register(reflex);
+	}
+
+	@Override
 	public void registerMovementRule(MovementRule rule) {
 		movementRules.register(rule);
 	}
@@ -103,6 +110,10 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 
 	public TacticalAdvisorRegistry tacticalAdvisors() {
 		return tacticalAdvisors;
+	}
+
+	public ReflexRegistry reflexes() {
+		return reflexes;
 	}
 
 	public MovementRuleRegistry movementRules() {

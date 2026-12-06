@@ -181,4 +181,28 @@ public interface CompanionView {
 			double radius, String optionalItemSpec, Set<BlockPos3i> excluded) {
 		return Optional.empty();
 	}
+
+	// Proactive reflex perception & brain telemetry (defaults keep unit-test mocks lightweight)
+	default boolean isOnFire() {
+		return false;
+	}
+
+	default Optional<BlockPos3i> findNearestWaterPos(int radius) {
+		return Optional.empty();
+	}
+
+	default boolean isBlockingOwnerBuildAim() {
+		return false;
+	}
+
+	default Optional<BlockPos3i> findSafeSidestepPos() {
+		return Optional.empty();
+	}
+
+	default boolean isEnclosedInPitOrBox() {
+		return false;
+	}
+
+	default void recordTacticalNote(String note) {
+	}
 }

@@ -19,6 +19,7 @@ import com.soulmate.core.skin.ServerSkinStorage;
 import com.soulmate.core.skin.SkinValidator;
 import com.soulmate.core.state.CompanionRecord;
 import com.soulmate.core.state.WorldCompanionManager;
+import com.soulmate.core.world.ReflexPerceptionService;
 import com.soulmate.feature.requests.AskForHelpRequest;
 import com.soulmate.feature.requests.AskForItemRequest;
 import com.soulmate.feature.requests.AskToGatherRequest;
@@ -975,6 +976,104 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 				SoulMateMod.LOGGER.info(
 						"[TacticalGameTest] 6-block pillar DESCEND_BREAK verified: hp={}/{}, companionY={}, surfY={}",
 						companion.getHealth(), companion.getMaxHealth(), companion.getBlockY(), pillarSurfY[0]);
+			});
+
+			// === REFLEX TEST 8 (Phase R4): ExtinguishFireReflex — burning companion sprints into nearby water ===
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				companion.navigationService().clear();
+				companion.setHealth(companion.getMaxHealth());
+
+				int fx = pitOrigin[0] + 54;
+				int fz = pitOrigin[1] + 24;
+				int surfY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, fx, fz);
+				for (int dx = -4; dx <= 8; dx++) {
+					for (int dz = -4; dz <= 4; dz++) {
+						level.setBlockAndUpdate(new BlockPos(fx + dx, surfY - 2, fz + dz), Blocks.DIRT.defaultBlockState());
+						level.setBlockAndUpdate(new BlockPos(fx + dx, surfY - 1, fz + dz), Blocks.GRASS_BLOCK.defaultBlockState());
+						for (int dy = 0; dy <= 4; dy++) {
+							level.setBlockAndUpdate(new BlockPos(fx + dx, surfY + dy, fz + dz), Blocks.AIR.defaultBlockState());
+						}
+					}
+				}
+				// 3x3 water pool 4 blocks away at (fx+4..6, surfY-1, fz-1..1)
+				for (int wx = 4; wx <= 6; wx++) {
+					for (int wz = -1; wz <= 1; wz++) {
+						level.setBlockAndUpdate(new BlockPos(fx + wx, surfY - 1, fz + wz), Blocks.WATER.defaultBlockState());
+					}
+				}
+				player.teleportTo(fx - 2.0, surfY + 0.1, fz + 0.5);
+				companion.teleportTo(fx + 0.5, surfY + 0.0, fz + 0.5);
+				companion.igniteForSeconds(10.0f);
+			});
+
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) return false;
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null && !companion.isOnFire() && companion.isInWater();
+			}, 120);
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				assertTrue(!companion.isOnFire(), "Expected ExtinguishFireReflex to extinguish companion in water");
+				SoulMateMod.LOGGER.info(
+						"[ReflexGameTest] ExtinguishFireReflex verified: onFire={}, inWater={}, tactical={}",
+						companion.isOnFire(), companion.isInWater(), companion.navigationService().lastTacticalNote());
+			});
+
+			// === REFLEX TEST 9 (Phase R4): YieldToBuilderReflex — sidesteps when blocking owner's block placement aim ===
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				companion.navigationService().clear();
+				companion.clearFire();
+
+				int bx = pitOrigin[0] + 68;
+				int bz = pitOrigin[1] + 24;
+				int surfY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+				for (int dx = -4; dx <= 6; dx++) {
+					for (int dz = -4; dz <= 4; dz++) {
+						level.setBlockAndUpdate(new BlockPos(bx + dx, surfY - 1, bz + dz), Blocks.GRASS_BLOCK.defaultBlockState());
+						for (int dy = 0; dy <= 4; dy++) {
+							level.setBlockAndUpdate(new BlockPos(bx + dx, surfY + dy, bz + dz), Blocks.AIR.defaultBlockState());
+						}
+					}
+				}
+				player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.COBBLESTONE, 16));
+				player.teleportTo(bx + 0.5, surfY + 0.0, bz + 0.5);
+				companion.teleportTo(bx + 2.5, surfY + 0.0, bz + 0.5);
+				// Aim player straight at the top face of (bx+2, surfY-1, bz) so placement cell is (bx+2, surfY, bz) where companion stands!
+				player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,
+						new net.minecraft.world.phys.Vec3(bx + 2.5, surfY - 0.05, bz + 0.5));
+			});
+
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) return false;
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null
+						&& !ReflexPerceptionService.isBlockingOwnerBuildAim(companion, player.level(), player);
+			}, 100);
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				assertTrue(!ReflexPerceptionService.isBlockingOwnerBuildAim(companion, player.level(), player),
+						"Expected YieldToBuilderReflex to step out of owner's build placement cell");
+				SoulMateMod.LOGGER.info(
+						"[ReflexGameTest] YieldToBuilderReflex verified: blockingAim=false, tactical={}",
+						companion.navigationService().lastTacticalNote());
 			});
 
 			// === STAGE 1 REGRESSION: FollowOwner + /companion recall ===
