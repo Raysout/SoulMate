@@ -2,10 +2,12 @@ package com.soulmate.client.network;
 
 import com.soulmate.SoulMateMod;
 import com.soulmate.client.audio.CustomVoiceAudioPlayer;
+import com.soulmate.client.screen.CompanionMenuScreen;
 import com.soulmate.client.screen.OnboardingScreen;
 import com.soulmate.client.skin.AsyncSkinManager;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.entity.CompanionEntity;
+import com.soulmate.network.OpenCompanionMenuS2CPayload;
 import com.soulmate.network.OpenOnboardingS2CPayload;
 import com.soulmate.network.PlayCompanionVoiceS2CPayload;
 import com.soulmate.network.ProfileSyncS2CPayload;
@@ -39,6 +41,15 @@ public final class SoulMateClientNetworking {
 					context.client().gui.setScreen(new OnboardingScreen(payload.currentProfile())));
 		});
 
+		ClientPlayNetworking.registerGlobalReceiver(OpenCompanionMenuS2CPayload.TYPE, (payload, context) -> {
+			if (payload.protocolVersion() != SoulMateNetworking.PROTOCOL_VERSION) {
+				return;
+			}
+			SYNCED_PROFILES.put(payload.companionEntityId(), payload.profile());
+			context.client().execute(() -> context.client().gui.setScreen(new CompanionMenuScreen(
+					payload.profile(), payload.activeTaskSummary(), payload.inventoryItemCount())));
+		});
+
 		ClientPlayNetworking.registerGlobalReceiver(ProfileSyncS2CPayload.TYPE, (payload, context) -> {
 			if (payload.protocolVersion() != SoulMateNetworking.PROTOCOL_VERSION) {
 				return;
@@ -52,11 +63,8 @@ public final class SoulMateClientNetworking {
 				if (entity instanceof CompanionEntity companion) {
 					companion.applyProfile(payload.profile());
 				}
-				SoulMateMod.LOGGER.debug("Synced companion profile on client: entityId={}, name='{}', skin={}:{}",
-						payload.companionEntityId(),
-						payload.profile().name(),
-						payload.profile().skinRef().sourceId(),
-						payload.profile().skinRef().value());
+				SoulMateMod.LOGGER.debug("Synced companion profile on client: entityId={}, name='{}'",
+						payload.companionEntityId(), payload.profile().name());
 			});
 		});
 

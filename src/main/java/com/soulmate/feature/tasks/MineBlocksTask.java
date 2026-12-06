@@ -1,0 +1,170 @@
+package com.soulmate.feature.tasks;
+
+import com.soulmate.SoulMateMod;
+import com.soulmate.ai.bt.composite.SequenceNode;
+import com.soulmate.ai.bt.leaf.BreakBlockNode;
+import com.soulmate.ai.bt.leaf.DepositOrOfferItemsNode;
+import com.soulmate.ai.bt.leaf.MoveToPosNode;
+import com.soulmate.ai.bt.leaf.PickupNearbyItemsNode;
+import com.soulmate.ai.bt.leaf.ReturnToOwnerNode;
+import com.soulmate.ai.sensor.CompanionMemoryKeys;
+import com.soulmate.api.CompanionView;
+import com.soulmate.api.bt.BlockPos3i;
+import com.soulmate.api.bt.BtContext;
+import com.soulmate.api.bt.BtNode;
+import com.soulmate.api.bt.BtStatus;
+import com.soulmate.api.bt.BudgetedScanCursor;
+import com.soulmate.api.task.CompanionTaskDefinition;
+import com.soulmate.api.task.TaskInstance;
+import com.soulmate.api.task.TaskParamSpec;
+import com.soulmate.core.util.BudgetedBlockScanner;
+import net.minecraft.resources.Identifier;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Reference Order #3: Mine specific blocks or block tags (e.g. {@code minecraft:stone} or {@code #minecraft:iron_ores}).
+ * Verifies required tool tier before breaking so blocks are never wasted without drops.
+ */
+public final class MineBlocksTask {
+	public static final Identifier ID = SoulMateMod.id("mine_blocks");
+
+	private MineBlocksTask() {
+	}
+
+	public static CompanionTaskDefinition definition() {
+		return new CompanionTaskDefinition(
+				ID,
+				"Mine Blocks",
+				"Find and mine matching blocks or block tags using the right tool, then deliver the drops.",
+				List.of(
+						TaskParamSpec.blockOrTag("target", "minecraft:stone", "Block ID or #tag (e.g. minecraft:stone, #minecraft:iron_ores)"),
+						TaskParamSpec.integer("count", 6, 1, 64, "Number of blocks to mine")
+				),
+				Set.of(),
+				MineBlocksTask::buildSubtree);
+	}
+
+	private static BtNode buildSubtree(TaskInstance task) {
+		String targetSpec = task.stringParam("target", "minecraft:stone");
+		int count = task.intParam("count", 6, 1, 64);
+		return new MineBlocksLoopNode(targetSpec, count);
+	}
+
+	private static final class MineBlocksLoopNode implements BtNode {
+		private static final int SCAN_RADIUS_H = 12;
+		private static final int SCAN_RADIUS_V = 6;
+
+		private final String targetSpec;
+		private final int targetCount;
+		private final MoveToPosNode moveStep;
+		private final BreakBlockNode breakStep;
+		private final PickupNearbyItemsNode pickupStep;
+		private final BtNode deliverStep;
+
+		private BudgetedScanCursor scanCursor;
+		private BlockPos3i currentTarget;
+		private int minedCount = 0;
+		private boolean inBreakPhase = false;
+		private boolean delivering = false;
+
+		MineBlocksLoopNode(String targetSpec, int targetCount) {
+			this.targetSpec = targetSpec;
+			this.targetCount = targetCount;
+			this.moveStep = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 4.2, 1.10, 140L);
+			this.breakStep = new BreakBlockNode(CompanionMemoryKeys.TASK_TARGET_POS, true);
+			this.pickupStep = new PickupNearbyItemsNode(4.0);
+			this.deliverStep = new SequenceNode(List.of(
+					new ReturnToOwnerNode(3.2, 1.15, 160L),
+					new DepositOrOfferItemsNode(8, "Finished mining " + targetSpec)
+			));
+		}
+
+		@Override
+		public BtStatus tick(BtContext ctx) {
+			CompanionView view = ctx.companion();
+			if (delivering) {
+				return deliverStep.tick(ctx);
+			}
+			if (minedCount >= targetCount) {
+				delivering = true;
+				return deliverStep.tick(ctx);
+			}
+
+			if (currentTarget == null) {
+				if (scanCursor == null) {
+					scanCursor = new BudgetedScanCursor(
+							view.blockX(), view.blockY(), view.blockZ(), SCAN_RADIUS_H, SCAN_RADIUS_V);
+				}
+				Optional<BlockPos3i> found = view.stepScanTargetBlock(
+						scanCursor, targetSpec, BudgetedBlockScanner.DEFAULT_BUDGET);
+				if (found.isPresent()) {
+					currentTarget = found.get();
+					inBreakPhase = false;
+					ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
+				} else if (scanCursor.isCompleted()) {
+					if (minedCount > 0) {
+						delivering = true;
+						return deliverStep.tick(ctx);
+					}
+					view.failActiveTask("Couldn't find any " + targetSpec + " nearby.");
+					return BtStatus.FAILURE;
+				} else {
+					return BtStatus.RUNNING;
+				}
+			}
+
+			if (!inBreakPhase) {
+				BtStatus moveStatus = moveStep.tick(ctx);
+				if (moveStatus == BtStatus.RUNNING) {
+					return BtStatus.RUNNING;
+				}
+				moveStep.onStop(ctx);
+				if (moveStatus == BtStatus.FAILURE) {
+					clearCurrentTarget(ctx);
+					return BtStatus.RUNNING;
+				}
+				view.equipBestToolFor(currentTarget.x(), currentTarget.y(), currentTarget.z());
+				if (!view.canHarvestBlock(currentTarget.x(), currentTarget.y(), currentTarget.z())) {
+					clearCurrentTarget(ctx);
+					view.failActiveTask("I need the right tool to mine " + targetSpec + ".");
+					return BtStatus.FAILURE;
+				}
+				inBreakPhase = true;
+			}
+
+			BtStatus breakStatus = breakStep.tick(ctx);
+			if (breakStatus == BtStatus.RUNNING) {
+				return BtStatus.RUNNING;
+			}
+			breakStep.onStop(ctx);
+			if (breakStatus == BtStatus.SUCCESS) {
+				pickupStep.tick(ctx);
+				minedCount++;
+				ctx.blackboard().set(CompanionMemoryKeys.TASK_PROGRESS_COUNT, minedCount);
+				scanCursor = null;
+			}
+			clearCurrentTarget(ctx);
+			return BtStatus.RUNNING;
+		}
+
+		private void clearCurrentTarget(BtContext ctx) {
+			ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
+			currentTarget = null;
+			inBreakPhase = false;
+		}
+
+		@Override
+		public void onStop(BtContext ctx) {
+			moveStep.onStop(ctx);
+			breakStep.onStop(ctx);
+			deliverStep.onStop(ctx);
+			clearCurrentTarget(ctx);
+			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
+			scanCursor = null;
+			delivering = false;
+		}
+	}
+}

@@ -6,25 +6,37 @@ import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
 import com.soulmate.api.CompanionView;
 import com.soulmate.api.appearance.VoiceEvent;
 import com.soulmate.api.event.SoulMateEvents;
+import com.soulmate.api.task.CompanionTaskDefinition;
+import com.soulmate.api.task.TaskInstance;
 import com.soulmate.core.audio.CompanionVoiceService;
+import com.soulmate.core.component.InventoryComponent;
 import com.soulmate.core.component.ProfileComponent;
+import com.soulmate.core.component.TaskQueueComponent;
 import com.soulmate.core.state.WorldCompanionManager;
+import com.soulmate.network.SoulMateNetworking;
 import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -35,11 +47,14 @@ public final class CompanionEntity extends PathfinderMob {
 	private static final String KEY_OWNER_UUID = "OwnerUuid";
 	private static final String KEY_GENERATION_ID = "GenerationId";
 	private static final String KEY_PROFILE = "Profile";
+	private static final String KEY_INVENTORY = "Inventory";
 	private static final int POSITION_SYNC_INTERVAL_TICKS = 40;
 
 	private UUID ownerUuid;
 	private int generationId = 1;
 	private ProfileComponent profile = ProfileComponent.DEFAULT_UNCONFIGURED;
+	private final InventoryComponent inventory = new InventoryComponent();
+	private final TaskQueueComponent taskQueue = new TaskQueueComponent();
 	private BehaviorTreeRunner btRunner;
 	private final CompanionEntityView view = new CompanionEntityView(this);
 	private long lastPositionSyncTick = -1L;
@@ -74,17 +89,12 @@ public final class CompanionEntity extends PathfinderMob {
 		this.generationId = generationId;
 	}
 
-	public UUID ownerUuid() {
-		return ownerUuid;
-	}
-
-	public int generationId() {
-		return generationId;
-	}
-
-	public ProfileComponent profile() {
-		return profile;
-	}
+	public UUID ownerUuid() { return ownerUuid; }
+	public int generationId() { return generationId; }
+	public ProfileComponent profile() { return profile; }
+	public InventoryComponent inventory() { return inventory; }
+	public TaskQueueComponent taskQueue() { return taskQueue; }
+	public CompanionView asView() { return view; }
 
 	public void applyProfile(ProfileComponent updated) {
 		this.profile = Objects.requireNonNull(updated, "profile");
@@ -94,8 +104,37 @@ public final class CompanionEntity extends PathfinderMob {
 		}
 	}
 
-	public CompanionView asView() {
-		return view;
+	public boolean issueOrder(ServerPlayer requester, Identifier taskId, Map<String, String> rawParams) {
+		if (ownerUuid == null || !ownerUuid.equals(requester.getUUID())) {
+			return false;
+		}
+		Optional<CompanionTaskDefinition> defOpt = SoulMateRegistriesImpl.instance().tasks().get(taskId);
+		if (defOpt.isEmpty()) {
+			return false;
+		}
+		CompanionTaskDefinition def = defOpt.get();
+		TaskInstance instance = new TaskInstance(
+				def.id(), def.normalizeParams(rawParams), requester.getUUID(), level().getGameTime());
+		taskQueue.replaceActive(instance);
+		SoulMateEvents.fireTaskStarted(view, instance);
+		CompanionVoiceService.play(this, VoiceEvent.AGREE);
+		view.notifyOwner("On it! Starting: " + def.displayName());
+		return true;
+	}
+
+	public boolean cancelOrders(ServerPlayer requester) {
+		if (ownerUuid == null || !ownerUuid.equals(requester.getUUID())) {
+			return false;
+		}
+		boolean hadActive = taskQueue.activeTask().isPresent();
+		taskQueue.clearAll();
+		if (btRunner != null && level() instanceof ServerLevel serverLevel) {
+			btRunner.stopAll(view, serverLevel.getGameTime());
+		}
+		if (hadActive) {
+			view.notifyOwner("Order cancelled.");
+		}
+		return hadActive;
 	}
 
 	public BehaviorTreeRunner btRunner() {
@@ -122,6 +161,18 @@ public final class CompanionEntity extends PathfinderMob {
 	}
 
 	@Override
+	protected InteractionResult mobInteract(Player player, InteractionHand hand) {
+		if (hand != InteractionHand.MAIN_HAND) {
+			return InteractionResult.PASS;
+		}
+		if (player instanceof ServerPlayer serverPlayer && ownerUuid != null && ownerUuid.equals(serverPlayer.getUUID())) {
+			SoulMateNetworking.sendOpenMenu(serverPlayer, this);
+			return InteractionResult.SUCCESS;
+		}
+		return InteractionResult.PASS;
+	}
+
+	@Override
 	protected void customServerAiStep(ServerLevel level) {
 		super.customServerAiStep(level);
 		if (ownerUuid == null) {
@@ -144,8 +195,6 @@ public final class CompanionEntity extends PathfinderMob {
 
 		btRunner().tick(view, gameTime);
 
-		// Keep LookControl fed smoothly every tick when stationary so it never flickers between throttled BT ticks,
-		// and never fight MoveControl while actively walking along a path.
 		if (hasLookTarget) {
 			if (gameTime > lookUntilGameTime || getNavigation().isInProgress()) {
 				clearLookTarget();
@@ -193,6 +242,7 @@ public final class CompanionEntity extends PathfinderMob {
 		}
 		output.putInt(KEY_GENERATION_ID, generationId);
 		output.store(KEY_PROFILE, ProfileComponent.CODEC, profile);
+		output.store(KEY_INVENTORY, InventoryComponent.LIST_CODEC, inventory.toList());
 	}
 
 	@Override
@@ -201,5 +251,6 @@ public final class CompanionEntity extends PathfinderMob {
 		this.ownerUuid = input.read(KEY_OWNER_UUID, UUIDUtil.STRING_CODEC).orElse(null);
 		this.generationId = input.getIntOr(KEY_GENERATION_ID, 1);
 		input.read(KEY_PROFILE, ProfileComponent.CODEC).ifPresent(this::applyProfile);
+		input.read(KEY_INVENTORY, InventoryComponent.LIST_CODEC).ifPresent(inventory::loadFromList);
 	}
 }

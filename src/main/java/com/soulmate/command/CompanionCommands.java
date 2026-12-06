@@ -1,6 +1,8 @@
 package com.soulmate.command;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.soulmate.SoulMateMod;
 import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
@@ -19,6 +21,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,7 +35,19 @@ public final class CompanionCommands {
 				.then(Commands.literal("debug").executes(CompanionCommands::runDebug))
 				.then(Commands.literal("recall").executes(CompanionCommands::runRecall))
 				.then(Commands.literal("customize").executes(CompanionCommands::runCustomize))
-				.then(Commands.literal("voices").executes(CompanionCommands::runVoices)));
+				.then(Commands.literal("menu").executes(CompanionCommands::runMenu))
+				.then(Commands.literal("cancel").executes(CompanionCommands::runCancel))
+				.then(Commands.literal("voices").executes(CompanionCommands::runVoices))
+				.then(Commands.literal("task")
+						.then(Commands.argument("taskId", StringArgumentType.string())
+								.executes(ctx -> runTask(ctx, null, null))
+								.then(Commands.argument("count", IntegerArgumentType.integer(1, 64))
+										.executes(ctx -> runTask(ctx, IntegerArgumentType.getInteger(ctx, "count"), null))
+										.then(Commands.argument("target", StringArgumentType.string())
+												.executes(ctx -> runTask(
+														ctx,
+														IntegerArgumentType.getInteger(ctx, "count"),
+														StringArgumentType.getString(ctx, "target"))))))));
 	}
 
 	private static int runDebug(CommandContext<CommandSourceStack> ctx) {
@@ -55,9 +70,7 @@ public final class CompanionCommands {
 		sb.append("[SoulMate Debug]\n");
 		sb.append("  UUID: ").append(record.companionUuid()).append(" (gen ").append(record.generationId()).append(")\n");
 		sb.append("  Profile: '").append(profile.name()).append("' | gender=").append(profile.genderId())
-				.append(" | voice=").append(profile.voicePackId())
-				.append(" | skin=").append(profile.skinRef().sourceId()).append(':').append(profile.skinRef().value())
-				.append(" (").append(profile.skinRef().modelType()).append(")\n");
+				.append(" | voice=").append(profile.voicePackId()).append('\n');
 		sb.append("  State: ").append(record.state()).append(" | Loaded: ").append(loadedOpt.isPresent()).append('\n');
 
 		if (loadedOpt.isPresent()) {
@@ -65,6 +78,9 @@ public final class CompanionCommands {
 			BehaviorTreeRunner runner = companion.btRunner();
 			BtDebugger dbg = runner.debugger();
 			long gameTime = companion.level().getGameTime();
+			sb.append("  Active Task: ").append(companion.taskQueue().activeTask()
+					.map(t -> t.taskId() + " " + t.params()).orElse("none"))
+					.append(" | Bag: ").append(companion.inventory().countTotalItems()).append(" item(s)\n");
 			sb.append("  Active Branch: ").append(dbg.activeBranchId()).append(" (").append(dbg.activeNodeName()).append(")\n");
 			sb.append("  Status: ").append(dbg.lastStatus())
 					.append(" | LOD: ").append(dbg.currentLodInterval()).append("t")
@@ -83,11 +99,9 @@ public final class CompanionCommands {
 	private static int runRecall(CommandContext<CommandSourceStack> ctx) {
 		ServerPlayer player = ctx.getSource().getPlayer();
 		if (player == null) {
-			ctx.getSource().sendFailure(Component.literal("This command must be run by a player."));
 			return 0;
 		}
-		WorldCompanionManager manager = WorldCompanionManager.get(player.level().getServer());
-		CompanionEntity companion = manager.recallCompanion(player);
+		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).recallCompanion(player);
 		ctx.getSource().sendSuccess(
 				() -> Component.literal("[SoulMate] Recalled companion " + companion.getUUID()
 						+ " (gen " + companion.generationId() + ") to your position."),
@@ -98,16 +112,70 @@ public final class CompanionCommands {
 	private static int runCustomize(CommandContext<CommandSourceStack> ctx) {
 		ServerPlayer player = ctx.getSource().getPlayer();
 		if (player == null) {
-			ctx.getSource().sendFailure(Component.literal("This command must be run by a player."));
 			return 0;
 		}
-		WorldCompanionManager manager = WorldCompanionManager.get(player.level().getServer());
-		CompanionEntity companion = manager.ensureCompanionForPlayer(player);
+		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).ensureCompanionForPlayer(player);
 		if (companion == null) {
-			ctx.getSource().sendFailure(Component.literal("[SoulMate] Companion is currently respawning."));
 			return 0;
 		}
 		SoulMateNetworking.sendOpenOnboarding(player, companion);
+		return 1;
+	}
+
+	private static int runMenu(CommandContext<CommandSourceStack> ctx) {
+		ServerPlayer player = ctx.getSource().getPlayer();
+		if (player == null) {
+			return 0;
+		}
+		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).ensureCompanionForPlayer(player);
+		if (companion == null) {
+			return 0;
+		}
+		SoulMateNetworking.sendOpenMenu(player, companion);
+		return 1;
+	}
+
+	private static int runCancel(CommandContext<CommandSourceStack> ctx) {
+		ServerPlayer player = ctx.getSource().getPlayer();
+		if (player == null) {
+			return 0;
+		}
+		Optional<CompanionEntity> loaded = WorldCompanionManager.get(player.level().getServer())
+				.findLoadedCompanion(player.level().getServer(), player.getUUID());
+		if (loaded.isEmpty()) {
+			return 0;
+		}
+		loaded.get().cancelOrders(player);
+		return 1;
+	}
+
+	private static int runTask(CommandContext<CommandSourceStack> ctx, Integer count, String target) {
+		ServerPlayer player = ctx.getSource().getPlayer();
+		if (player == null) {
+			return 0;
+		}
+		String rawId = StringArgumentType.getString(ctx, "taskId").trim();
+		Identifier taskId = rawId.indexOf(':') >= 0 ? Identifier.tryParse(rawId) : SoulMateMod.id(rawId);
+		if (taskId == null) {
+			ctx.getSource().sendFailure(Component.literal("[SoulMate] Invalid task ID: " + rawId));
+			return 0;
+		}
+		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).ensureCompanionForPlayer(player);
+		if (companion == null) {
+			return 0;
+		}
+		Map<String, String> params = new HashMap<>();
+		if (count != null) {
+			params.put("count", Integer.toString(count));
+		}
+		if (target != null && !target.isBlank()) {
+			params.put("target", target);
+		}
+		boolean ok = companion.issueOrder(player, taskId, params);
+		if (!ok) {
+			ctx.getSource().sendFailure(Component.literal("[SoulMate] Unknown task: " + taskId));
+			return 0;
+		}
 		return 1;
 	}
 

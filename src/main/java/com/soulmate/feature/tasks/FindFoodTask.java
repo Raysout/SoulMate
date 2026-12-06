@@ -1,0 +1,139 @@
+package com.soulmate.feature.tasks;
+
+import com.soulmate.SoulMateMod;
+import com.soulmate.ai.bt.composite.SequenceNode;
+import com.soulmate.ai.bt.leaf.DepositOrOfferItemsNode;
+import com.soulmate.ai.bt.leaf.MoveToPosNode;
+import com.soulmate.ai.bt.leaf.ReturnToOwnerNode;
+import com.soulmate.ai.sensor.CompanionMemoryKeys;
+import com.soulmate.api.CompanionView;
+import com.soulmate.api.bt.BtContext;
+import com.soulmate.api.bt.BtNode;
+import com.soulmate.api.bt.BtStatus;
+import com.soulmate.api.bt.FoodTarget;
+import com.soulmate.api.task.CompanionTaskDefinition;
+import com.soulmate.api.task.TaskInstance;
+import com.soulmate.api.task.TaskParamSpec;
+import net.minecraft.resources.Identifier;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Reference Order #2: Gather edible food safely (priority: dropped food -> ripe crops with replant -> wild animals).
+ * Never breaks fences or attacks named, tamed, leashed, or fenced player livestock.
+ */
+public final class FindFoodTask {
+	public static final Identifier ID = SoulMateMod.id("find_food");
+
+	private FindFoodTask() {
+	}
+
+	public static CompanionTaskDefinition definition() {
+		return new CompanionTaskDefinition(
+				ID,
+				"Find Food",
+				"Gather edible food nearby (dropped items, ripe crops with replanting, or wild animals).",
+				List.of(TaskParamSpec.integer("count", 4, 1, 32, "Target amount of food items to gather")),
+				Set.of(),
+				FindFoodTask::buildSubtree);
+	}
+
+	private static BtNode buildSubtree(TaskInstance task) {
+		int targetCount = task.intParam("count", 4, 1, 32);
+		return new FindFoodLoopNode(targetCount);
+	}
+
+	private static final class FindFoodLoopNode implements BtNode {
+		private static final double SEARCH_RADIUS = 16.0;
+		private static final long MAX_TASK_TICKS = 600L;
+
+		private final int targetCount;
+		private final MoveToPosNode moveToTarget;
+		private final BtNode deliverStep;
+
+		private FoodTarget activeTarget;
+		private int startingEdibleCount = -1;
+		private long startedAtGameTime = Long.MIN_VALUE;
+		private boolean delivering = false;
+
+		FindFoodLoopNode(int targetCount) {
+			this.targetCount = targetCount;
+			this.moveToTarget = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 2.8, 1.12, 120L);
+			this.deliverStep = new SequenceNode(List.of(
+					new ReturnToOwnerNode(3.2, 1.15, 160L),
+					new DepositOrOfferItemsNode(8, "Finished gathering food")
+			));
+		}
+
+		@Override
+		public BtStatus tick(BtContext ctx) {
+			CompanionView view = ctx.companion();
+			long now = ctx.gameTime();
+			if (startingEdibleCount < 0) {
+				startingEdibleCount = view.edibleItemCount();
+				startedAtGameTime = now;
+			}
+			if (delivering) {
+				return deliverStep.tick(ctx);
+			}
+
+			int gained = Math.max(0, view.edibleItemCount() - startingEdibleCount);
+			ctx.blackboard().set(CompanionMemoryKeys.TASK_PROGRESS_COUNT, gained);
+			if (gained >= targetCount || (now - startedAtGameTime >= MAX_TASK_TICKS && gained > 0)) {
+				delivering = true;
+				return deliverStep.tick(ctx);
+			}
+
+			if (activeTarget == null) {
+				Optional<FoodTarget> found = view.findSafeFoodTarget(SEARCH_RADIUS);
+				if (found.isEmpty()) {
+					if (gained > 0) {
+						delivering = true;
+						return deliverStep.tick(ctx);
+					}
+					view.failActiveTask("Couldn't find any safe food sources nearby.");
+					return BtStatus.FAILURE;
+				}
+				activeTarget = found.get();
+				ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, activeTarget.pos());
+			}
+
+			BtStatus moveStatus = moveToTarget.tick(ctx);
+			if (moveStatus == BtStatus.RUNNING) {
+				return BtStatus.RUNNING;
+			}
+			moveToTarget.onStop(ctx);
+
+			if (moveStatus == BtStatus.SUCCESS) {
+				switch (activeTarget.kind()) {
+					case DROPPED_ITEM -> view.pickupNearbyItems(3.5);
+					case RIPE_CROP -> {
+						view.harvestRipeCropAndReplant(
+								activeTarget.pos().x(), activeTarget.pos().y(), activeTarget.pos().z());
+						view.pickupNearbyItems(3.5);
+					}
+					case WILD_ANIMAL -> {
+						view.huntWildFoodTarget(activeTarget.entityId());
+						view.pickupNearbyItems(4.0);
+					}
+				}
+			}
+
+			ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
+			activeTarget = null;
+			return BtStatus.RUNNING;
+		}
+
+		@Override
+		public void onStop(BtContext ctx) {
+			moveToTarget.onStop(ctx);
+			deliverStep.onStop(ctx);
+			ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
+			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
+			activeTarget = null;
+			delivering = false;
+		}
+	}
+}

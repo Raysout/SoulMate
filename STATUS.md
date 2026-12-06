@@ -1,7 +1,7 @@
 # STATUS — Текущий статус разработки SoulMate
 
 **Последнее обновление:** 2026-12-06  
-**Текущий этап:** Этап 2 завершён → готов к переходу на **Этап 3**
+**Текущий этап:** Этап 3 завершён → готов к переходу на **Этап 4**
 
 ---
 
@@ -11,8 +11,8 @@
 |---:|---|---|---|
 | **0** | Разведка, каркас 26.3 Fabric и лаборатория | **Завершён** | Да (`runClient`, 0 ошибок мода) |
 | **1** | Ядро BT + Thin Entity + Персистентность | **Завершён** | Да (`runClientGameTest` + JUnit 5) |
-| **2** | Онбординг, Профиль, Пол, Свои голоса, Скины | **Завершён** | Да (`runClientGameTest` + скриншоты + JUnit 5) |
-| **3** | Система приказов (`CompanionTaskRegistry`) + 3 действия | Не начат | — |
+| **2** | Онбординг, Профиль, Пол, Свои голоса, Скины | **Завершён** | Да (`runClientGameTest` + скриншоты + хотфиксы) |
+| **3** | Система приказов (`CompanionTaskRegistry`) + 3 действия | **Завершён** | Да (`runClientGameTest` + скриншот UI + 16 JUnit 5) |
 | **4** | Функция «Попросить» (`RequestHandlerRegistry`) | Не начат | — |
 | **5** | Ветка навыков (`SkillRegistry`, data-driven) | Не начат | — |
 | **6** | Чат + легковесный ИИ + `IntentBridge` | Не начат | — |
@@ -20,19 +20,21 @@
 
 ---
 
-## Что реально проверено на Этапе 2
-- **JUnit 5 (`.\gradlew.bat build`):** 11 тестов, включая `Stage2AppearanceTest` (`SkinValidator` 64×64 wide/slim, авто-конвертация 64×32 → 64×64, отклонение битых/огромных файлов и path traversal, `CustomVoicePackLoader` + `pack.json` + фоллбек отсутствующих клипов, санитизация имени).
+## Что реально проверено на Этапе 3
+- **JUnit 5 (`.\gradlew.bat build`):** 16 тестов (включая 5 новых в `Stage3OrdersTest`: `CompanionTaskRegistry` + клампинг параметров + AI Tool Schema, точный обход объёма `BudgetedScanCursor`, `BreakBlockNode` с `deltaTicks` и сбросом трещин в `onStop()`, динамическая сборка и отмена в `ActiveTaskBranchNode`, FIFO-очередь `TaskQueueComponent`).
 - **Реальный клиент Minecraft 26.3 (`.\gradlew.bat runClientGameTest`):**
-  - При первом входе через 10 тиков автоматически открывается `OnboardingScreen` (проверен визуально по скриншоту `0000_stage2_onboarding_screen.png`, включая выбор пола, голоса, `Test`, `Reload`, источника скина, модели и пресетов).
-  - Пользовательский голосовой пак из `config/soulmate/voices/test_custom/` подхватился автоматически (`/companion voices` показал 3 пака: 2 встроенных + 1 кастомный) и воспроизвёлся через OpenAL без ошибок.
-  - Загрузка пользовательского `64×64` slim PNG через `UploadSkinC2SPayload` (519 байт ≤ 24 КБ) → серверная валидация и сохранение по SHA-256 → синхронизация `SkinDataS2CPayload` и `ProfileSyncS2CPayload` → регистрация `DynamicTexture`.
-  - Визуально проверено на скриншоте `0001_stage2_female_custom_skin.png`: имя `Luna`, кастомный `64×64` скин, slim-руки, внешние слои шапки и куртки, встроенный `BuiltinFemaleChestLayer` без крашей при отсутствии Wildfire's Female Gender Mod.
-  - После сохранения `OnboardingScreen` закрыт и **не открывается повторно** при перезаходе в мир; профиль (`Luna`, `configured=true`) и UUID сохраняются с 0 дубликатов; 0 ошибок мода в логах.
+  - Инициализация 4 веток BT (`survival`, `active_task`, `follow_owner`, `idle_look_around`), 1 сенсора и 3 приказов через `soulmate_addon`.
+  - Открытие `CompanionMenuScreen` по `/companion menu` — визуально проверено по скриншоту `0001_stage3_orders_menu.png` (все 3 приказа и поля параметров построены динамически из `CompanionTaskRegistry`).
+  - `ChopWoodTask`: срубил 2 естественных бревна, передал игроку (`ownerLogs=2`), деревянная постройка игрока без естественной листвы осталась целой (`houseIntact=true`).
+  - `FindFoodTask`: собрал и передал игроку 3 яблока (`ownerApples=3`).
+  - `MineBlocksTask`: авто-экипировал железную кирку, добыл 2 блока `minecraft:stone` и передал 2 булыжника (`ownerCobble=2`).
+  - `CancelTask`: мгновенно отменил активный приказ и освободил BT.
+  - Регрессия Этапов 1–2 и перезаход в сейв: `uuid`, профиль `Luna` сохраняются, `count=1`, 0 ошибок мода в логах.
 
 ## Что осталось непроверенным / ограничения
-- Совместимость с установленным `Wildfire's Female Gender Mod` в живом клиенте не проверялась (мод отсутствует в dev-лаборатории; проверена безопасная работа при его отсутствии).
-- Загрузка скина по нику игрока (`soulmate:player`) через Mojang Session API реализована асинхронно с фоллбеком, но не тестировалась против внешнего интернета в `ClientGameTest` (dev-клиент работает оффлайн).
-- Скрытие `BuiltinFemaleChestLayer` при надетом нагруднике реализовано в рендерере, но пока не проверялось отдельным визуальным тестом с надетой бронёй (удобно проверить на Этапе 3 вместе с `InventoryComponent`).
+- В `ClientGameTest` для `FindFoodTask` проверен приоритет #1 (выпавшая еда); сбор спелых культур с посадкой (приоритет #2) и охота на диких животных без заборов (приоритет #3) реализованы в `CompanionWorldOps`, но ещё не проверялись отдельными сценариями в GameTest.
+- Ветка `SurvivalNode` (побег из лавы / поедание еды при низком HP) реализована и зарегистрирована (приоритет 100), но требует отдельного сценария проверки уроном/лавой на Этапе 7.
+- Открытие `CompanionMenuScreen` по ПКМ по Другу (`mobInteract`) реализовано на сервере с проверкой владельца; в GameTest проверялось через `/companion menu`.
 
 ## Следующий шаг
-Переход к **Этапу 3** из `ROADMAP.md`: `InventoryComponent`, `TaskQueueComponent`, `CompanionTaskRegistry`, `BudgetedBlockScanner`, переиспользуемые BT-листья, 3 эталонных приказа (`ChopWoodTask`, `FindFoodTask`, `MineBlocksTask`), динамический UI меню приказов и создание `EXTENDING.md`.
+Переход к **Этапу 4** из `ROADMAP.md`: система мягких контекстных просьб **«Попросить» (`RequestHandlerRegistry`)**, 3 эталонных сценария (`AskForItemRequest`, `AskForHelpRequest`, `AskToGatherRequest`), приоритетная ветка `ActiveRequest` (приоритет 200), вкладка «Попросить» в `CompanionMenuScreen` и дополнение `EXTENDING.md`.

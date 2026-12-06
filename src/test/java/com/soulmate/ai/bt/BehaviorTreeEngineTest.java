@@ -14,16 +14,22 @@ import com.soulmate.ai.bt.leaf.IdleLookAroundNode;
 import com.soulmate.ai.sensor.CompanionMemoryKeys;
 import com.soulmate.ai.sensor.OwnerSensor;
 import com.soulmate.api.CompanionView;
+import com.soulmate.api.appearance.VoiceEvent;
 import com.soulmate.api.bt.BehaviorBranch;
+import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.bt.BtBlackboard;
 import com.soulmate.api.bt.BtContext;
 import com.soulmate.api.bt.BtNode;
 import com.soulmate.api.bt.BtStatus;
+import com.soulmate.api.bt.BudgetedScanCursor;
+import com.soulmate.api.bt.FoodTarget;
 import com.soulmate.api.bt.MemoryKey;
+import com.soulmate.api.task.TaskInstance;
 import com.soulmate.registry.BehaviorBranchRegistry;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -33,7 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class BehaviorTreeEngineTest {
+public class BehaviorTreeEngineTest {
 	@Test
 	void blackboardRespectsTypeSafetyAndTtl() {
 		Blackboard bb = new Blackboard();
@@ -55,15 +61,8 @@ class BehaviorTreeEngineTest {
 
 		BtNode highNode = ctx -> highActive.get() ? BtStatus.RUNNING : BtStatus.FAILURE;
 		BtNode lowNode = new BtNode() {
-			@Override
-			public BtStatus tick(BtContext ctx) {
-				return BtStatus.RUNNING;
-			}
-
-			@Override
-			public void onStop(BtContext ctx) {
-				lowStopped.incrementAndGet();
-			}
+			@Override public BtStatus tick(BtContext ctx) { return BtStatus.RUNNING; }
+			@Override public void onStop(BtContext ctx) { lowStopped.incrementAndGet(); }
 		};
 
 		PrioritySelectorNode selector = new PrioritySelectorNode(List.of(
@@ -102,15 +101,8 @@ class BehaviorTreeEngineTest {
 
 		AtomicInteger timeoutStops = new AtomicInteger(0);
 		TimeoutNode timeout = new TimeoutNode(new BtNode() {
-			@Override
-			public BtStatus tick(BtContext ctx) {
-				return BtStatus.RUNNING;
-			}
-
-			@Override
-			public void onStop(BtContext ctx) {
-				timeoutStops.incrementAndGet();
-			}
+			@Override public BtStatus tick(BtContext ctx) { return BtStatus.RUNNING; }
+			@Override public void onStop(BtContext ctx) { timeoutStops.incrementAndGet(); }
 		}, 10L);
 
 		assertEquals(BtStatus.RUNNING, timeout.tick(new TestCtx(view, bb, 200L, 4L)));
@@ -127,14 +119,8 @@ class BehaviorTreeEngineTest {
 
 		AtomicInteger steps = new AtomicInteger(0);
 		SequenceNode seq = new SequenceNode(List.of(
-				c -> {
-					steps.incrementAndGet();
-					return BtStatus.SUCCESS;
-				},
-				c -> {
-					steps.incrementAndGet();
-					return BtStatus.SUCCESS;
-				}
+				c -> { steps.incrementAndGet(); return BtStatus.SUCCESS; },
+				c -> { steps.incrementAndGet(); return BtStatus.SUCCESS; }
 		));
 		assertEquals(BtStatus.SUCCESS, seq.tick(ctx));
 		assertEquals(2, steps.get());
@@ -173,7 +159,7 @@ class BehaviorTreeEngineTest {
 				List.of(new OwnerSensor()));
 
 		FakeCompanionView view = new FakeCompanionView();
-		view.ownerX = 10.0; // 10 blocks away -> should follow
+		view.ownerX = 10.0;
 
 		runner.tick(view, 0L);
 		assertEquals(SoulMateMod.id("follow_owner"), runner.debugger().activeBranchId());
@@ -181,11 +167,9 @@ class BehaviorTreeEngineTest {
 		assertEquals(4, runner.debugger().currentLodInterval());
 		assertTrue(runner.blackboard().has(CompanionMemoryKeys.OWNER_DISTANCE_SQ, 0L));
 
-		// Throttled tick at gameTime=2 should be skipped
 		runner.tick(view, 2L);
 		assertEquals(0L, runner.debugger().lastTickGameTime());
 
-		// Owner walks close (2 blocks away) -> switches to idle and stops navigation
 		view.ownerX = 2.0;
 		runner.tick(view, 4L);
 		assertEquals(SoulMateMod.id("idle_look_around"), runner.debugger().activeBranchId());
@@ -193,27 +177,29 @@ class BehaviorTreeEngineTest {
 		assertTrue(view.lookedAtCount > 0);
 		assertEquals(4L, runner.debugger().lastDeltaTicks());
 
-		// Owner teleports far away (50 blocks) -> FollowOwner triggers teleport & LOD widens to 12
 		view.ownerX = 50.0;
 		runner.tick(view, 8L);
 		assertTrue(view.teleported);
 		assertEquals(12, runner.debugger().currentLodInterval());
 	}
 
-	private record TestCtx(CompanionView companion, BtBlackboard blackboard, long gameTime, long deltaTicks)
+	public record TestCtx(CompanionView companion, BtBlackboard blackboard, long gameTime, long deltaTicks)
 			implements BtContext {
 	}
 
-	private static final class FakeCompanionView implements CompanionView {
-		final UUID companionUuid = UUID.randomUUID();
-		final UUID ownerUuid = UUID.randomUUID();
-		double x = 0.0, y = 64.0, z = 0.0;
-		double ownerX = 0.0, ownerY = 64.0, ownerZ = 0.0;
-		boolean ownerOnline = true;
-		boolean sameDim = true;
-		boolean navigating = false;
-		boolean teleported = false;
-		int lookedAtCount = 0;
+	public static class FakeCompanionView implements CompanionView {
+		public final UUID companionUuid = UUID.randomUUID();
+		public final UUID ownerUuid = UUID.randomUUID();
+		public double x = 0.0, y = 64.0, z = 0.0;
+		public double ownerX = 0.0, ownerY = 64.0, ownerZ = 0.0;
+		public boolean ownerOnline = true;
+		public boolean sameDim = true;
+		public boolean navigating = false;
+		public boolean teleported = false;
+		public int lookedAtCount = 0;
+		public int lastBreakStage = -99;
+		public boolean blockBroken = false;
+		public TaskInstance activeTask = null;
 
 		@Override public UUID companionUuid() { return companionUuid; }
 		@Override public UUID ownerUuid() { return ownerUuid; }
@@ -221,6 +207,14 @@ class BehaviorTreeEngineTest {
 		@Override public double x() { return x; }
 		@Override public double y() { return y; }
 		@Override public double z() { return z; }
+		@Override public int blockX() { return (int) Math.floor(x); }
+		@Override public int blockY() { return (int) Math.floor(y); }
+		@Override public int blockZ() { return (int) Math.floor(z); }
+		@Override public float health() { return 20.0f; }
+		@Override public float maxHealth() { return 20.0f; }
+		@Override public boolean isInImmediateDanger() { return false; }
+		@Override public boolean escapeDanger() { return false; }
+		@Override public boolean tryEatFood() { return false; }
 		@Override public boolean isOwnerOnline() { return ownerOnline; }
 		@Override public boolean isOwnerInSameDimension() { return sameDim; }
 		@Override public double ownerX() { return ownerX; }
@@ -241,6 +235,27 @@ class BehaviorTreeEngineTest {
 		@Override public void stopNavigation() { navigating = false; }
 		@Override public boolean isNavigating() { return navigating; }
 		@Override public void lookAt(double tx, double ty, double tz) { lookedAtCount++; }
+		@Override public void swingHand() {}
 		@Override public boolean teleportNearOwner() { teleported = true; return true; }
+		@Override public boolean equipBestToolFor(int bx, int by, int bz) { return false; }
+		@Override public boolean canHarvestBlock(int bx, int by, int bz) { return true; }
+		@Override public float destroyProgressPerTick(int bx, int by, int bz) { return 0.1f; }
+		@Override public void showBreakStage(int bx, int by, int bz, int stage) { lastBreakStage = stage; }
+		@Override public boolean breakBlockWithDrops(int bx, int by, int bz) { blockBroken = true; return true; }
+		@Override public boolean isBlockAirOrReplaceable(int bx, int by, int bz) { return blockBroken; }
+		@Override public Optional<BlockPos3i> stepScanNaturalLog(BudgetedScanCursor c, int b) { return Optional.empty(); }
+		@Override public Optional<BlockPos3i> stepScanTargetBlock(BudgetedScanCursor c, String s, int b) { return Optional.empty(); }
+		@Override public Optional<FoodTarget> findSafeFoodTarget(double r) { return Optional.empty(); }
+		@Override public boolean harvestRipeCropAndReplant(int bx, int by, int bz) { return false; }
+		@Override public boolean huntWildFoodTarget(int entityId) { return false; }
+		@Override public int pickupNearbyItems(double radius) { return 0; }
+		@Override public int offerCollectedItemsToOwner(int maxStacks) { return 0; }
+		@Override public int inventoryItemCount() { return 0; }
+		@Override public int edibleItemCount() { return 0; }
+		@Override public Optional<TaskInstance> activeTask() { return Optional.ofNullable(activeTask); }
+		@Override public void completeActiveTask(String summary) { activeTask = null; }
+		@Override public void failActiveTask(String reason) { activeTask = null; }
+		@Override public void notifyOwner(String message) {}
+		@Override public void playVoice(VoiceEvent event) {}
 	}
 }

@@ -1,0 +1,111 @@
+# Расширение SoulMate и создание аддонов (`EXTENDING.md`)
+
+> Архитектура SoulMate построена по принципу **Open/Closed** и **Registry-First**: новые приказы, ветки Behavior Tree, сенсоры, профили пола, голосовые паки и слои модели добавляются без правок в `CompanionEntity`, рендерере или UI.
+
+---
+
+## 1. Как добавить новый приказ (Order) за 5 минут
+
+Любое действие, зарегистрированное в `CompanionTaskRegistry`, **автоматически**:
+1. появляется в UI меню приказов (`CompanionMenuScreen`) с полями ввода параметров;
+2. выполняется в ветке `ActiveTaskBranchNode` (приоритет `300`) через своё BT-поддерево;
+3. экспортируется в схему инструментов (Tool Schema) для ИИ-чата;
+4. проверяется по дереву навыков (`requiredSkills`).
+
+### Шаг 1. Создай изолированный класс в `feature/tasks/` (или в своём аддоне)
+```java
+package com.example.myaddon;
+
+import com.soulmate.ai.bt.composite.SequenceNode;
+import com.soulmate.ai.bt.leaf.DepositOrOfferItemsNode;
+import com.soulmate.ai.bt.leaf.PickupNearbyItemsNode;
+import com.soulmate.ai.bt.leaf.ReturnToOwnerNode;
+import com.soulmate.api.bt.BtNode;
+import com.soulmate.api.task.CompanionTaskDefinition;
+import com.soulmate.api.task.TaskInstance;
+import com.soulmate.api.task.TaskParamSpec;
+import net.minecraft.resources.Identifier;
+
+import java.util.List;
+import java.util.Set;
+
+public final class GatherLootTask {
+	public static final Identifier ID = Identifier.fromNamespaceAndPath("myaddon", "gather_loot");
+
+	public static CompanionTaskDefinition definition() {
+		return new CompanionTaskDefinition(
+				ID,
+				"Gather Loot",
+				"Pick up nearby dropped items and bring them back to the owner.",
+				List.of(TaskParamSpec.integer("radius", 8, 2, 24, "Pickup radius in blocks")),
+				Set.of(),
+				GatherLootTask::buildSubtree);
+	}
+
+	private static BtNode buildSubtree(TaskInstance task) {
+		int radius = task.intParam("radius", 8, 2, 24);
+		return new SequenceNode(List.of(
+				new PickupNearbyItemsNode(radius),
+				new ReturnToOwnerNode(3.2, 1.15, 120L),
+				new DepositOrOfferItemsNode(8, "Collected nearby items")
+		));
+	}
+}
+```
+
+### Шаг 2. Зарегистрируй приказ через `SoulMateRegistries`
+- Внутри SoulMate — добавь одну строку `registries.registerTask(GatherLootTask.definition());` в `SoulMateCoreAddon.java`.
+- В стороннем аддоне — зарегистрируй через entrypoint `"soulmate_addon"` (см. раздел 3 ниже).
+
+Никаких правок в `CompanionEntity`, `CompanionMenuScreen` или `switch/if-else` не требуется!
+
+---
+
+## 2. Как добавить свои голоса (без кода и без модов)
+
+1. Открой папку `config/soulmate/voices/` в директории игры.
+2. Создай подпапку с именем пака в нижнем регистре, например: `config/soulmate/voices/my_voice/`.
+3. Положи туда **mono (1 канал) OGG Vorbis** файлы:
+   - `greeting.ogg`
+   - `agree.ogg`
+   - `task_done.ogg`
+   - `decline.ogg`
+   - `hurt.ogg`
+4. *(Опционально)* Добавь `pack.json`:
+   ```json
+   {
+     "displayName": "My Custom Voice",
+     "gender": "soulmate:female"
+   }
+   ```
+5. Нажми кнопку **`Reload`** в экране настройки Друга (`/companion customize`) или выполни команду `/companion voices` — перезапуск игры не нужен.
+
+---
+
+## 3. Как написать внешний аддон к SoulMate (`soulmate_addon`)
+
+1. В `fabric.mod.json` твоего мода объяви entrypoint `"soulmate_addon"`:
+   ```json
+   "entrypoints": {
+     "soulmate_addon": [
+       "com.example.myaddon.MySoulMateAddon"
+     ]
+   }
+   ```
+2. Реализуй интерфейс `com.soulmate.api.SoulMateAddon`:
+   ```java
+   public final class MySoulMateAddon implements SoulMateAddon {
+       @Override
+       public void register(SoulMateRegistries registries) {
+           registries.registerTask(GatherLootTask.definition());
+           // Можно также регистрировать:
+           // registries.registerBehaviorBranch(new BehaviorBranch(id, 250, MyBranch::new));
+           // registries.registerSensor(new MySensor());
+           // registries.registerGenderProfile(...);
+           // registries.registerVoicePack(...);
+       }
+   }
+   ```
+3. Используй только публичный пакет `com.soulmate.api.*` и всегда указывай свой namespace (`myaddon:...`).
+4. Подписывайся на жизненный цикл через `SoulMateEvents` (`onCompanionSpawned`, `onCompanionDied`, `onTaskStarted`, `onTaskCompleted`, `onTaskFailed`).
+5. Для добавления совместимых с Другом съедобных предметов из других модов расширяй датапак-тег `data/soulmate/tags/item/companion_edible.json`.

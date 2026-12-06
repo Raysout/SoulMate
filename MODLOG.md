@@ -113,3 +113,30 @@
 - **Причина:** `FollowOwnerNode` вызывал `view.lookAt(owner)` на каждом 4-м тике (LOD BT), тогда как `LookControl.lookAtCooldown` истекает через 2 тика — в итоге `LookControl` и `MoveControl` боролись за поворот тела на 5 Hz, пока Друг бежал за игроком.
 - **Фикс:** убран `view.lookAt(...)` из `FollowOwnerNode` во время навигации; в `CompanionEntity` добавлен `setSmoothLookTarget` / `clearLookTarget`, плавно питающий `LookControl` каждый серверный тик только когда Друг стоит (и немедленно отключающийся при старте движения).
 - **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — `BUILD SUCCESSFUL`, 0 ошибок.
+
+---
+
+## 2026-12-06 — Этап 3: Расширяемая система приказов (`CompanionTaskRegistry`) и 3 эталонных действия
+
+### Подтверждённые API Minecraft 26.3
+- `Mob.swing(InteractionHand, SwingAnimation.DEFAULT)` (в 26.3 добавлен `net.minecraft.world.item.component.SwingAnimation`).
+- `Block.dropResources(state, level, pos, blockEntity, entity, tool)` + `level.destroyBlockProgress(entityId, pos, stage)` (0..9, `-1` сброс) + `tool.hurtAndBreak(1, entity, EquipmentSlot.MAINHAND)`.
+- `ItemStack.OPTIONAL_CODEC.listOf()` используется для персистентного 27-слотового `InventoryComponent` через `ValueOutput`/`ValueInput`.
+
+### Что реализовано и проверено
+- **Инвентарь и очередь приказов:** `InventoryComponent` (27 слотов, подбор лута, авто-экипировка лучшего инструмента, поедание еды, передача собранных ресурсов владельцу без отдачи инструментов) и `TaskQueueComponent`.
+- **Registry-First API приказов:** `CompanionTaskDefinition`, `TaskParamSpec`, `TaskInstance`, `CompanionTaskRegistry` (BT-поддерево + UI + навыки + `buildAiToolSchemaSummary()`).
+- **Бюджетный сканер и переиспользуемые листья BT:**
+  - `BudgetedScanCursor` (сканирование расширяющимися кольцами Чебышёва от ближайших к дальним, от `dy = 0, +1, -1...`) + `BudgetedBlockScanner` (бюджет 192 блока/тик BT, `MutableBlockPos`, анти-грифинг `isNaturalTreeLog`, матчинг блоков и `#тегов`).
+  - Атомарные листья: `MoveToPosNode`, `BreakBlockNode` (честный прогресс по `deltaTicks`, трещины, проверка тира инструмента, сброс в `onStop()`), `PickupNearbyItemsNode`, `ReturnToOwnerNode`, `DepositOrOfferItemsNode`.
+  - Ветки: `SurvivalNode` (100) и `ActiveTaskBranchNode` (300).
+- **3 независимых действия в `feature/tasks/`:** `ChopWoodTask` (`soulmate:chop_wood`), `FindFoodTask` (`soulmate:find_food`), `MineBlocksTask` (`soulmate:mine_blocks`) + тег `data/soulmate/tags/item/companion_edible.json`.
+- **Динамический UI, сеть, команды и документация:** `CompanionMenuScreen` (ПКМ по Другу / `/companion menu`, полностью строится из `CompanionTaskRegistry`), пакеты `open_menu`, `issue_task`, `cancel_task`, команды `/companion menu`, `/companion task`, `/companion cancel`, создан `EXTENDING.md`.
+- **Проверки:**
+  - JUnit 5: 16 тестов (`Stage3OrdersTest`, `Stage2AppearanceTest`, `BehaviorTreeEngineTest`, `SoulMateSmokeTest`) — **пройдены**.
+  - Реальный клиент `.\gradlew.bat runClientGameTest`: **BUILD SUCCESSFUL**, 0 ошибок мода:
+    - Визуально проверен скриншот `0001_stage3_orders_menu.png` (`CompanionMenuScreen`).
+    - `ChopWoodTask`: срубил 2 естественных бревна и передал игроку (`ownerLogs=2`), при этом деревянная стена игрока без листвы осталась нетронутой (`houseIntact=true`).
+    - `FindFoodTask`: собрал и передал 3 яблока (`ownerApples=3`).
+    - `MineBlocksTask`: авто-экипировал железную кирку, добыл 2 камня и передал 2 булыжника (`ownerCobble=2`).
+    - `CancelTask`: чисто остановил активный приказ; полная регрессия Этапов 1–3 и перезаход в мир пройдены без дублей.

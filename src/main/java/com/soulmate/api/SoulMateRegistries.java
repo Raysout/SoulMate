@@ -5,6 +5,7 @@ import com.soulmate.api.appearance.SkinSource;
 import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.api.bt.CompanionSensor;
+import com.soulmate.api.task.CompanionTaskDefinition;
 
 /**
  * Public registration facade used by both SoulMate's built-in modules and third-party addons.
@@ -19,4 +20,6 @@ public interface SoulMateRegistries {
 	void registerVoicePack(VoicePack voicePack);
 
 	void registerSkinSource(SkinSource skinSource);
+
+	void registerTask(CompanionTaskDefinition taskDefinition);
 }

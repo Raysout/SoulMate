@@ -1,7 +1,6 @@
 package com.soulmate.network;
 
 import com.soulmate.SoulMateMod;
-import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.skin.ServerSkinStorage;
 import com.soulmate.core.skin.SkinValidator;
@@ -24,6 +23,7 @@ public final class SoulMateNetworking {
 	public static void registerCommon() {
 		// S2C payloads
 		PayloadTypeRegistry.clientboundPlay().register(OpenOnboardingS2CPayload.TYPE, OpenOnboardingS2CPayload.STREAM_CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(OpenCompanionMenuS2CPayload.TYPE, OpenCompanionMenuS2CPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ProfileSyncS2CPayload.TYPE, ProfileSyncS2CPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(SkinDataS2CPayload.TYPE, SkinDataS2CPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(PlayCompanionVoiceS2CPayload.TYPE, PlayCompanionVoiceS2CPayload.STREAM_CODEC);
@@ -32,17 +32,16 @@ public final class SoulMateNetworking {
 		PayloadTypeRegistry.serverboundPlay().register(SaveProfileC2SPayload.TYPE, SaveProfileC2SPayload.STREAM_CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(UploadSkinC2SPayload.TYPE, UploadSkinC2SPayload.STREAM_CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(RequestSkinC2SPayload.TYPE, RequestSkinC2SPayload.STREAM_CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(IssueTaskC2SPayload.TYPE, IssueTaskC2SPayload.STREAM_CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(CancelTaskC2SPayload.TYPE, CancelTaskC2SPayload.STREAM_CODEC);
 
 		ServerPlayNetworking.registerGlobalReceiver(SaveProfileC2SPayload.TYPE, (payload, context) -> {
 			if (payload.protocolVersion() != PROTOCOL_VERSION) {
-				SoulMateMod.LOGGER.warn("Rejected SaveProfileC2S with protocol {}", payload.protocolVersion());
 				return;
 			}
 			ServerPlayer player = context.player();
-			context.server().execute(() -> {
-				WorldCompanionManager manager = WorldCompanionManager.get(context.server());
-				manager.applyProfileUpdate(player, payload.profile());
-			});
+			context.server().execute(() ->
+					WorldCompanionManager.get(context.server()).applyProfileUpdate(player, payload.profile()));
 		});
 
 		ServerPlayNetworking.registerGlobalReceiver(UploadSkinC2SPayload.TYPE, (payload, context) -> {
@@ -82,6 +81,32 @@ public final class SoulMateNetworking {
 			});
 		});
 
+		ServerPlayNetworking.registerGlobalReceiver(IssueTaskC2SPayload.TYPE, (payload, context) -> {
+			if (payload.protocolVersion() != PROTOCOL_VERSION) {
+				return;
+			}
+			ServerPlayer player = context.player();
+			context.server().execute(() -> {
+				CompanionEntity companion = WorldCompanionManager.get(context.server())
+						.ensureCompanionForPlayer(player);
+				if (companion != null) {
+					companion.issueOrder(player, payload.taskId(), payload.params());
+				}
+			});
+		});
+
+		ServerPlayNetworking.registerGlobalReceiver(CancelTaskC2SPayload.TYPE, (payload, context) -> {
+			if (payload.protocolVersion() != PROTOCOL_VERSION) {
+				return;
+			}
+			ServerPlayer player = context.player();
+			context.server().execute(() -> {
+				WorldCompanionManager.get(context.server())
+						.findLoadedCompanion(context.server(), player.getUUID())
+						.ifPresent(companion -> companion.cancelOrders(player));
+			});
+		});
+
 		EntityTrackingEvents.START_TRACKING.register((entity, player) -> {
 			if (entity instanceof CompanionEntity companion) {
 				sendProfileSync(player, companion);
@@ -93,6 +118,20 @@ public final class SoulMateNetworking {
 		if (ServerPlayNetworking.canSend(player, OpenOnboardingS2CPayload.TYPE)) {
 			ServerPlayNetworking.send(player, new OpenOnboardingS2CPayload(
 					PROTOCOL_VERSION, companion.getId(), companion.profile()));
+		}
+	}
+
+	public static void sendOpenMenu(ServerPlayer player, CompanionEntity companion) {
+		if (ServerPlayNetworking.canSend(player, OpenCompanionMenuS2CPayload.TYPE)) {
+			String activeSummary = companion.taskQueue().activeTask()
+					.map(t -> t.taskId().toString())
+					.orElse(companion.taskQueue().lastStatusMessage());
+			ServerPlayNetworking.send(player, new OpenCompanionMenuS2CPayload(
+					PROTOCOL_VERSION,
+					companion.getId(),
+					companion.profile(),
+					activeSummary,
+					companion.inventory().countTotalItems()));
 		}
 	}
 

@@ -40,10 +40,11 @@ public final class SoulMateMod implements ModInitializer {
 
 		SoulMateRegistriesImpl reg = SoulMateRegistriesImpl.instance();
 		LOGGER.info(
-				"SoulMate ({}) common initialized on MC 26.3 ({} branches, {} sensors, {} genders, {} voice packs, {} skin sources).",
+				"SoulMate ({}) common initialized on MC 26.3 ({} branches, {} sensors, {} tasks, {} genders, {} voice packs, {} skin sources).",
 				MOD_ID,
 				reg.behaviorBranches().size(),
 				reg.sensors().size(),
+				reg.tasks().size(),
 				reg.genderProfiles().size(),
 				reg.voicePacks().size(),
 				reg.skinSources().size());

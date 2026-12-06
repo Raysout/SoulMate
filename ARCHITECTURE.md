@@ -176,21 +176,29 @@ src/client/java/com/soulmate/client/      // Строго клиентский �
 - `soulmate:owner_distance_sq` (`Double`, TTL 20 тиков) — квадрат расстояния до владельца (`OwnerSensor`).
 - `soulmate:owner_pos` (`String`, TTL 20 тиков) — округлённые координаты владельца для диагностики (`OwnerSensor`).
 - `soulmate:companion_pos` (`String`, TTL 20 тиков) — округлённые координаты Друга для диагностики (`OwnerSensor`).
+- `soulmate:task_target_pos` (`BlockPos3i`) — текущая целевая позиция блока/ресурса для переиспользуемых листьев `MoveToPosNode` и `BreakBlockNode`.
+- `soulmate:task_progress_count` (`Integer`) — счётчик прогресса активного приказа.
 
 ### Зарегистрированные точки расширения
 - **Fabric entrypoint `"soulmate_addon"`** → `com.soulmate.api.SoulMateAddon` (встроенный `com.soulmate.core.SoulMateCoreAddon` использует те же публичные контракты — dogfooding).
 - **Публичные интерфейсы `com.soulmate.api.*`:**
-  - `CompanionView`, `SoulMateRegistries`, `SoulMateEvents`, `BtNode`, `BtContext`, `BtBlackboard`, `MemoryKey<T>`, `BehaviorBranch`, `CompanionSensor`
+  - `CompanionView`, `SoulMateRegistries`, `SoulMateEvents` (`onCompanionSpawned`, `onCompanionDied`, `onTaskStarted`, `onTaskCompleted`, `onTaskFailed`)
+  - `bt`: `BtNode`, `BtContext`, `BtBlackboard`, `MemoryKey<T>`, `BehaviorBranch`, `CompanionSensor`, `BlockPos3i`, `BudgetedScanCursor`, `FoodTarget`
+  - `task`: `CompanionTaskDefinition`, `TaskParamSpec`, `TaskInstance`
   - `appearance`: `GenderProfile`, `VoicePack`, `VoiceEvent`, `SkinModelType`, `SkinRef`, `SkinSource`
 - **Реестр `BehaviorBranchRegistry`:**
+  - `soulmate:survival` (приоритет `100`, `SurvivalNode`)
+  - `soulmate:active_task` (приоритет `300`, `ActiveTaskBranchNode`)
   - `soulmate:follow_owner` (приоритет `400`, `FollowOwnerNode`)
   - `soulmate:idle_look_around` (приоритет `500`, `IdleLookAroundNode`)
-- **Реестр `SensorRegistry`:**
-  - `soulmate:owner_sensor` (интервал `4` тика, `OwnerSensor`)
-- **Реестр `GenderProfileRegistry`:** `soulmate:male` (WIDE), `soulmate:female` (SLIM, `femaleModel=true`)
-- **Реестр `VoicePackRegistry`:**
-  - `soulmate:voice_male_default`, `soulmate:voice_female_default` (синтезированные mono `.ogg` + `sounds.json`)
-  - Пользовательские паки: авто-сканирование `config/soulmate/voices/<pack_id>/` (`greeting.ogg`, `agree.ogg`, `task_done.ogg`, `decline.ogg`, `hurt.ogg` + опциональный `pack.json`), 3D-проигрывание на клиенте через `JOrbisAudioStream` + OpenAL (`CustomVoiceAudioPlayer`) и горячая перезагрузка кнопкой `Reload` / командой `/companion voices`.
+- **Реестр `CompanionTaskRegistry` (единый источник правды для BT + UI + Skills + AI Tool Schema):**
+  - `soulmate:chop_wood` (`ChopWoodTask`, анти-грифинг по `#minecraft:logs` + естественная листва)
+  - `soulmate:find_food` (`FindFoodTask`, приоритеты: выпавшая еда → спелые культуры с посадкой → дикие животные без заборов/имени)
+  - `soulmate:mine_blocks` (`MineBlocksTask`, блок или `#тег` + проверка тира инструмента)
+- **Реестр `SensorRegistry`:** `soulmate:owner_sensor` (интервал `4` тика, `OwnerSensor`).
+- **Реестр `GenderProfileRegistry`:** `soulmate:male` (WIDE), `soulmate:female` (SLIM, `femaleModel=true`).
+- **Реестр `VoicePackRegistry`:** встроенные `soulmate:voice_male_default` / `soulmate:voice_female_default` + авто-сканирование пользовательских паков в `config/soulmate/voices/<pack_id>/`.
 - **Реестр `SkinSourceRegistry`:** `soulmate:preset`, `soulmate:file` (валидируемый PNG ≤ 24 КБ по SHA-256), `soulmate:player`.
-- **Клиентский реестр `CompanionVisualLayerRegistry`:** `soulmate:builtin_female_chest` (`BuiltinFemaleChestLayer`) + условный `soulmate:wildfire_gender_compat` (`FemaleGenderCompatLayer` при наличии `wildfire_gender`).
-- **Сетевые пакеты (`PROTOCOL_VERSION = 1`):** `soulmate:open_onboarding`, `soulmate:profile_sync`, `soulmate:save_profile`, `soulmate:upload_skin` (≤ 24 КБ), `soulmate:request_skin`, `soulmate:skin_data`, `soulmate:play_voice`.
+- **Датапак-теги:** `#soulmate:companion_edible` (`data/soulmate/tags/item/companion_edible.json`).
+- **Клиентский реестр `CompanionVisualLayerRegistry`:** `soulmate:builtin_female_chest` (`BuiltinFemaleChestLayer`) + условный `soulmate:wildfire_gender_compat`.
+- **Сетевые пакеты (`PROTOCOL_VERSION = 1`):** `open_onboarding`, `open_menu`, `profile_sync`, `save_profile`, `upload_skin` (≤ 24 КБ), `request_skin`, `skin_data`, `play_voice`, `issue_task`, `cancel_task`.

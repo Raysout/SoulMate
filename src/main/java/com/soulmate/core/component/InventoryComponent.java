@@ -1,0 +1,205 @@
+package com.soulmate.core.component;
+
+import com.mojang.serialization.Codec;
+import com.soulmate.core.entity.CompanionEntity;
+import com.soulmate.core.util.SoulMateTags;
+import net.minecraft.core.NonNullList;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.state.BlockState;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Persistent 27-slot companion inventory supporting item pickup, automatic tool selection,
+ * food consumption, and handing collected resources to the owner.
+ */
+public final class InventoryComponent {
+	public static final int SIZE = 27;
+
+	public static final Codec<List<ItemStack>> LIST_CODEC = ItemStack.OPTIONAL_CODEC.listOf();
+
+	private final NonNullList<ItemStack> slots = NonNullList.withSize(SIZE, ItemStack.EMPTY);
+
+	public ItemStack getSlot(int index) {
+		return slots.get(index);
+	}
+
+	public void setSlot(int index, ItemStack stack) {
+		slots.set(index, stack != null ? stack : ItemStack.EMPTY);
+	}
+
+	public ItemStack addItem(ItemStack incoming) {
+		if (incoming == null || incoming.isEmpty()) {
+			return ItemStack.EMPTY;
+		}
+		ItemStack remaining = incoming.copy();
+
+		// 1. Merge into compatible existing stacks
+		for (int i = 0; i < SIZE && !remaining.isEmpty(); i++) {
+			ItemStack existing = slots.get(i);
+			if (!existing.isEmpty() && ItemStack.isSameItemSameComponents(existing, remaining)) {
+				int max = Math.min(existing.getMaxStackSize(), 64);
+				int space = max - existing.getCount();
+				if (space > 0) {
+					int move = Math.min(space, remaining.getCount());
+					existing.grow(move);
+					remaining.shrink(move);
+				}
+			}
+		}
+
+		// 2. Fill empty slots
+		for (int i = 0; i < SIZE && !remaining.isEmpty(); i++) {
+			if (slots.get(i).isEmpty()) {
+				int move = Math.min(remaining.getMaxStackSize(), remaining.getCount());
+				slots.set(i, remaining.split(move));
+			}
+		}
+		return remaining;
+	}
+
+	public boolean equipBestToolFor(CompanionEntity companion, BlockState targetState) {
+		ItemStack current = companion.getMainHandItem();
+		float bestScore = scoreTool(current, targetState);
+		int bestSlot = -1;
+
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack candidate = slots.get(i);
+			if (candidate.isEmpty()) {
+				continue;
+			}
+			float score = scoreTool(candidate, targetState);
+			if (score > bestScore) {
+				bestScore = score;
+				bestSlot = i;
+			}
+		}
+
+		if (bestSlot >= 0) {
+			ItemStack chosen = slots.get(bestSlot);
+			slots.set(bestSlot, current.copy());
+			companion.setItemSlot(EquipmentSlot.MAINHAND, chosen);
+			return true;
+		}
+		return false;
+	}
+
+	private static float scoreTool(ItemStack stack, BlockState state) {
+		if (stack.isEmpty()) {
+			return 1.0f;
+		}
+		float speed = stack.getDestroySpeed(state);
+		boolean correct = stack.isCorrectToolForDrops(state);
+		return (correct ? 100.0f : 0.0f) + speed;
+	}
+
+	public boolean tryConsumeBestFood(CompanionEntity companion) {
+		int bestSlot = -1;
+		int bestNutrition = 0;
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack stack = slots.get(i);
+			if (stack.isEmpty() || !isEdible(stack)) {
+				continue;
+			}
+			FoodProperties food = stack.get(DataComponents.FOOD);
+			int nutrition = food != null ? food.nutrition() : 2;
+			if (nutrition > bestNutrition) {
+				bestNutrition = nutrition;
+				bestSlot = i;
+			}
+		}
+		if (bestSlot < 0) {
+			return false;
+		}
+		ItemStack foodStack = slots.get(bestSlot);
+		foodStack.shrink(1);
+		if (foodStack.isEmpty()) {
+			slots.set(bestSlot, ItemStack.EMPTY);
+		}
+		companion.heal(Math.max(2.0f, bestNutrition * 0.75f));
+		companion.level().playSound(null, companion, SoundEvents.GENERIC_EAT.value(), SoundSource.NEUTRAL, 0.8f, 1.0f);
+		return true;
+	}
+
+	public static boolean isEdible(ItemStack stack) {
+		return !stack.isEmpty() && (stack.has(DataComponents.FOOD) || stack.is(SoulMateTags.COMPANION_EDIBLE));
+	}
+
+	/**
+	 * Hands non-tool collected items from the companion's inventory to the owner.
+	 */
+	public int transferCollectedToOwner(CompanionEntity companion, ServerPlayer owner, int maxStacks) {
+		int stacksGiven = 0;
+		int itemsGiven = 0;
+		for (int i = 0; i < SIZE && stacksGiven < maxStacks; i++) {
+			ItemStack stack = slots.get(i);
+			if (stack.isEmpty() || isEquipmentOrTool(stack)) {
+				continue;
+			}
+			ItemStack toGive = stack.copy();
+			int count = toGive.getCount();
+			if (owner.getInventory().add(toGive)) {
+				slots.set(i, ItemStack.EMPTY);
+				itemsGiven += count;
+				stacksGiven++;
+			} else if (toGive.getCount() < count) {
+				itemsGiven += (count - toGive.getCount());
+				slots.set(i, toGive);
+				stacksGiven++;
+			} else {
+				owner.level().addFreshEntity(new ItemEntity(
+						owner.level(), owner.getX(), owner.getY() + 0.5, owner.getZ(), toGive));
+				slots.set(i, ItemStack.EMPTY);
+				itemsGiven += count;
+				stacksGiven++;
+			}
+		}
+		return itemsGiven;
+	}
+
+	private static boolean isEquipmentOrTool(ItemStack stack) {
+		return stack.isDamageableItem() && !isEdible(stack);
+	}
+
+	public int countTotalItems() {
+		int total = 0;
+		for (int i = 0; i < SIZE; i++) {
+			total += slots.get(i).getCount();
+		}
+		return total;
+	}
+
+	public int countEdibleItems() {
+		int total = 0;
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack stack = slots.get(i);
+			if (isEdible(stack)) {
+				total += stack.getCount();
+			}
+		}
+		return total;
+	}
+
+	public List<ItemStack> toList() {
+		List<ItemStack> out = new ArrayList<>(SIZE);
+		for (int i = 0; i < SIZE; i++) {
+			out.add(slots.get(i).copy());
+		}
+		return out;
+	}
+
+	public void loadFromList(List<ItemStack> list) {
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack stack = (list != null && i < list.size()) ? list.get(i) : ItemStack.EMPTY;
+			slots.set(i, stack != null ? stack.copy() : ItemStack.EMPTY);
+		}
+	}
+}

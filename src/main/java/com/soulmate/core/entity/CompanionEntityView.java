@@ -1,15 +1,30 @@
 package com.soulmate.core.entity;
 
 import com.soulmate.api.CompanionView;
+import com.soulmate.api.appearance.VoiceEvent;
+import com.soulmate.api.bt.BlockPos3i;
+import com.soulmate.api.bt.BudgetedScanCursor;
+import com.soulmate.api.bt.FoodTarget;
+import com.soulmate.api.event.SoulMateEvents;
+import com.soulmate.api.task.TaskInstance;
+import com.soulmate.core.audio.CompanionVoiceService;
 import com.soulmate.core.state.WorldCompanionManager;
+import com.soulmate.core.util.BudgetedBlockScanner;
+import com.soulmate.core.util.CompanionWorldOps;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.SwingAnimation;
+import net.minecraft.world.level.block.state.BlockState;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Adapter exposing {@link CompanionEntity} through the pure {@link CompanionView} API contract.
+ * Thin adapter exposing {@link CompanionEntity} through the pure {@link CompanionView} API contract.
  */
 final class CompanionEntityView implements CompanionView {
 	private final CompanionEntity entity;
@@ -18,40 +33,37 @@ final class CompanionEntityView implements CompanionView {
 		this.entity = entity;
 	}
 
+	@Override public UUID companionUuid() { return entity.getUUID(); }
+	@Override public UUID ownerUuid() { return entity.ownerUuid(); }
+	@Override public int generationId() { return entity.generationId(); }
+	@Override public double x() { return entity.getX(); }
+	@Override public double y() { return entity.getY(); }
+	@Override public double z() { return entity.getZ(); }
+	@Override public int blockX() { return entity.getBlockX(); }
+	@Override public int blockY() { return entity.getBlockY(); }
+	@Override public int blockZ() { return entity.getBlockZ(); }
+	@Override public float health() { return entity.getHealth(); }
+	@Override public float maxHealth() { return entity.getMaxHealth(); }
+
 	@Override
-	public UUID companionUuid() {
-		return entity.getUUID();
+	public boolean isInImmediateDanger() {
+		return entity.isInLava() || entity.isOnFire() || entity.getAirSupply() < entity.getMaxAirSupply() / 3;
 	}
 
 	@Override
-	public UUID ownerUuid() {
-		return entity.ownerUuid();
+	public boolean escapeDanger() {
+		if (entity.isInLava() || entity.isOnFire()) {
+			return teleportNearOwner();
+		}
+		if (entity.isInWater() && entity.getAirSupply() < entity.getMaxAirSupply() / 2) {
+			entity.getJumpControl().jump();
+			return true;
+		}
+		return false;
 	}
 
-	@Override
-	public int generationId() {
-		return entity.generationId();
-	}
-
-	@Override
-	public double x() {
-		return entity.getX();
-	}
-
-	@Override
-	public double y() {
-		return entity.getY();
-	}
-
-	@Override
-	public double z() {
-		return entity.getZ();
-	}
-
-	@Override
-	public boolean isOwnerOnline() {
-		return resolveOwner() != null;
-	}
+	@Override public boolean tryEatFood() { return entity.inventory().tryConsumeBestFood(entity); }
+	@Override public boolean isOwnerOnline() { return resolveOwner() != null; }
 
 	@Override
 	public boolean isOwnerInSameDimension() {
@@ -59,29 +71,10 @@ final class CompanionEntityView implements CompanionView {
 		return owner != null && owner.level() == entity.level();
 	}
 
-	@Override
-	public double ownerX() {
-		ServerPlayer owner = resolveOwner();
-		return owner != null ? owner.getX() : entity.getX();
-	}
-
-	@Override
-	public double ownerY() {
-		ServerPlayer owner = resolveOwner();
-		return owner != null ? owner.getY() : entity.getY();
-	}
-
-	@Override
-	public double ownerZ() {
-		ServerPlayer owner = resolveOwner();
-		return owner != null ? owner.getZ() : entity.getZ();
-	}
-
-	@Override
-	public double ownerEyeY() {
-		ServerPlayer owner = resolveOwner();
-		return owner != null ? owner.getEyeY() : entity.getEyeY();
-	}
+	@Override public double ownerX() { ServerPlayer o = resolveOwner(); return o != null ? o.getX() : entity.getX(); }
+	@Override public double ownerY() { ServerPlayer o = resolveOwner(); return o != null ? o.getY() : entity.getY(); }
+	@Override public double ownerZ() { ServerPlayer o = resolveOwner(); return o != null ? o.getZ() : entity.getZ(); }
+	@Override public double ownerEyeY() { ServerPlayer o = resolveOwner(); return o != null ? o.getEyeY() : entity.getEyeY(); }
 
 	@Override
 	public double distanceToOwnerSq() {
@@ -108,36 +101,23 @@ final class CompanionEntityView implements CompanionView {
 		if (owner.onGround() || owner.isInWater()) {
 			return entity.getNavigation().moveTo(owner, speedModifier);
 		}
-		// When the owner is airborne (jumping or flying), project down to the nearest solid ground block
-		// so GroundPathNavigation doesn't fail trying to path to a midair block.
 		ServerLevel level = (ServerLevel) entity.level();
 		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos(
 				owner.getBlockX(), owner.getBlockY(), owner.getBlockZ());
 		int minY = Math.max(level.getMinY(), cursor.getY() - 24);
 		while (cursor.getY() > minY) {
 			if (!level.getBlockState(cursor).getCollisionShape(level, cursor).isEmpty()) {
-				return entity.getNavigation().moveTo(
-						owner.getX(), cursor.getY() + 1.0, owner.getZ(), speedModifier);
+				return entity.getNavigation().moveTo(owner.getX(), cursor.getY() + 1.0, owner.getZ(), speedModifier);
 			}
 			cursor.setY(cursor.getY() - 1);
 		}
 		return entity.getNavigation().moveTo(owner, speedModifier);
 	}
 
-	@Override
-	public void stopNavigation() {
-		entity.getNavigation().stop();
-	}
-
-	@Override
-	public boolean isNavigating() {
-		return entity.getNavigation().isInProgress();
-	}
-
-	@Override
-	public void lookAt(double x, double y, double z) {
-		entity.setSmoothLookTarget(x, y, z, 12L);
-	}
+	@Override public void stopNavigation() { entity.getNavigation().stop(); }
+	@Override public boolean isNavigating() { return entity.getNavigation().isInProgress(); }
+	@Override public void lookAt(double x, double y, double z) { entity.setSmoothLookTarget(x, y, z, 12L); }
+	@Override public void swingHand() { entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT); }
 
 	@Override
 	public boolean teleportNearOwner() {
@@ -148,6 +128,155 @@ final class CompanionEntityView implements CompanionView {
 		WorldCompanionManager.get(level.getServer()).recallCompanion(owner);
 		return true;
 	}
+
+	@Override
+	public boolean equipBestToolFor(int x, int y, int z) {
+		if (!(entity.level() instanceof ServerLevel level)) {
+			return false;
+		}
+		return entity.inventory().equipBestToolFor(entity, level.getBlockState(new BlockPos(x, y, z)));
+	}
+
+	@Override
+	public boolean canHarvestBlock(int x, int y, int z) {
+		if (!(entity.level() instanceof ServerLevel level)) {
+			return false;
+		}
+		BlockPos pos = new BlockPos(x, y, z);
+		BlockState state = level.getBlockState(pos);
+		if (state.isAir() || state.getDestroySpeed(level, pos) < 0.0f) {
+			return false;
+		}
+		return !state.requiresCorrectToolForDrops() || entity.getMainHandItem().isCorrectToolForDrops(state);
+	}
+
+	@Override
+	public float destroyProgressPerTick(int x, int y, int z) {
+		if (!(entity.level() instanceof ServerLevel level)) {
+			return 0.0f;
+		}
+		BlockPos pos = new BlockPos(x, y, z);
+		BlockState state = level.getBlockState(pos);
+		float hardness = state.getDestroySpeed(level, pos);
+		if (hardness < 0.0f) {
+			return 0.0f;
+		}
+		if (hardness == 0.0f) {
+			return 1.0f;
+		}
+		ItemStack tool = entity.getMainHandItem();
+		float speed = Math.max(1.0f, tool.getDestroySpeed(state));
+		float divisor = (!state.requiresCorrectToolForDrops() || tool.isCorrectToolForDrops(state)) ? 30.0f : 100.0f;
+		return speed / hardness / divisor;
+	}
+
+	@Override
+	public void showBreakStage(int x, int y, int z, int stage) {
+		if (entity.level() instanceof ServerLevel level) {
+			level.destroyBlockProgress(entity.getId(), new BlockPos(x, y, z), stage);
+		}
+	}
+
+	@Override
+	public boolean breakBlockWithDrops(int x, int y, int z) {
+		return entity.level() instanceof ServerLevel level
+				&& CompanionWorldOps.breakBlockWithDrops(entity, level, new BlockPos(x, y, z));
+	}
+
+	@Override
+	public boolean isBlockAirOrReplaceable(int x, int y, int z) {
+		if (!(entity.level() instanceof ServerLevel level)) {
+			return true;
+		}
+		BlockState state = level.getBlockState(new BlockPos(x, y, z));
+		return state.isAir() || state.canBeReplaced();
+	}
+
+	@Override
+	public Optional<BlockPos3i> stepScanNaturalLog(BudgetedScanCursor cursor, int budget) {
+		if (!(entity.level() instanceof ServerLevel level)) {
+			return Optional.empty();
+		}
+		return BudgetedBlockScanner.stepScan(level, cursor, budget, BudgetedBlockScanner::isNaturalTreeLog);
+	}
+
+	@Override
+	public Optional<BlockPos3i> stepScanTargetBlock(BudgetedScanCursor cursor, String blockOrTagSpec, int budget) {
+		if (!(entity.level() instanceof ServerLevel level)) {
+			return Optional.empty();
+		}
+		return BudgetedBlockScanner.stepScan(
+				level, cursor, budget,
+				(lvl, pos) -> BudgetedBlockScanner.matchesBlockOrTag(lvl.getBlockState(pos), blockOrTagSpec));
+	}
+
+	@Override
+	public Optional<FoodTarget> findSafeFoodTarget(double radius) {
+		return entity.level() instanceof ServerLevel level
+				? CompanionWorldOps.findSafeFoodTarget(entity, level, radius)
+				: Optional.empty();
+	}
+
+	@Override
+	public boolean harvestRipeCropAndReplant(int x, int y, int z) {
+		return entity.level() instanceof ServerLevel level
+				&& CompanionWorldOps.harvestRipeCropAndReplant(entity, level, new BlockPos(x, y, z));
+	}
+
+	@Override
+	public boolean huntWildFoodTarget(int entityId) {
+		return entity.level() instanceof ServerLevel level
+				&& CompanionWorldOps.huntWildFoodTarget(entity, level, entityId);
+	}
+
+	@Override
+	public int pickupNearbyItems(double radius) {
+		return entity.level() instanceof ServerLevel level
+				? CompanionWorldOps.pickupNearbyItems(entity, level, radius)
+				: 0;
+	}
+
+	@Override
+	public int offerCollectedItemsToOwner(int maxStacks) {
+		ServerPlayer owner = resolveOwner();
+		return owner != null ? entity.inventory().transferCollectedToOwner(entity, owner, maxStacks) : 0;
+	}
+
+	@Override public int inventoryItemCount() { return entity.inventory().countTotalItems(); }
+	@Override public int edibleItemCount() { return entity.inventory().countEdibleItems(); }
+	@Override public Optional<TaskInstance> activeTask() { return entity.taskQueue().activeTask(); }
+
+	@Override
+	public void completeActiveTask(String summary) {
+		entity.taskQueue().completeActive(summary).ifPresent(done -> {
+			SoulMateEvents.fireTaskCompleted(this, done);
+			playVoice(VoiceEvent.TASK_DONE);
+			if (summary != null && !summary.isBlank()) {
+				notifyOwner(summary);
+			}
+		});
+	}
+
+	@Override
+	public void failActiveTask(String reason) {
+		entity.taskQueue().failActive(reason).ifPresent(failed -> {
+			SoulMateEvents.fireTaskFailed(this, failed);
+			playVoice(VoiceEvent.DECLINE);
+			if (reason != null && !reason.isBlank()) {
+				notifyOwner(reason);
+			}
+		});
+	}
+
+	@Override
+	public void notifyOwner(String message) {
+		ServerPlayer owner = resolveOwner();
+		if (owner != null && message != null && !message.isBlank()) {
+			owner.sendSystemMessage(Component.literal("[" + entity.profile().name() + "] " + message));
+		}
+	}
+
+	@Override public void playVoice(VoiceEvent event) { CompanionVoiceService.play(entity, event); }
 
 	private ServerPlayer resolveOwner() {
 		UUID ownerId = entity.ownerUuid();

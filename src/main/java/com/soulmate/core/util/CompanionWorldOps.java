@@ -1,0 +1,185 @@
+package com.soulmate.core.util;
+
+import com.soulmate.api.bt.BlockPos3i;
+import com.soulmate.api.bt.FoodTarget;
+import com.soulmate.core.component.InventoryComponent;
+import com.soulmate.core.entity.CompanionEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Leashable;
+import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.chicken.Chicken;
+import net.minecraft.world.entity.animal.cow.Cow;
+import net.minecraft.world.entity.animal.pig.Pig;
+import net.minecraft.world.entity.animal.rabbit.Rabbit;
+import net.minecraft.world.entity.animal.sheep.Sheep;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.SwingAnimation;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Safe world interaction helpers (block harvesting, loot pickup, anti-griefing food discovery).
+ * Keeps {@code CompanionEntity} and {@code CompanionEntityView} thin and modular.
+ */
+public final class CompanionWorldOps {
+	private CompanionWorldOps() {
+	}
+
+	public static boolean breakBlockWithDrops(CompanionEntity entity, ServerLevel level, BlockPos pos) {
+		BlockState state = level.getBlockState(pos);
+		if (state.isAir()) {
+			return false;
+		}
+		ItemStack tool = entity.getMainHandItem();
+		Block.dropResources(state, level, pos, level.getBlockEntity(pos), entity, tool);
+		boolean removed = level.removeBlock(pos, false);
+		level.levelEvent(2001, pos, Block.getId(state));
+		if (removed && tool.isDamageableItem()) {
+			tool.hurtAndBreak(1, entity, EquipmentSlot.MAINHAND);
+		}
+		return removed;
+	}
+
+	public static int pickupNearbyItems(CompanionEntity entity, ServerLevel level, double radius) {
+		AABB box = entity.getBoundingBox().inflate(radius, 2.0, radius);
+		List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, box, ItemEntity::isAlive);
+		int pickedCount = 0;
+		for (int i = 0; i < drops.size(); i++) {
+			ItemEntity itemEntity = drops.get(i);
+			ItemStack stack = itemEntity.getItem();
+			int before = stack.getCount();
+			ItemStack remainder = entity.inventory().addItem(stack);
+			int taken = before - remainder.getCount();
+			if (taken > 0) {
+				pickedCount += taken;
+				if (remainder.isEmpty()) {
+					itemEntity.discard();
+				} else {
+					itemEntity.setItem(remainder);
+				}
+			}
+		}
+		return pickedCount;
+	}
+
+	public static Optional<FoodTarget> findSafeFoodTarget(CompanionEntity entity, ServerLevel level, double radius) {
+		AABB box = entity.getBoundingBox().inflate(radius, 6.0, radius);
+
+		// Priority 1: Dropped edible items on the ground
+		List<ItemEntity> items = level.getEntitiesOfClass(ItemEntity.class, box,
+				item -> item.isAlive() && InventoryComponent.isEdible(item.getItem()));
+		if (!items.isEmpty()) {
+			ItemEntity closest = items.get(0);
+			double bestDist = entity.distanceToSqr(closest);
+			for (int i = 1; i < items.size(); i++) {
+				double d = entity.distanceToSqr(items.get(i));
+				if (d < bestDist) {
+					bestDist = d;
+					closest = items.get(i);
+				}
+			}
+			return Optional.of(new FoodTarget(
+					FoodTarget.Kind.DROPPED_ITEM,
+					new BlockPos3i(closest.getBlockX(), closest.getBlockY(), closest.getBlockZ()),
+					closest.getId()));
+		}
+
+		// Priority 2: Ripe crops within modest radius (replanted after harvest)
+		int r = (int) Math.min(10, Math.max(4, radius));
+		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+		int cx = entity.getBlockX(), cy = entity.getBlockY(), cz = entity.getBlockZ();
+		int checks = 0;
+		for (int dy = -2; dy <= 2 && checks < 256; dy++) {
+			for (int dx = -r; dx <= r && checks < 256; dx++) {
+				for (int dz = -r; dz <= r && checks < 256; dz++) {
+					checks++;
+					cursor.set(cx + dx, cy + dy, cz + dz);
+					BlockState st = level.getBlockState(cursor);
+					if (st.getBlock() instanceof CropBlock crop && crop.isMaxAge(st)) {
+						return Optional.of(new FoodTarget(
+								FoodTarget.Kind.RIPE_CROP,
+								new BlockPos3i(cursor.getX(), cursor.getY(), cursor.getZ()),
+								-1));
+					}
+				}
+			}
+		}
+
+		// Priority 3: Wild passive food animals (NEVER named, leashed, tamed, or fenced!)
+		List<Animal> animals = level.getEntitiesOfClass(Animal.class, box,
+				animal -> isSafeWildFoodAnimal(level, animal));
+		if (!animals.isEmpty()) {
+			Animal closest = animals.get(0);
+			return Optional.of(new FoodTarget(
+					FoodTarget.Kind.WILD_ANIMAL,
+					new BlockPos3i(closest.getBlockX(), closest.getBlockY(), closest.getBlockZ()),
+					closest.getId()));
+		}
+		return Optional.empty();
+	}
+
+	public static boolean isSafeWildFoodAnimal(ServerLevel level, Animal animal) {
+		if (!animal.isAlive() || animal.isBaby() || animal.hasCustomName()) {
+			return false;
+		}
+		if (animal instanceof TamableAnimal tamable && tamable.isTame()) {
+			return false;
+		}
+		if (animal instanceof Leashable leashable && leashable.isLeashed()) {
+			return false;
+		}
+		boolean edibleMob = animal instanceof Pig || animal instanceof Cow
+				|| animal instanceof Sheep || animal instanceof Chicken || animal instanceof Rabbit;
+		if (!edibleMob) {
+			return false;
+		}
+		BlockPos.MutableBlockPos check = new BlockPos.MutableBlockPos();
+		int ax = animal.getBlockX(), ay = animal.getBlockY(), az = animal.getBlockZ();
+		for (int dx = -2; dx <= 2; dx++) {
+			for (int dz = -2; dz <= 2; dz++) {
+				check.set(ax + dx, ay, az + dz);
+				BlockState st = level.getBlockState(check);
+				if (st.is(BlockTags.FENCES) || st.is(BlockTags.FENCE_GATES)) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	public static boolean harvestRipeCropAndReplant(CompanionEntity entity, ServerLevel level, BlockPos pos) {
+		BlockState state = level.getBlockState(pos);
+		if (!(state.getBlock() instanceof CropBlock crop) || !crop.isMaxAge(state)) {
+			return false;
+		}
+		Block.dropResources(state, level, pos, null, entity, ItemStack.EMPTY);
+		level.setBlock(pos, crop.getStateForAge(0), Block.UPDATE_ALL);
+		entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
+		return true;
+	}
+
+	public static boolean huntWildFoodTarget(CompanionEntity entity, ServerLevel level, int entityId) {
+		Entity target = level.getEntity(entityId);
+		if (!(target instanceof Animal animal) || !isSafeWildFoodAnimal(level, animal)) {
+			return false;
+		}
+		if (entity.distanceToSqr(animal) > 9.0) {
+			return false;
+		}
+		entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
+		animal.hurtServer(level, level.damageSources().mobAttack(entity), 5.0f);
+		return true;
+	}
+}
