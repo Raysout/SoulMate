@@ -218,6 +218,7 @@ public class BehaviorTreeEngineTest {
 		@Override public int generationId() { return 1; }
 		@Override public double x() { return x; }
 		@Override public double y() { return y; }
+		@Override public double eyeY() { return y + 1.62; }
 		@Override public double z() { return z; }
 		@Override public int blockX() { return (int) Math.floor(x); }
 		@Override public int blockY() { return (int) Math.floor(y); }

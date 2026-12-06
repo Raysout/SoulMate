@@ -21,6 +21,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.Map;
 import java.util.Optional;
@@ -41,6 +42,7 @@ final class CompanionEntityView implements CompanionView {
 	@Override public int generationId() { return entity.generationId(); }
 	@Override public double x() { return entity.getX(); }
 	@Override public double y() { return entity.getY(); }
+	@Override public double eyeY() { return entity.getEyeY(); }
 	@Override public double z() { return entity.getZ(); }
 	@Override public int blockX() { return entity.getBlockX(); }
 	@Override public int blockY() { return entity.getBlockY(); }
@@ -91,7 +93,12 @@ final class CompanionEntityView implements CompanionView {
 	@Override
 	public void navigateTo(double x, double y, double z, double speedModifier) {
 		entity.clearLookTarget();
-		entity.getNavigation().moveTo(x, y, z, speedModifier);
+		if (entity.level() instanceof ServerLevel level) {
+			Vec3 target = CompanionWorldOps.resolveWalkableTarget(level, entity, x, y, z);
+			entity.getNavigation().moveTo(target.x, target.y, target.z, speedModifier);
+		} else {
+			entity.getNavigation().moveTo(x, y, z, speedModifier);
+		}
 	}
 
 	@Override

@@ -27,6 +27,8 @@ public interface CompanionView {
 
 	double y();
 
+	double eyeY();
+
 	double z();
 
 	int blockX();

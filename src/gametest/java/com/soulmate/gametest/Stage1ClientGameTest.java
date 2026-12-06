@@ -143,16 +143,20 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 				companion.inventory().addItem(new ItemStack(Items.IRON_PICKAXE));
 
 				BlockPos base = player.blockPosition();
-				// Natural oak tree 4 blocks east (trunk + natural non-persistent oak leaves)
+				// Tall 5-block natural oak tree 4 blocks east (trunk y+0..y+4 + natural non-persistent oak leaves)
 				BlockPos treeLog0 = base.offset(4, 0, 0);
 				BlockPos treeLog1 = base.offset(4, 1, 0);
 				BlockPos treeLog2 = base.offset(4, 2, 0);
+				BlockPos treeLog3 = base.offset(4, 3, 0);
+				BlockPos treeLog4 = base.offset(4, 4, 0);
 				level.setBlock(treeLog0, Blocks.OAK_LOG.defaultBlockState(), Block.UPDATE_ALL);
 				level.setBlock(treeLog1, Blocks.OAK_LOG.defaultBlockState(), Block.UPDATE_ALL);
 				level.setBlock(treeLog2, Blocks.OAK_LOG.defaultBlockState(), Block.UPDATE_ALL);
-				level.setBlock(treeLog2.above(),
+				level.setBlock(treeLog3, Blocks.OAK_LOG.defaultBlockState(), Block.UPDATE_ALL);
+				level.setBlock(treeLog4, Blocks.OAK_LOG.defaultBlockState(), Block.UPDATE_ALL);
+				level.setBlock(treeLog4.above(),
 						Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, false), Block.UPDATE_ALL);
-				level.setBlock(treeLog2.east(),
+				level.setBlock(treeLog4.east(),
 						Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, false), Block.UPDATE_ALL);
 
 				// Player wooden house pillar 4 blocks west (logs WITHOUT natural leaves -> MUST NOT BE CHOPPED!)
@@ -160,25 +164,27 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 				level.setBlock(houseLog, Blocks.OAK_LOG.defaultBlockState(), Block.UPDATE_ALL);
 				level.setBlock(houseLog.above(), Blocks.OAK_LOG.defaultBlockState(), Block.UPDATE_ALL);
 
-				return new BlockPos[] {treeLog0, houseLog};
+				return new BlockPos[] {treeLog0, houseLog, treeLog4};
 			});
 
 			context.runOnClient(mc -> ClientPlayNetworking.send(new IssueTaskC2SPayload(
-					SoulMateNetworking.PROTOCOL_VERSION, ChopWoodTask.ID, Map.of("count", "2"))));
+					SoulMateNetworking.PROTOCOL_VERSION, ChopWoodTask.ID, Map.of("count", "5"))));
 
-			// Wait for packet arrival + ChopWoodTask completion
-			waitForTaskStartedAndCompleted(singleplayer, ChopWoodTask.ID, 360);
+			// Wait for packet arrival + ChopWoodTask completion (including upper logs at dy=+3 and dy=+4!)
+			waitForTaskStartedAndCompleted(singleplayer, ChopWoodTask.ID, 480);
 
 			singleplayer.getServer().runOnServer(server -> {
 				ServerPlayer player = firstPlayer(server);
 				ServerLevel level = player.level();
 				assertTrue(level.getBlockState(treeAndHouse[0]).isAir(),
-						"Expected natural tree log to be chopped by ChopWoodTask");
+						"Expected base natural tree log to be chopped by ChopWoodTask");
+				assertTrue(level.getBlockState(treeAndHouse[2]).isAir(),
+						"Expected upper natural tree log (dy=+4) to be chopped without stalling");
 				assertTrue(level.getBlockState(treeAndHouse[1]).is(Blocks.OAK_LOG),
 						"Anti-griefing FAILED: player's house log (no natural leaves) must stay untouched!");
 				int ownerLogs = player.getInventory().countItem(Items.OAK_LOG);
-				assertTrue(ownerLogs >= 1, "Expected owner to receive chopped oak logs, got " + ownerLogs);
-				SoulMateMod.LOGGER.info("[Stage3GameTest] ChopWood verified: ownerLogs={}, houseIntact=true", ownerLogs);
+				assertTrue(ownerLogs >= 4, "Expected owner to receive chopped oak logs including upper trunk, got " + ownerLogs);
+				SoulMateMod.LOGGER.info("[Stage3GameTest] ChopWood verified (incl. upper log dy=+4): ownerLogs={}, houseIntact=true", ownerLogs);
 			});
 
 			// === STAGE 3C: FindFoodTask ===

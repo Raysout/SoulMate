@@ -28,6 +28,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 import java.util.Optional;
@@ -213,5 +214,62 @@ public final class CompanionWorldOps {
 			entity.getNavigation().moveTo(closest, 1.30);
 		}
 		return true;
+	}
+
+	/**
+	 * Projects an elevated or solid block target (e.g. upper tree log) onto a walkable ground position
+	 * directly beneath or adjacent to the block so {@code GroundPathNavigation} never stalls trying to
+	 * pathfind to floating air coordinates.
+	 */
+	public static Vec3 resolveWalkableTarget(ServerLevel level, CompanionEntity entity, double x, double y, double z) {
+		int bx = (int) Math.floor(x);
+		int by = (int) Math.floor(y);
+		int bz = (int) Math.floor(z);
+		if (Math.abs(y - entity.getY()) <= 1.5 && isStandable(level, bx, by, bz)) {
+			return new Vec3(x, y, z);
+		}
+
+		// 1. Prefer standing directly underneath an elevated target (e.g. chopped lower trunk)
+		int searchTop = Math.min(by - 1, entity.getBlockY() + 2);
+		int searchBottom = Math.max(level.getMinY() + 1, entity.getBlockY() - 6);
+		for (int sy = searchTop; sy >= searchBottom; sy--) {
+			if (isStandable(level, bx, sy, bz)) {
+				return new Vec3(bx + 0.5, sy, bz + 0.5);
+			}
+		}
+
+		// 2. Otherwise pick the closest standable adjacent cell around the trunk/column
+		int[] dxs = {1, -1, 0, 0};
+		int[] dzs = {0, 0, 1, -1};
+		Vec3 best = null;
+		double bestDistSq = Double.POSITIVE_INFINITY;
+		for (int i = 0; i < 4; i++) {
+			int nx = bx + dxs[i];
+			int nz = bz + dzs[i];
+			for (int sy = entity.getBlockY() + 2; sy >= searchBottom; sy--) {
+				if (isStandable(level, nx, sy, nz)) {
+					double cx = nx + 0.5;
+					double cz = nz + 0.5;
+					double dx = cx - entity.getX();
+					double dz = cz - entity.getZ();
+					double dSq = dx * dx + dz * dz;
+					if (dSq < bestDistSq) {
+						bestDistSq = dSq;
+						best = new Vec3(cx, sy, cz);
+					}
+					break;
+				}
+			}
+		}
+		return best != null ? best : new Vec3(x, entity.getY(), z);
+	}
+
+	private static boolean isStandable(ServerLevel level, int x, int y, int z) {
+		BlockPos feet = new BlockPos(x, y, z);
+		BlockPos head = feet.above();
+		BlockPos below = feet.below();
+		return level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
+				&& level.getBlockState(head).getCollisionShape(level, head).isEmpty()
+				&& !level.getBlockState(below).getCollisionShape(level, below).isEmpty();
 	}
 }

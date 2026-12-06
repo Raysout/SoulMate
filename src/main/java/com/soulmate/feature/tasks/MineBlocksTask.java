@@ -20,6 +20,7 @@ import com.soulmate.api.task.TaskParamSpec;
 import com.soulmate.core.util.BudgetedBlockScanner;
 import net.minecraft.resources.Identifier;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -65,6 +66,7 @@ public final class MineBlocksTask {
 		private final BtNode deliverStep;
 
 		private BudgetedScanCursor scanCursor;
+		private final Set<BlockPos3i> unreachableBlocks = new HashSet<>();
 		private BlockPos3i currentTarget;
 		private int minedCount = 0;
 		private boolean inBreakPhase = false;
@@ -73,7 +75,7 @@ public final class MineBlocksTask {
 		MineBlocksLoopNode(String targetSpec, int targetCount) {
 			this.targetSpec = targetSpec;
 			this.targetCount = targetCount;
-			this.moveStep = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 4.2, 1.10, 140L);
+			this.moveStep = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 4.6, 1.12, 140L);
 			this.breakStep = new BreakBlockNode(CompanionMemoryKeys.TASK_TARGET_POS, true);
 			this.pickupStep = new PickupNearbyItemsNode(4.0);
 			this.deliverStep = new SequenceNode(List.of(
@@ -101,6 +103,9 @@ public final class MineBlocksTask {
 				Optional<BlockPos3i> found = view.stepScanTargetBlock(
 						scanCursor, targetSpec, BudgetedBlockScanner.DEFAULT_BUDGET);
 				if (found.isPresent()) {
+					if (unreachableBlocks.contains(found.get())) {
+						return BtStatus.RUNNING;
+					}
 					currentTarget = found.get();
 					inBreakPhase = false;
 					ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
@@ -123,6 +128,7 @@ public final class MineBlocksTask {
 				}
 				moveStep.onStop(ctx);
 				if (moveStatus == BtStatus.FAILURE) {
+					unreachableBlocks.add(currentTarget);
 					clearCurrentTarget(ctx);
 					return BtStatus.RUNNING;
 				}
@@ -164,6 +170,7 @@ public final class MineBlocksTask {
 			clearCurrentTarget(ctx);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
 			scanCursor = null;
+			unreachableBlocks.clear();
 			delivering = false;
 		}
 	}

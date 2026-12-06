@@ -251,9 +251,14 @@ public final class CompanionEntity extends PathfinderMob {
 			if (gameTime > lookUntilGameTime || getNavigation().isInProgress()) {
 				clearLookTarget();
 			} else {
-				getLookControl().setLookAt(lookTargetX, lookTargetY, lookTargetZ, 12.0f, 30.0f);
+				getLookControl().setLookAt(lookTargetX, lookTargetY, lookTargetZ, 24.0f, 85.0f);
 			}
 		}
+	}
+
+	@Override
+	public int getMaxHeadXRot() {
+		return 85;
 	}
 
 	@Override

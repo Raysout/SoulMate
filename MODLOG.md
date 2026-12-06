@@ -164,3 +164,11 @@
     - `AskForHelpRequest`: подбежал к владельцу (`distSq=2.83`) и чисто завершил прикрытие по `deltaTicks`.
     - `AskToGatherRequest`: успешно сработал мост `Request -> TaskQueue -> FindFoodTask` и доставил `beef=2`; проверена команда `/companion ask`.
     - Полная регрессия Этапов 1–4 и перезаход в мир (`count=1`) — 0 ошибок мода.
+
+### Хотфикс #3: Верхние брёвна деревьев и угол наклона головы (`getMaxHeadXRot` / `eyeY` / `resolveWalkableTarget`)
+- **Причина (по отчёту пользователя):**
+  1. `Mob.getMaxHeadXRot()` по умолчанию ограничен `40°`, плюс `setLookAt(..., 30.0f)` не позволял Другу поднять голову вверх к верхним брёвнам (`65–80°`).
+  2. `MoveToPosNode` считал досягаемость от ног (`view.y()`) вместо уровня глаз (`eyeY()`) и передавал `GroundPathNavigation` воздушный `target.y`, из-за чего Друг останавливался у ствола и ждал таймаута.
+  3. При столкновении с реально недосягаемыми верхушками гигантских деревьев задача не помечала их в список пропусков.
+- **Фикс:** `CompanionEntity.getMaxHeadXRot() = 85` и `setLookAt(..., 24.0f, 85.0f)`; `CompanionView.eyeY()` + расчёт досягаемости `MoveToPosNode` от глаз (`4.6` блока) + ранний выход при остановке под недосягаемым блоком; `CompanionWorldOps.resolveWalkableTarget` (проекция возвышенных блоков на землю под/возле ствола); `unreachableLogs`/`unreachableBlocks` в `ChopWoodTask` и `MineBlocksTask`.
+- **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — `BUILD SUCCESSFUL` (21 JUnit 5 тест, реальный клиент с деревом высотой 5 блоков `dy=+0..+4` полностью срубил верхушку и доставил брёвна, 0 ошибок).

@@ -4,6 +4,7 @@ import com.soulmate.ai.bt.BehaviorTreeEngineTest;
 import com.soulmate.ai.bt.engine.Blackboard;
 import com.soulmate.ai.bt.leaf.ActiveTaskBranchNode;
 import com.soulmate.ai.bt.leaf.BreakBlockNode;
+import com.soulmate.ai.bt.leaf.MoveToPosNode;
 import com.soulmate.ai.sensor.CompanionMemoryKeys;
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.bt.BtContext;
@@ -133,5 +134,32 @@ class Stage3OrdersTest {
 
 		queue.clearAll();
 		assertTrue(queue.activeTask().isEmpty());
+	}
+
+	@Test
+	void moveToPosUsesEyeHeightForUpperLogsAndFailsEarlyWhenTooHigh() {
+		BehaviorTreeEngineTest.FakeCompanionView view = new BehaviorTreeEngineTest.FakeCompanionView();
+		view.x = 0.5;
+		view.y = 64.0;
+		view.z = 0.5;
+		Blackboard bb = new Blackboard();
+		MoveToPosNode move = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 4.6, 1.12, 140L);
+
+		// Overhead log 5 blocks above feet (dy = +5 -> center y = 69.5, eye y = 65.62 -> dist = 3.88 <= 4.6)
+		bb.set(CompanionMemoryKeys.TASK_TARGET_POS, new BlockPos3i(0, 69, 0));
+		assertEquals(BtStatus.SUCCESS, move.tick(new BehaviorTreeEngineTest.TestCtx(view, bb, 4L, 4L)),
+				"Upper tree log 5 blocks above ground must be reachable from eye height");
+
+		// Sky-high log 8 blocks above feet (eye dist = 6.88 > 4.6): stops early once settled underneath
+		bb.set(CompanionMemoryKeys.TASK_TARGET_POS, new BlockPos3i(0, 72, 0));
+		BtStatus last = BtStatus.RUNNING;
+		for (long t = 8L; t <= 36L; t += 4L) {
+			view.navigating = false;
+			last = move.tick(new BehaviorTreeEngineTest.TestCtx(view, bb, t, 4L));
+			if (last != BtStatus.RUNNING) {
+				break;
+			}
+		}
+		assertEquals(BtStatus.FAILURE, last, "Unreachable sky-high log must fail quickly instead of freezing");
 	}
 }

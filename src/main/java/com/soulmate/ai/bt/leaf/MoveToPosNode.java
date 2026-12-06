@@ -14,6 +14,8 @@ import java.util.Optional;
  */
 public final class MoveToPosNode implements BtNode {
 	private static final long REPATH_INTERVAL_TICKS = 16L;
+	private static final double UNDER_TARGET_HORIZ_SQ = 2.0 * 2.0;
+	private static final long UNREACHABLE_SETTLE_TICKS = 16L;
 
 	private final MemoryKey<BlockPos3i> targetKey;
 	private final double reachDistSq;
@@ -22,6 +24,7 @@ public final class MoveToPosNode implements BtNode {
 
 	private long startedAtGameTime = Long.MIN_VALUE;
 	private long lastRepathGameTime = Long.MIN_VALUE;
+	private long stalledNearTicks = 0L;
 
 	public MoveToPosNode(MemoryKey<BlockPos3i> targetKey, double reachDistance, double speed, long timeoutTicks) {
 		this.targetKey = targetKey;
@@ -40,7 +43,8 @@ public final class MoveToPosNode implements BtNode {
 		BlockPos3i target = targetOpt.get();
 		CompanionView view = ctx.companion();
 
-		if (target.distanceSqTo(view.x(), view.y(), view.z()) <= reachDistSq) {
+		// Measure reach from eye position (just like Minecraft player reach), so overhead logs/blocks are reachable.
+		if (target.distanceSqTo(view.x(), view.eyeY(), view.z()) <= reachDistSq) {
 			view.stopNavigation();
 			reset();
 			return BtStatus.SUCCESS;
@@ -54,6 +58,19 @@ public final class MoveToPosNode implements BtNode {
 			return BtStatus.FAILURE;
 		}
 
+		double dx = (target.x() + 0.5) - view.x();
+		double dz = (target.z() + 0.5) - view.z();
+		if (dx * dx + dz * dz <= UNDER_TARGET_HORIZ_SQ && !view.isNavigating()) {
+			stalledNearTicks += Math.max(1L, ctx.deltaTicks());
+			if (stalledNearTicks >= UNREACHABLE_SETTLE_TICKS) {
+				view.stopNavigation();
+				reset();
+				return BtStatus.FAILURE;
+			}
+		} else {
+			stalledNearTicks = 0L;
+		}
+
 		if (!view.isNavigating() || lastRepathGameTime == Long.MIN_VALUE
 				|| now - lastRepathGameTime >= REPATH_INTERVAL_TICKS) {
 			view.navigateTo(target.x() + 0.5, target.y(), target.z() + 0.5, speed);
@@ -65,6 +82,7 @@ public final class MoveToPosNode implements BtNode {
 	private void reset() {
 		startedAtGameTime = Long.MIN_VALUE;
 		lastRepathGameTime = Long.MIN_VALUE;
+		stalledNearTicks = 0L;
 	}
 
 	@Override

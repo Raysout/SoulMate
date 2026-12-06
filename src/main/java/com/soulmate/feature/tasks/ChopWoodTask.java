@@ -20,6 +20,7 @@ import com.soulmate.api.task.TaskParamSpec;
 import com.soulmate.core.util.BudgetedBlockScanner;
 import net.minecraft.resources.Identifier;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -58,14 +59,15 @@ public final class ChopWoodTask {
 		private final BtNode deliverStep;
 
 		private BudgetedScanCursor scanCursor;
+		private final Set<BlockPos3i> unreachableLogs = new HashSet<>();
+		private BlockPos3i currentTarget;
 		private int choppedCount = 0;
 		private boolean delivering = false;
-		private boolean hasTarget = false;
 
 		ChopWoodLoopNode(int targetCount) {
 			this.targetCount = targetCount;
 			this.harvestOneStep = new SequenceNode(List.of(
-					new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 4.2, 1.10, 140L),
+					new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 4.6, 1.12, 140L),
 					new BreakBlockNode(CompanionMemoryKeys.TASK_TARGET_POS, false),
 					new PickupNearbyItemsNode(4.0)
 			));
@@ -86,21 +88,24 @@ public final class ChopWoodTask {
 				return deliverStep.tick(ctx);
 			}
 
-			if (!hasTarget) {
+			if (currentTarget == null) {
 				if (scanCursor == null) {
 					scanCursor = new BudgetedScanCursor(
 							view.blockX(), view.blockY(), view.blockZ(), SCAN_RADIUS_H, SCAN_RADIUS_V);
 				}
 				Optional<BlockPos3i> found = view.stepScanNaturalLog(scanCursor, BudgetedBlockScanner.DEFAULT_BUDGET);
 				if (found.isPresent()) {
-					ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, found.get());
-					hasTarget = true;
+					if (unreachableLogs.contains(found.get())) {
+						return BtStatus.RUNNING;
+					}
+					currentTarget = found.get();
+					ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
 				} else if (scanCursor.isCompleted()) {
 					if (choppedCount > 0) {
 						delivering = true;
 						return deliverStep.tick(ctx);
 					}
-					view.failActiveTask("Couldn't find any natural trees nearby.");
+					view.failActiveTask("Couldn't find any reachable natural trees nearby.");
 					return BtStatus.FAILURE;
 				} else {
 					return BtStatus.RUNNING;
@@ -113,12 +118,15 @@ public final class ChopWoodTask {
 			}
 			harvestOneStep.onStop(ctx);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
-			hasTarget = false;
+			BlockPos3i finishedTarget = currentTarget;
+			currentTarget = null;
 
 			if (status == BtStatus.SUCCESS) {
 				choppedCount++;
 				ctx.blackboard().set(CompanionMemoryKeys.TASK_PROGRESS_COUNT, choppedCount);
 				scanCursor = null; // Fresh scan near the current tree trunk
+			} else if (finishedTarget != null) {
+				unreachableLogs.add(finishedTarget);
 			}
 			return BtStatus.RUNNING;
 		}
@@ -130,7 +138,8 @@ public final class ChopWoodTask {
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
 			scanCursor = null;
-			hasTarget = false;
+			currentTarget = null;
+			unreachableLogs.clear();
 			delivering = false;
 		}
 	}
