@@ -89,21 +89,7 @@ public final class CompanionCommands {
 
 		if (loadedOpt.isPresent()) {
 			CompanionEntity companion = loadedOpt.get();
-			BehaviorTreeRunner runner = companion.btRunner();
-			BtDebugger dbg = runner.debugger();
-			long gameTime = companion.level().getGameTime();
-			sb.append("  Active Task: ").append(companion.taskQueue().activeTask()
-					.map(t -> t.taskId() + " " + t.params()).orElse("none"))
-					.append(" | Request: ").append(companion.requestQueue().activeRequest()
-							.map(r -> r.instance().requestId().toString()).orElse("none"))
-					.append(" | Bag: ").append(companion.inventory().countTotalItems()).append(" item(s)\n");
-			sb.append("  Active Branch: ").append(dbg.activeBranchId()).append(" (").append(dbg.activeNodeName()).append(")\n");
-			sb.append("  Status: ").append(dbg.lastStatus())
-					.append(" | LOD: ").append(dbg.currentLodInterval()).append("t")
-					.append(" | dt: ").append(dbg.lastDeltaTicks()).append("t\n");
-			sb.append("  AStar: ").append(companion.navigationService().debugSummary()).append('\n');
-			Map<Identifier, String> bb = runner.blackboard().snapshot(gameTime);
-			sb.append("  Blackboard (").append(bb.size()).append("): ").append(bb);
+			companion.brain().appendDebugLines(sb, companion.level().getGameTime());
 		} else {
 			sb.append("  LastPos: ").append(record.lastPos().map(Object::toString).orElse("unknown"));
 		}

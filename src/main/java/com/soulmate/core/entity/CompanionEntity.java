@@ -1,7 +1,6 @@
 package com.soulmate.core.entity;
 
 import com.soulmate.SoulMateMod;
-import com.soulmate.ai.bt.RootCompanionTreeFactory;
 import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
 import com.soulmate.api.CompanionView;
 import com.soulmate.api.appearance.VoiceEvent;
@@ -14,6 +13,8 @@ import com.soulmate.api.request.RequestResult;
 import com.soulmate.api.task.CompanionTaskDefinition;
 import com.soulmate.api.task.TaskInstance;
 import com.soulmate.core.audio.CompanionVoiceService;
+import com.soulmate.core.brain.CompanionBrain;
+import com.soulmate.core.brain.GazeController;
 import com.soulmate.core.component.CompanionInventoryContainer;
 import com.soulmate.core.component.InventoryComponent;
 import com.soulmate.core.component.ProfileComponent;
@@ -21,7 +22,6 @@ import com.soulmate.core.component.RequestQueueComponent;
 import com.soulmate.core.component.TaskQueueComponent;
 import com.soulmate.core.pathing.CompanionNavigationService;
 import com.soulmate.core.state.WorldCompanionManager;
-import com.soulmate.core.util.CompanionWorldOps;
 import com.soulmate.network.SoulMateNetworking;
 import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.minecraft.core.GlobalPos;
@@ -63,7 +63,6 @@ public final class CompanionEntity extends PathfinderMob {
 	private static final String KEY_PROFILE = "Profile";
 	private static final String KEY_INVENTORY = "Inventory";
 	private static final int POSITION_SYNC_INTERVAL_TICKS = 40;
-	private static final int PASSIVE_PICKUP_INTERVAL_TICKS = 4;
 
 	private UUID ownerUuid;
 	private int generationId = 1;
@@ -71,17 +70,10 @@ public final class CompanionEntity extends PathfinderMob {
 	private final InventoryComponent inventory = new InventoryComponent();
 	private final TaskQueueComponent taskQueue = new TaskQueueComponent();
 	private final RequestQueueComponent requestQueue = new RequestQueueComponent();
-	private final CompanionNavigationService navigationService = new CompanionNavigationService(this);
-	private BehaviorTreeRunner btRunner;
+	private final CompanionBrain brain = new CompanionBrain(this);
 	private final CompanionEntityView view = new CompanionEntityView(this);
 	private long lastPositionSyncTick = -1L;
-	private long lastPassivePickupTick = -1L;
 	private long lastHurtVoiceTick = -40L;
-	private boolean hasLookTarget = false;
-	private double lookTargetX;
-	private double lookTargetY;
-	private double lookTargetZ;
-	private long lookUntilGameTime = Long.MIN_VALUE;
 
 	public CompanionEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
 		super(entityType, level);
@@ -98,7 +90,7 @@ public final class CompanionEntity extends PathfinderMob {
 		this.lookControl = new LookControl(this) {
 			@Override
 			protected void clampHeadRotationToBody() {
-				if (navigationService.isActive() || !this.mob.getNavigation().isDone()) {
+				if (brain.locomotion().isActive() || !this.mob.getNavigation().isDone()) {
 					if (this.lookAtCooldown <= 0) {
 						this.mob.yHeadRot = this.rotateTowards(this.mob.yHeadRot, this.mob.yBodyRot, 35.0f);
 					}
@@ -133,7 +125,8 @@ public final class CompanionEntity extends PathfinderMob {
 	public InventoryComponent inventory() { return inventory; }
 	public TaskQueueComponent taskQueue() { return taskQueue; }
 	public RequestQueueComponent requestQueue() { return requestQueue; }
-	public CompanionNavigationService navigationService() { return navigationService; }
+	public CompanionBrain brain() { return brain; }
+	public CompanionNavigationService navigationService() { return brain.locomotion(); }
 	public CompanionView asView() { return view; }
 
 	public void applyProfile(ProfileComponent updated) {
@@ -222,9 +215,11 @@ public final class CompanionEntity extends PathfinderMob {
 		boolean hadActive = taskQueue.activeTask().isPresent() || requestQueue.activeRequest().isPresent();
 		taskQueue.clearAll();
 		requestQueue.clear();
-		navigationService.clear();
-		if (btRunner != null && level() instanceof ServerLevel serverLevel) {
-			btRunner.stopAll(view, serverLevel.getGameTime());
+		if (level() instanceof ServerLevel serverLevel) {
+			brain.resetOnCancel(serverLevel);
+		} else {
+			brain.locomotion().clear();
+			brain.gaze().clearAll();
 		}
 		if (hadActive) {
 			view.notifyOwner("Order cancelled.");
@@ -233,26 +228,15 @@ public final class CompanionEntity extends PathfinderMob {
 	}
 
 	public BehaviorTreeRunner btRunner() {
-		if (btRunner == null) {
-			SoulMateRegistriesImpl registries = SoulMateRegistriesImpl.instance();
-			btRunner = new BehaviorTreeRunner(
-					RootCompanionTreeFactory.create(registries.behaviorBranches()),
-					registries.sensors().all());
-		}
-		return btRunner;
+		return brain.btRunner();
 	}
 
 	public void setSmoothLookTarget(double x, double y, double z, long holdTicks) {
-		this.lookTargetX = x;
-		this.lookTargetY = y;
-		this.lookTargetZ = z;
-		this.hasLookTarget = true;
-		this.lookUntilGameTime = this.level().getGameTime() + Math.max(1L, holdTicks);
+		brain.gaze().request(GazeController.Priority.INTERACT_AND_TOSS, x, y, z, holdTicks, this.level().getGameTime());
 	}
 
 	public void clearLookTarget() {
-		this.hasLookTarget = false;
-		this.lookUntilGameTime = Long.MIN_VALUE;
+		brain.gaze().clearAtOrBelow(GazeController.Priority.INTERACT_AND_TOSS);
 	}
 
 	@Override
@@ -287,24 +271,8 @@ public final class CompanionEntity extends PathfinderMob {
 			lastPositionSyncTick = gameTime;
 			manager.updateLastKnownPosition(ownerUuid, GlobalPos.of(level.dimension(), blockPosition()));
 		}
-		if (lastPassivePickupTick < 0L || gameTime - lastPassivePickupTick >= PASSIVE_PICKUP_INTERVAL_TICKS) {
-			lastPassivePickupTick = gameTime;
-			CompanionWorldOps.pickupNearbyItems(this, level, 1.5, true);
-		}
 
-		btRunner().tick(view, gameTime);
-		navigationService.tickSteering(level);
-
-		if (hasLookTarget) {
-			if (gameTime > lookUntilGameTime || getNavigation().isInProgress() || navigationService.isActive()) {
-				clearLookTarget();
-			} else {
-				getLookControl().setLookAt(lookTargetX, lookTargetY, lookTargetZ, 24.0f, 85.0f);
-				// Smoothly face shoulders toward look target while idle so companion never stands with back turned
-				float bodyDiff = Mth.wrapDegrees(this.yHeadRot - this.yBodyRot);
-				this.yBodyRot += Mth.clamp(bodyDiff, -14.0f, 14.0f);
-			}
-		}
+		brain.tick(level);
 	}
 
 	@Override
@@ -333,10 +301,7 @@ public final class CompanionEntity extends PathfinderMob {
 	@Override
 	public void die(DamageSource damageSource) {
 		if (level() instanceof ServerLevel serverLevel && ownerUuid != null) {
-			navigationService.clear();
-			if (btRunner != null) {
-				btRunner.stopAll(view, serverLevel.getGameTime());
-			}
+			brain.onDeath(serverLevel);
 			SoulMateEvents.fireCompanionDied(view);
 			WorldCompanionManager.get(serverLevel.getServer()).onCompanionDied(this, serverLevel);
 		}

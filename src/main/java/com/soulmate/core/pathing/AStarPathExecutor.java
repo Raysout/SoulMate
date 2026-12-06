@@ -2,6 +2,7 @@ package com.soulmate.core.pathing;
 
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.pathing.MoveStep;
+import com.soulmate.core.brain.GazeController;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.util.CompanionWorldOps;
 import net.minecraft.core.BlockPos;
@@ -510,14 +511,19 @@ public final class AStarPathExecutor {
 		}
 		if (lookOffsetForward) {
 			double yawRad = Math.toRadians(companion.getYHeadRot());
-			companion.getLookControl().setLookAt(
+			companion.brain().gaze().request(
+					GazeController.Priority.BLOCK_BREAK,
 					target.getX() + 0.5 - Math.sin(yawRad) * 0.30,
 					target.getY() + 0.90,
 					target.getZ() + 0.5 + Math.cos(yawRad) * 0.30,
-					20.0f, 85.0f);
+					2L,
+					level.getGameTime());
 		} else {
-			companion.getLookControl().setLookAt(
-					target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5, 24.0f, 85.0f);
+			companion.brain().gaze().request(
+					GazeController.Priority.BLOCK_BREAK,
+					target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5,
+					2L,
+					level.getGameTime());
 		}
 		companion.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
 		breakProgress += perTick;

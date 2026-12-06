@@ -6,6 +6,7 @@ import com.soulmate.api.pathing.MoveStep;
 import com.soulmate.api.pathing.PathCapabilities;
 import com.soulmate.api.pathing.PathResult;
 import com.soulmate.api.pathing.PathStepStatus;
+import com.soulmate.core.brain.GazeController;
 import com.soulmate.core.entity.CompanionEntity;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
@@ -239,12 +240,8 @@ public final class CompanionNavigationService {
 			gy = activeGoal.targetY() + (activeGoal.eyeReach() ? 0.5 : 1.55);
 			gz = activeGoal.targetZ() + 0.5;
 		}
-		double dx = gx - companion.getX();
-		double dz = gz - companion.getZ();
-		if (dx * dx + dz * dz < 0.36) {
-			return;
-		}
-		companion.getLookControl().setLookAt(gx, gy, gz, 16.0f, 35.0f);
+		companion.brain().gaze().request(
+				GazeController.Priority.NAVIGATION_DEST, gx, gy, gz, 2L, level.getGameTime());
 	}
 
 	public boolean isActive() {
