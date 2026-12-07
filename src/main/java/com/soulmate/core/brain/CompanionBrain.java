@@ -13,9 +13,11 @@ import com.soulmate.api.mind.MindState;
 import com.soulmate.api.mind.PersonalityProfile;
 import com.soulmate.api.mind.WorldSituation;
 import com.soulmate.api.skill.SkillModifierQuery;
+import com.soulmate.config.SoulMateConfig;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.pathing.CompanionNavigationService;
 import com.soulmate.core.world.WorldInteractionService;
+import com.soulmate.core.world.WorldSituationSampler;
 import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -43,6 +45,7 @@ public final class CompanionBrain {
 	private final BodyLanguageController bodyLanguage;
 	private final EpisodicMemory memory = new EpisodicMemory();
 	private final SpatialMemory spatialMemory = new SpatialMemory();
+	private final WorldSituationSampler.SamplerCache samplerCache = new WorldSituationSampler.SamplerCache();
 	private PersonalityProfile personality = PersonalityProfile.BALANCED;
 	private BrainEventBus eventBus;
 	private WorldSituation situation = WorldSituation.EMPTY;
@@ -78,6 +81,10 @@ public final class CompanionBrain {
 
 	public SpatialMemory spatialMemory() {
 		return spatialMemory;
+	}
+
+	public WorldSituationSampler.SamplerCache samplerCache() {
+		return samplerCache;
 	}
 
 	public PersonalityProfile personality() {
@@ -122,9 +129,11 @@ public final class CompanionBrain {
 	public BehaviorTreeRunner btRunner() {
 		if (btRunner == null) {
 			SoulMateRegistriesImpl registries = SoulMateRegistriesImpl.instance();
+			int phaseOffset = Math.abs(companion.getId());
 			btRunner = new BehaviorTreeRunner(
 					RootCompanionTreeFactory.create(registries.behaviorBranches()),
-					registries.sensors().all());
+					registries.sensors().all(),
+					phaseOffset);
 		}
 		return btRunner;
 	}
@@ -134,9 +143,12 @@ public final class CompanionBrain {
 	 */
 	public void tick(ServerLevel level) {
 		long gameTime = level.getGameTime();
+		int phase = Math.abs(companion.getId());
 
-		// 1. Touch-range passive item pickup (4-tick cadence)
-		if (lastPassivePickupTick < 0L || gameTime - lastPassivePickupTick >= PASSIVE_PICKUP_INTERVAL_TICKS) {
+		// 1. Touch-range passive item pickup (phase-staggered cadence across companions)
+		int pickupInterval = SoulMateConfig.current().passivePickupIntervalTicks();
+		if (lastPassivePickupTick < 0L
+				|| (gameTime - lastPassivePickupTick >= pickupInterval && ((gameTime + phase) % pickupInterval == 0L))) {
 			lastPassivePickupTick = gameTime;
 			WorldInteractionService.pickupNearbyItems(companion, level, PASSIVE_PICKUP_RADIUS, true);
 		}
@@ -168,11 +180,13 @@ public final class CompanionBrain {
 		if (mechanics == null) {
 			mechanics = SoulMateRegistriesImpl.instance().mechanics().all();
 		}
+		int phase = Math.abs(companion.getId());
 		for (int i = 0; i < mechanics.size(); i++) {
 			CompanionMechanic mechanic = mechanics.get(i);
 			int interval = Math.max(1, mechanic.intervalTicks());
 			long last = mechanicLastTick.getOrDefault(mechanic.id(), Long.MIN_VALUE);
-			if (last == Long.MIN_VALUE || gameTime - last >= interval) {
+			if (last == Long.MIN_VALUE
+					|| (gameTime - last >= interval && ((gameTime + phase + i) % interval == 0L))) {
 				mechanicLastTick.put(mechanic.id(), gameTime);
 				mechanic.tick(companion.asView(), gameTime);
 			}

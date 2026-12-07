@@ -27,6 +27,10 @@ import java.util.UUID;
 /**
  * Public, engine-decoupled view and high-level control surface for a SoulMate companion.
  * Exposed to {@code com.soulmate.api.*} so external addons and BT nodes never depend on internal entity classes.
+ * <p>
+ * <b>Canonical API surface:</b> new impulses, mechanics, tasks, and addons should prefer the domain sub-views
+ * ({@link #body()}, {@link #motor()}, {@link #world()}, {@link #bag()}, {@link #social()}, {@link #mind()},
+ * {@link #orders()}). Flat legacy methods with direct sub-view equivalents are marked {@code @Deprecated} for gradual migration.
  */
 public interface CompanionView {
 	UUID companionUuid();
@@ -69,24 +73,44 @@ public interface CompanionView {
 
 	boolean escapeDanger();
 
+	/** @deprecated Prefer {@link #bag()}{@code .tryEatFood()}. */
+	@Deprecated
 	boolean tryEatFood();
 
+	/** @deprecated Prefer {@link #social()}{@code .isOwnerOnline()}. */
+	@Deprecated
 	boolean isOwnerOnline();
 
+	/** @deprecated Prefer {@link #social()}{@code .isOwnerInSameDimension()}. */
+	@Deprecated
 	boolean isOwnerInSameDimension();
 
+	/** @deprecated Prefer {@link #social()}{@code .ownerX()}. */
+	@Deprecated
 	double ownerX();
 
+	/** @deprecated Prefer {@link #social()}{@code .ownerY()}. */
+	@Deprecated
 	double ownerY();
 
+	/** @deprecated Prefer {@link #social()}{@code .ownerZ()}. */
+	@Deprecated
 	double ownerZ();
 
+	/** @deprecated Prefer {@link #social()}{@code .ownerEyeY()}. */
+	@Deprecated
 	double ownerEyeY();
 
+	/** @deprecated Prefer {@link #social()}{@code .distanceToOwnerSq()}. */
+	@Deprecated
 	double distanceToOwnerSq();
 
+	/** @deprecated Prefer {@link #motor()}{@code .navigateToOwner(double)}. */
+	@Deprecated
 	boolean navigateToOwner(double speedModifier);
 
+	/** @deprecated Prefer {@link #motor()}{@code .stepToBlock(...)}. */
+	@Deprecated
 	PathStepStatus stepAStarToBlock(
 			int x,
 			int y,
@@ -97,24 +121,37 @@ public interface CompanionView {
 			boolean allowThroughLeaves,
 			boolean allowModifyTerrain);
 
+	/** @deprecated Prefer {@link #motor()}{@code .stop()}. */
+	@Deprecated
 	void stopNavigation();
 
+	/** @deprecated Prefer {@link #motor()}{@code .isNavigating()}. */
+	@Deprecated
 	boolean isNavigating();
 
+	/** @deprecated Prefer {@link #body()}{@code .lookAt(double, double, double)}. */
+	@Deprecated
 	void lookAt(double x, double y, double z);
 
 	/**
 	 * Kernel "Look-Before-Act" gate for block breaking, placing, and interaction.
 	 * Locks high-priority gaze &amp; body turn onto {@code (x, y, z)} and returns {@code true}
 	 * once the companion is facing the target so it never acts behind its back.
+	 *
+	 * @deprecated Prefer {@link #body()}{@code .focusWorldAction(double, double, double)}.
 	 */
+	@Deprecated
 	default boolean focusWorldAction(double x, double y, double z) {
 		lookAt(x, y, z);
 		return true;
 	}
 
+	/** @deprecated Prefer {@link #body()}{@code .swingHand()}. */
+	@Deprecated
 	void swingHand();
 
+	/** @deprecated Prefer {@link #motor()}{@code .teleportNearOwner()}. */
+	@Deprecated
 	boolean teleportNearOwner();
 
 	// World & block-breaking actions (delta-time driven by BT leaves)
@@ -171,28 +208,50 @@ public interface CompanionView {
 
 	int transferMatchingItemsToOwner(String itemOrTagSpec, int maxCount);
 
+	/** @deprecated Prefer {@link #social()}{@code .assistOwnerAgainstHostiles(double)}. */
+	@Deprecated
 	boolean assistOwnerAgainstHostiles(double radius);
 
+	/** @deprecated Prefer {@link #orders()}{@code .activeTask()}. */
+	@Deprecated
 	Optional<TaskInstance> activeTask();
 
+	/** @deprecated Prefer {@link #orders()}{@code .enqueueOrder(Identifier, Map)}. */
+	@Deprecated
 	boolean enqueueOrder(Identifier taskId, Map<String, String> params);
 
+	/** @deprecated Prefer {@link #orders()}{@code .completeActiveTask(String)}. */
+	@Deprecated
 	void completeActiveTask(String summary);
 
+	/** @deprecated Prefer {@link #orders()}{@code .failActiveTask(String)}. */
+	@Deprecated
 	void failActiveTask(String reason);
 
+	/** @deprecated Prefer {@link #orders()}{@code .activeRequest()}. */
+	@Deprecated
 	Optional<ActiveRequest> activeRequest();
 
+	/** @deprecated Prefer {@link #orders()}{@code .completeActiveRequest(String)}. */
+	@Deprecated
 	void completeActiveRequest(String summary);
 
+	/** @deprecated Prefer {@link #orders()}{@code .failActiveRequest(String)}. */
+	@Deprecated
 	void failActiveRequest(String reason);
 
+	/** @deprecated Prefer {@link #social()}{@code .notifyOwner(String)}. */
+	@Deprecated
 	void notifyOwner(String message);
 
+	/** @deprecated Prefer {@link #social()}{@code .notifyOwnerLocalized(String, Object...)}. */
+	@Deprecated
 	default void notifyOwnerLocalized(String translationKey, Object... args) {
 		notifyOwner(translationKey);
 	}
 
+	/** @deprecated Prefer {@link #social()}{@code .playVoice(VoiceEvent)}. */
+	@Deprecated
 	void playVoice(VoiceEvent event);
 
 	// Tactical mini-brain & scaffolding support (defaults keep unit-test mocks lightweight)
@@ -253,6 +312,7 @@ public interface CompanionView {
 	}
 
 	// Clean domain sub-views (preferred entry points for new impulses, tasks, and addons)
+	@SuppressWarnings("deprecation")
 	default BodyControl body() {
 		CompanionView self = this;
 		return new BodyControl() {
@@ -272,6 +332,7 @@ public interface CompanionView {
 		};
 	}
 
+	@SuppressWarnings("deprecation")
 	default MotorControl motor() {
 		CompanionView self = this;
 		return new MotorControl() {
@@ -304,6 +365,7 @@ public interface CompanionView {
 		};
 	}
 
+	@SuppressWarnings("deprecation")
 	default BagControl bag() {
 		CompanionView self = this;
 		return new BagControl() {
@@ -320,6 +382,7 @@ public interface CompanionView {
 		};
 	}
 
+	@SuppressWarnings("deprecation")
 	default SocialControl social() {
 		CompanionView self = this;
 		return new SocialControl() {
@@ -344,6 +407,7 @@ public interface CompanionView {
 		return MindControl.NOOP;
 	}
 
+	@SuppressWarnings("deprecation")
 	default OrderControl orders() {
 		CompanionView self = this;
 		return new OrderControl() {

@@ -47,9 +47,13 @@ public final class CompanionMenuScreen extends Screen {
 	private final List<CompanionTaskDefinition> tasks;
 	private final List<CompanionRequestHandler> requests;
 
+	private static final int MAX_VISIBLE_ROWS = 5;
+
 	private Tab activeTab = Tab.ORDERS;
 	private int selectedTaskIndex = 0;
 	private int selectedRequestIndex = 0;
+	private int taskScrollOffset = 0;
+	private int requestScrollOffset = 0;
 	private final Map<String, EditBox> paramInputs = new LinkedHashMap<>();
 	private final List<String> paramLabels = new ArrayList<>();
 	private final List<Integer> paramLabelY = new ArrayList<>();
@@ -64,9 +68,9 @@ public final class CompanionMenuScreen extends Screen {
 			int inventoryItemCount,
 			CompanionStance currentStance,
 			int foodLevel) {
-		super(Component.literal(profile.name() + " — Companion Menu"));
+		super(Component.translatable("screen.soulmate.menu.title", profile.name()));
 		this.profile = profile;
-		this.activeSummary = activeSummary != null ? activeSummary : "Idle";
+		this.activeSummary = activeSummary != null ? activeSummary : Component.translatable("screen.soulmate.menu.idle").getString();
 		this.inventoryItemCount = inventoryItemCount;
 		this.currentStance = currentStance != null ? currentStance : CompanionStance.FOLLOW;
 		this.foodLevel = Math.max(0, Math.min(20, foodLevel));
@@ -93,13 +97,15 @@ public final class CompanionMenuScreen extends Screen {
 
 		// Top tab switcher + live stance mode toggle (108 + 4 + 108 + 4 + 116 = 340px)
 		int tabY = topY - 26;
+		Component ordersLabel = Component.translatable("screen.soulmate.menu.tab_orders");
+		Component askLabel = Component.translatable("screen.soulmate.menu.tab_ask");
 		addRenderableWidget(Button.builder(
-						Component.literal((activeTab == Tab.ORDERS ? "[Orders]" : "Orders")),
+						activeTab == Tab.ORDERS ? Component.literal("[" + ordersLabel.getString() + "]") : ordersLabel,
 						btn -> selectTab(Tab.ORDERS))
 				.bounds(leftX, tabY, 108, 20)
 				.build());
 		addRenderableWidget(Button.builder(
-						Component.literal((activeTab == Tab.ASK ? "[Ask]" : "Ask")),
+						activeTab == Tab.ASK ? Component.literal("[" + askLabel.getString() + "]") : askLabel,
 						btn -> selectTab(Tab.ASK))
 				.bounds(leftX + 112, tabY, 108, 20)
 				.build());
@@ -121,23 +127,26 @@ public final class CompanionMenuScreen extends Screen {
 
 		// Bottom action bar (4 evenly spaced buttons across 340px)
 		int bottomY = topY + 150;
-		addRenderableWidget(Button.builder(Component.literal("Inventory"), btn -> openInventory())
+		addRenderableWidget(Button.builder(Component.translatable("screen.soulmate.menu.inventory"), btn -> openInventory())
 				.bounds(leftX, bottomY, 82, 20)
 				.build());
-		addRenderableWidget(Button.builder(Component.literal("Cancel"), btn -> cancelOrder())
+		addRenderableWidget(Button.builder(Component.translatable("screen.soulmate.menu.cancel"), btn -> cancelOrder())
 				.bounds(leftX + 86, bottomY, 82, 20)
 				.build());
-		addRenderableWidget(Button.builder(Component.literal("Customize"), btn -> openCustomize())
+		addRenderableWidget(Button.builder(Component.translatable("screen.soulmate.menu.customize"), btn -> openCustomize())
 				.bounds(leftX + 172, bottomY, 82, 20)
 				.build());
-		addRenderableWidget(Button.builder(Component.literal("Close"), btn -> onClose())
+		addRenderableWidget(Button.builder(Component.translatable("screen.soulmate.menu.close"), btn -> onClose())
 				.bounds(leftX + 258, bottomY, 82, 20)
 				.build());
 	}
 
 	private void buildOrdersTab(int leftX, int topY, int listW, int detailX, int detailW) {
+		int maxOffset = Math.max(0, tasks.size() - MAX_VISIBLE_ROWS);
+		taskScrollOffset = Math.max(0, Math.min(taskScrollOffset, maxOffset));
+		int visibleEnd = Math.min(tasks.size(), taskScrollOffset + MAX_VISIBLE_ROWS);
 		int rowY = topY;
-		for (int i = 0; i < tasks.size(); i++) {
+		for (int i = taskScrollOffset; i < visibleEnd; i++) {
 			final int index = i;
 			CompanionTaskDefinition def = tasks.get(i);
 			String label = (i == selectedTaskIndex ? "> " : "") + def.displayName();
@@ -146,18 +155,24 @@ public final class CompanionMenuScreen extends Screen {
 					.build());
 			rowY += 24;
 		}
+		if (tasks.size() > MAX_VISIBLE_ROWS) {
+			addScrollButtons(leftX, topY + MAX_VISIBLE_ROWS * 24, listW, taskScrollOffset > 0, taskScrollOffset < maxOffset);
+		}
 		if (!tasks.isEmpty()) {
 			CompanionTaskDefinition selected = tasks.get(selectedTaskIndex);
 			int detailY = buildParamInputs(selected.parameters(), detailX, topY + 28, detailW);
-			addRenderableWidget(Button.builder(Component.literal("Start Order"), btn -> issueSelectedOrder())
+			addRenderableWidget(Button.builder(Component.translatable("screen.soulmate.menu.start_order"), btn -> issueSelectedOrder())
 					.bounds(detailX, Math.max(detailY + 4, topY + 114), detailW, 22)
 					.build());
 		}
 	}
 
 	private void buildAskTab(int leftX, int topY, int listW, int detailX, int detailW) {
+		int maxOffset = Math.max(0, requests.size() - MAX_VISIBLE_ROWS);
+		requestScrollOffset = Math.max(0, Math.min(requestScrollOffset, maxOffset));
+		int visibleEnd = Math.min(requests.size(), requestScrollOffset + MAX_VISIBLE_ROWS);
 		int rowY = topY;
-		for (int i = 0; i < requests.size(); i++) {
+		for (int i = requestScrollOffset; i < visibleEnd; i++) {
 			final int index = i;
 			CompanionRequestHandler handler = requests.get(i);
 			String label = (i == selectedRequestIndex ? "> " : "") + handler.displayName();
@@ -166,13 +181,57 @@ public final class CompanionMenuScreen extends Screen {
 					.build());
 			rowY += 24;
 		}
+		if (requests.size() > MAX_VISIBLE_ROWS) {
+			addScrollButtons(leftX, topY + MAX_VISIBLE_ROWS * 24, listW, requestScrollOffset > 0, requestScrollOffset < maxOffset);
+		}
 		if (!requests.isEmpty()) {
 			CompanionRequestHandler selected = requests.get(selectedRequestIndex);
 			int detailY = buildParamInputs(selected.parameters(), detailX, topY + 28, detailW);
-			addRenderableWidget(Button.builder(Component.literal("Ask Companion"), btn -> submitSelectedRequest())
+			addRenderableWidget(Button.builder(Component.translatable("screen.soulmate.menu.ask_companion"), btn -> submitSelectedRequest())
 					.bounds(detailX, Math.max(detailY + 4, topY + 114), detailW, 22)
 					.build());
 		}
+	}
+
+	private void addScrollButtons(int leftX, int y, int listW, boolean canUp, boolean canDown) {
+		int halfW = (listW - 4) / 2;
+		Button upBtn = Button.builder(Component.literal("▲"), btn -> scrollActiveList(-1))
+				.bounds(leftX, y, halfW, 18)
+				.build();
+		upBtn.active = canUp;
+		Button downBtn = Button.builder(Component.literal("▼"), btn -> scrollActiveList(1))
+				.bounds(leftX + halfW + 4, y, listW - halfW - 4, 18)
+				.build();
+		downBtn.active = canDown;
+		addRenderableWidget(upBtn);
+		addRenderableWidget(downBtn);
+	}
+
+	private void scrollActiveList(int delta) {
+		if (activeTab == Tab.ORDERS) {
+			int maxOffset = Math.max(0, tasks.size() - MAX_VISIBLE_ROWS);
+			int next = Math.max(0, Math.min(maxOffset, taskScrollOffset + delta));
+			if (next != taskScrollOffset) {
+				taskScrollOffset = next;
+				rebuildWidgets();
+			}
+		} else {
+			int maxOffset = Math.max(0, requests.size() - MAX_VISIBLE_ROWS);
+			int next = Math.max(0, Math.min(maxOffset, requestScrollOffset + delta));
+			if (next != requestScrollOffset) {
+				requestScrollOffset = next;
+				rebuildWidgets();
+			}
+		}
+	}
+
+	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		if (scrollY != 0.0) {
+			scrollActiveList(scrollY > 0.0 ? -1 : 1);
+			return true;
+		}
+		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}
 
 	private int buildParamInputs(List<TaskParamSpec> params, int detailX, int startY, int detailW) {
@@ -275,9 +334,8 @@ public final class CompanionMenuScreen extends Screen {
 		int detailX = leftX + 150;
 
 		graphics.centeredText(this.font, this.title, this.width / 2, topY - 52, 0xFFFFFFFF);
-		String statusLine = "Status: " + activeSummary
-				+ "  |  Bag: " + inventoryItemCount
-				+ "  |  Food: " + foodLevel + "/20";
+		Component statusLine = Component.translatable(
+				"screen.soulmate.menu.status_line", activeSummary, inventoryItemCount, foodLevel);
 		graphics.centeredText(this.font, statusLine, this.width / 2, topY - 40, 0xFFBBBBBB);
 
 		String selTitle = "";

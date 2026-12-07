@@ -16,7 +16,7 @@ import net.minecraft.server.level.ServerPlayer;
 import java.util.Optional;
 
 public final class SoulMateNetworking {
-	public static final int PROTOCOL_VERSION = 1;
+	public static final int PROTOCOL_VERSION = 2;
 
 	private SoulMateNetworking() {
 	}

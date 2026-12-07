@@ -7,6 +7,7 @@ import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.pathing.PathCapabilities;
 import com.soulmate.api.pathing.PathResult;
 import com.soulmate.api.pathing.PathStepStatus;
+import com.soulmate.config.SoulMateConfig;
 import com.soulmate.core.brain.GazeController;
 import com.soulmate.core.entity.CompanionEntity;
 import net.minecraft.server.level.ServerLevel;
@@ -35,6 +36,7 @@ public final class CompanionNavigationService {
 
 	private AStarPathfinder.Goal activeGoal;
 	private AStarPathfinder.BudgetedJob activeJob;
+	private MinecraftTerrainView probeTerrain;
 	private PathResult lastResult;
 	private double activeSpeed = 1.06;
 	private boolean activeAllowModifyTerrain = false;
@@ -81,7 +83,8 @@ public final class CompanionNavigationService {
 	 */
 	public void tickSteering(ServerLevel level) {
 		if (activeJob != null) {
-			PathResult result = activeJob.step(NODES_PER_SERVER_TICK, MAX_PLAN_NANOS_PER_TICK);
+			long timeBudget = SoulMateConfig.current().astarTimeBudgetNanos();
+			PathResult result = activeJob.step(NODES_PER_SERVER_TICK, timeBudget);
 			lastResult = result;
 			if (result.status() != PathResult.Status.IN_PROGRESS) {
 				activeJob = null;
@@ -135,7 +138,7 @@ public final class CompanionNavigationService {
 		this.activeSpeed = speed;
 		this.activeAllowModifyTerrain = allowModifyTerrain;
 
-		MinecraftTerrainView liveTerrain = new MinecraftTerrainView(companion, level);
+		MinecraftTerrainView liveTerrain = acquireProbeTerrain(level);
 		if (goal.isSatisfied(liveTerrain, companion.getBlockX(), companion.getBlockY(), companion.getBlockZ())) {
 			clear();
 			return PathStepStatus.ARRIVED;
@@ -149,7 +152,8 @@ public final class CompanionNavigationService {
 		}
 
 		if (activeJob != null) {
-			PathResult result = activeJob.step(INITIAL_BURST_NODES, MAX_PLAN_NANOS_PER_TICK);
+			long timeBudget = SoulMateConfig.current().astarTimeBudgetNanos();
+			PathResult result = activeJob.step(INITIAL_BURST_NODES, timeBudget);
 			lastResult = result;
 			if (result.status() == PathResult.Status.IN_PROGRESS) {
 				return PathStepStatus.PLANNING;
@@ -316,11 +320,24 @@ public final class CompanionNavigationService {
 		return new BlockPos3i(x, y, z);
 	}
 
+	private MinecraftTerrainView acquireProbeTerrain(ServerLevel level) {
+		if (probeTerrain == null) {
+			probeTerrain = new MinecraftTerrainView(companion, level, scaffolds, failureHeatmap, false);
+		} else {
+			probeTerrain.reset(level, false);
+		}
+		return probeTerrain;
+	}
+
 	private PathCapabilities buildCapabilities(boolean allowModifyTerrain) {
-		int placeable = allowModifyTerrain ? companion.inventory().countPlaceableBlocks(companion) : 0;
+		SoulMateConfig cfg = SoulMateConfig.current();
+		boolean canModify = allowModifyTerrain && cfg.allowTerrainModification();
+		int placeable = canModify ? companion.inventory().countPlaceableBlocks(companion) : 0;
+		int maxNodes = cfg.astarMaxNodes();
 		return PathCapabilities.FULL_DEFAULT
-				.withBreakBlocks(allowModifyTerrain)
-				.withPlaceBlocks(placeable);
+				.withBreakBlocks(canModify)
+				.withPlaceBlocks(placeable)
+				.withBudget(maxNodes, maxNodes);
 	}
 
 	/**

@@ -1,5 +1,6 @@
 package com.soulmate.core.world;
 
+import com.soulmate.ai.pathing.AStarPathfinder;
 import com.soulmate.ai.tactical.ThreatEvaluator;
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.mind.PointOfInterest;
@@ -11,6 +12,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
@@ -26,11 +28,18 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.CactusBlock;
+import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.FireBlock;
+import net.minecraft.world.level.block.MagmaBlock;
+import net.minecraft.world.level.block.PowderSnowBlock;
+import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * World-mutating actuator service for the companion: honest block harvesting, physical item pickup,
@@ -205,13 +214,18 @@ public final class WorldInteractionService {
 		}
 
 		boolean hasShield = entity.getOffhandItem().is(Items.SHIELD);
-		// Creeper safety rule: if a Creeper is about to explode (swelling/ignited), raise shield & sprint away
-		// to defuse its detonation instead of standing point-blank and blowing up!
+		long now = level.getGameTime();
+		// Creeper safety rule: if a Creeper is about to explode (swelling/ignited), raise shield,
+		// keep gaze locked onto the Creeper (so the shield faces the blast!), and retreat via 3D A* to a hazard-free cell.
 		if (primary instanceof Creeper creeper && (creeper.getSwellDir() > 0 || creeper.isIgnited())) {
 			if (hasShield && !entity.isUsingItem()) {
 				entity.startUsingItem(InteractionHand.OFF_HAND);
 			}
-			retreatFromThreat(entity, creeper, 6.5);
+			entity.brain().gaze().request(
+					GazeController.Priority.INTERACT_AND_TOSS,
+					creeper.getX(), creeper.getEyeY(), creeper.getZ(), 6L, now);
+			retreatFromThreatSafe(entity, level, creeper, 6.5);
+			entity.navigationService().setLastTacticalNote("creeper_shield_retreat");
 			return true;
 		}
 
@@ -221,8 +235,8 @@ public final class WorldInteractionService {
 			if (entity.isUsingItem()) {
 				entity.stopUsingItem();
 			}
+			entity.navigationService().clear();
 			entity.getNavigation().stop();
-			long now = level.getGameTime();
 			boolean aimed = entity.brain().gaze().focusAndAim(
 					primary.getX(), primary.getEyeY(), primary.getZ(), 8L, now);
 			if (!aimed) {
@@ -236,96 +250,183 @@ public final class WorldInteractionService {
 			if (hit && weapon.isDamageableItem()) {
 				weapon.hurtAndBreak(1, entity, EquipmentSlot.MAINHAND);
 			}
-			// Hit-and-run against Creepers: knock back strongly and step back immediately so it can't ignite!
+			// Hit-and-run against Creepers: knock back strongly and step back via safe 3D A* so it can't ignite!
 			if (primary instanceof Creeper) {
 				double dx = entity.getX() - primary.getX();
 				double dz = entity.getZ() - primary.getZ();
 				if (hit) {
 					primary.knockback(0.65, dx, dz, damageSource, damage);
 				}
-				retreatFromThreat(entity, primary, 3.8);
+				retreatFromThreatSafe(entity, level, primary, 3.8);
 			}
 		} else {
-			entity.clearLookTarget();
 			if (primary instanceof RangedAttackMob) {
 				if (hasShield && !entity.isUsingItem()) {
 					entity.startUsingItem(InteractionHand.OFF_HAND);
 				}
+				// Lock gaze on ranged attacker while strafing so raised offhand shield faces incoming arrows
+				entity.brain().gaze().request(
+						GazeController.Priority.INTERACT_AND_TOSS,
+						primary.getX(), primary.getEyeY(), primary.getZ(), 4L, now);
 				double[] weave = ThreatEvaluator.computeStrafeApproach(
-						entity.getX(), entity.getZ(), primary.getX(), primary.getZ(), level.getGameTime());
-				entity.getNavigation().moveTo(weave[0], primary.getY(), weave[1], 1.18);
+						entity.getX(), entity.getZ(), primary.getX(), primary.getZ(), now);
+				BlockPos3i strafeCell = findSafeCombatCell(
+						level, Mth.floor(weave[0]), primary.getBlockY(), Mth.floor(weave[1]))
+						.orElse(new BlockPos3i(primary.getBlockX(), primary.getBlockY(), primary.getBlockZ()));
+				entity.navigationService().stepNavigateToGoal(
+						level,
+						AStarPathfinder.Goal.near(strafeCell.x(), strafeCell.y(), strafeCell.z(), 1.3),
+						1.22,
+						false);
 			} else {
 				if (entity.isUsingItem()) {
 					entity.stopUsingItem();
 				}
-				entity.getNavigation().moveTo(primary, 1.15);
+				entity.navigationService().stepNavigateToGoal(
+						level,
+						AStarPathfinder.Goal.near(primary.getBlockX(), primary.getBlockY(), primary.getBlockZ(), 2.2),
+						1.18,
+						false);
 			}
 		}
 		return true;
 	}
 
-	private static void retreatFromThreat(CompanionEntity entity, Mob threat, double retreatDistance) {
+	private static final double[] RETREAT_ANGLE_OFFSETS = {0.0, 0.55, -0.55, 1.10, -1.10};
+
+	private static void retreatFromThreatSafe(
+			CompanionEntity entity, ServerLevel level, Mob threat, double retreatDistance) {
 		double dx = entity.getX() - threat.getX();
 		double dz = entity.getZ() - threat.getZ();
-		double horiz = Math.hypot(dx, dz);
-		if (horiz < 1e-3) {
-			dx = 1.0;
-			dz = 0.0;
-			horiz = 1.0;
+		double baseAngle = (dx * dx + dz * dz < 1e-4) ? 0.0 : Math.atan2(dz, dx);
+		int baseY = entity.getBlockY();
+
+		BlockPos3i safeTarget = null;
+		for (double offset : RETREAT_ANGLE_OFFSETS) {
+			double angle = baseAngle + offset;
+			int tx = Mth.floor(entity.getX() + Math.cos(angle) * retreatDistance);
+			int tz = Mth.floor(entity.getZ() + Math.sin(angle) * retreatDistance);
+			Optional<BlockPos3i> candidate = findSafeCombatCell(level, tx, baseY, tz);
+			if (candidate.isPresent()) {
+				safeTarget = candidate.get();
+				break;
+			}
 		}
-		double targetX = entity.getX() + (dx / horiz) * retreatDistance;
-		double targetZ = entity.getZ() + (dz / horiz) * retreatDistance;
-		entity.clearLookTarget();
-		entity.getNavigation().moveTo(targetX, entity.getY(), targetZ, 1.20);
+		if (safeTarget != null) {
+			entity.navigationService().stepNavigateToGoal(
+					level,
+					AStarPathfinder.Goal.near(safeTarget.x(), safeTarget.y(), safeTarget.z(), 1.1),
+					1.26,
+					false);
+		}
 	}
 
+	private static Optional<BlockPos3i> findSafeCombatCell(ServerLevel level, int x, int baseY, int z) {
+		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+		for (int dy = 2; dy >= -2; dy--) {
+			int y = baseY + dy;
+			if (!level.isLoaded(p.set(x, y, z))) {
+				continue;
+			}
+			BlockState feet = level.getBlockState(p.set(x, y, z));
+			BlockState head = level.getBlockState(p.set(x, y + 1, z));
+			BlockState floor = level.getBlockState(p.set(x, y - 1, z));
+			if (!feet.getCollisionShape(level, p.set(x, y, z)).isEmpty()
+					|| !head.getCollisionShape(level, p.set(x, y + 1, z)).isEmpty()
+					|| floor.getCollisionShape(level, p.set(x, y - 1, z)).isEmpty()) {
+				continue;
+			}
+			if (isCombatHazard(feet) || isCombatHazard(head) || isCombatHazard(floor)) {
+				continue;
+			}
+			return Optional.of(new BlockPos3i(x, y, z));
+		}
+		return Optional.empty();
+	}
+
+	private static boolean isCombatHazard(BlockState state) {
+		if (state.getFluidState().is(FluidTags.LAVA)) {
+			return true;
+		}
+		Block block = state.getBlock();
+		return block instanceof FireBlock
+				|| block instanceof MagmaBlock
+				|| block instanceof CactusBlock
+				|| block instanceof SweetBerryBushBlock
+				|| block instanceof CampfireBlock
+				|| block instanceof PowderSnowBlock;
+	}
+
+	private static final double CHEST_PHYSICAL_REACH_SQ = 4.5 * 4.5;
+
 	/**
-	 * Mini-GOAP prerequisite resolver: when the companion lacks a harvest tool for {@code targetPos},
-	 * checks known base chests in {@code SpatialMemory} (or unlocked containers within 6 blocks) and borrows
-	 * the best matching tool into its inventory, equipping it immediately.
+	 * Physically honest Mini-GOAP step 1: locates a remembered base chest (up to 16 blocks) or local unlocked
+	 * container (within 6 blocks) holding a valid harvest tool for {@code targetPos}, WITHOUT moving any items yet.
 	 */
-	public static boolean tryAcquireToolFromNearbyChest(
+	public static Optional<BlockPos3i> findChestWithHarvestTool(
 			CompanionEntity entity, ServerLevel level, BlockPos targetPos) {
 		BlockState targetState = level.getBlockState(targetPos);
 		if (targetState.isAir()) {
-			return false;
+			return Optional.empty();
 		}
-		// 1. Check remembered base CHEST anchor first (up to 14 blocks away)
 		var knownChest = entity.brain().spatialMemory().anchorOf(PointOfInterest.Kind.CHEST);
 		if (knownChest.isPresent()) {
 			BlockPos3i c = knownChest.get();
 			BlockPos chestPos = new BlockPos(c.x(), c.y(), c.z());
-			if (entity.distanceToSqr(chestPos.getX() + 0.5, chestPos.getY() + 0.5, chestPos.getZ() + 0.5) <= 196.0
-					&& tryPullBestToolFromContainer(entity, level, chestPos, targetState)) {
-				return true;
+			if (entity.distanceToSqr(chestPos.getX() + 0.5, chestPos.getY() + 0.5, chestPos.getZ() + 0.5) <= 256.0
+					&& findBestToolSlot(level, chestPos, targetState) >= 0) {
+				return Optional.of(c);
 			}
 		}
-		// 2. Fallback: quick local scan for any nearby chest/barrel within 6 blocks
 		BlockPos origin = entity.blockPosition();
 		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 		for (int dy = -2; dy <= 2; dy++) {
 			for (int dx = -6; dx <= 6; dx++) {
 				for (int dz = -6; dz <= 6; dz++) {
 					cursor.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
-					if (level.isLoaded(cursor) && level.getBlockEntity(cursor) instanceof Container) {
-						if (tryPullBestToolFromContainer(entity, level, cursor.immutable(), targetState)) {
-							entity.brain().spatialMemory().rememberAnchor(
-									PointOfInterest.Kind.CHEST,
-									new BlockPos3i(cursor.getX(), cursor.getY(), cursor.getZ()),
-									level.getGameTime());
-							return true;
-						}
+					if (level.isLoaded(cursor) && findBestToolSlot(level, cursor, targetState) >= 0) {
+						BlockPos3i found = new BlockPos3i(cursor.getX(), cursor.getY(), cursor.getZ());
+						entity.brain().spatialMemory().rememberAnchor(
+								PointOfInterest.Kind.CHEST, found, level.getGameTime());
+						return Optional.of(found);
 					}
 				}
 			}
 		}
-		return false;
+		return Optional.empty();
 	}
 
-	private static boolean tryPullBestToolFromContainer(
-			CompanionEntity entity, ServerLevel level, BlockPos containerPos, BlockState targetState) {
-		if (!level.isLoaded(containerPos) || !(level.getBlockEntity(containerPos) instanceof Container container)) {
+	/**
+	 * Physically honest Mini-GOAP step 2: once standing within physical reach ({@code <= 4.5} blocks) of
+	 * {@code containerPos}, opens it, borrows the best matching tool for {@code targetPos}, and equips it.
+	 */
+	public static boolean takeHarvestToolFromChest(
+			CompanionEntity entity, ServerLevel level, BlockPos containerPos, BlockPos targetPos) {
+		if (entity.distanceToSqr(containerPos.getX() + 0.5, containerPos.getY() + 0.5, containerPos.getZ() + 0.5)
+				> CHEST_PHYSICAL_REACH_SQ) {
 			return false;
+		}
+		BlockState targetState = level.getBlockState(targetPos);
+		if (targetState.isAir()) {
+			return false;
+		}
+		return tryPullBestToolFromContainer(entity, level, containerPos, targetState);
+	}
+
+	/**
+	 * Legacy convenience wrapper: only succeeds if a matching container is already within physical reach.
+	 */
+	public static boolean tryAcquireToolFromNearbyChest(
+			CompanionEntity entity, ServerLevel level, BlockPos targetPos) {
+		Optional<BlockPos3i> chest = findChestWithHarvestTool(entity, level, targetPos);
+		return chest.isPresent()
+				&& takeHarvestToolFromChest(
+						entity, level, new BlockPos(chest.get().x(), chest.get().y(), chest.get().z()), targetPos);
+	}
+
+	private static int findBestToolSlot(ServerLevel level, BlockPos containerPos, BlockState targetState) {
+		if (!level.isLoaded(containerPos) || !(level.getBlockEntity(containerPos) instanceof Container container)) {
+			return -1;
 		}
 		int bestSlot = -1;
 		float bestScore = 0.0f;
@@ -344,7 +445,13 @@ public final class WorldInteractionService {
 				bestSlot = i;
 			}
 		}
-		if (bestSlot < 0) {
+		return bestSlot;
+	}
+
+	private static boolean tryPullBestToolFromContainer(
+			CompanionEntity entity, ServerLevel level, BlockPos containerPos, BlockState targetState) {
+		int bestSlot = findBestToolSlot(level, containerPos, targetState);
+		if (bestSlot < 0 || !(level.getBlockEntity(containerPos) instanceof Container container)) {
 			return false;
 		}
 		ItemStack taken = container.removeItem(bestSlot, 1);

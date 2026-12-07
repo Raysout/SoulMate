@@ -15,6 +15,8 @@ public final class CompanionMemoryKeys {
 			MemoryKey.of(SoulMateMod.id("companion_pos"), String.class);
 	public static final MemoryKey<BlockPos3i> TASK_TARGET_POS =
 			MemoryKey.of(SoulMateMod.id("task_target_pos"), BlockPos3i.class);
+	public static final MemoryKey<BlockPos3i> TASK_CHEST_POS =
+			MemoryKey.of(SoulMateMod.id("task_chest_pos"), BlockPos3i.class);
 	public static final MemoryKey<Integer> TASK_PROGRESS_COUNT =
 			MemoryKey.of(SoulMateMod.id("task_progress_count"), Integer.class);
 

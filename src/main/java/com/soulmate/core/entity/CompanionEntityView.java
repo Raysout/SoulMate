@@ -720,6 +720,17 @@ final class CompanionEntityView implements CompanionView {
 			@Override public int placeableBlockCount() { return base.placeableBlockCount(); }
 			@Override public boolean tryEatFood() { return base.tryEatFood(); }
 			@Override public boolean equipBestArmor() { return entity.inventory().equipBestArmor(entity); }
+			@Override public Optional<BlockPos3i> findChestWithHarvestTool(int targetX, int targetY, int targetZ) {
+				return entity.level() instanceof ServerLevel level
+						? WorldInteractionService.findChestWithHarvestTool(entity, level, new BlockPos(targetX, targetY, targetZ))
+						: Optional.empty();
+			}
+			@Override public boolean takeHarvestToolFromChest(
+					int chestX, int chestY, int chestZ, int targetX, int targetY, int targetZ) {
+				return entity.level() instanceof ServerLevel level
+						&& WorldInteractionService.takeHarvestToolFromChest(
+								entity, level, new BlockPos(chestX, chestY, chestZ), new BlockPos(targetX, targetY, targetZ));
+			}
 			@Override public boolean tryAcquireHarvestToolFromBaseChest(int targetX, int targetY, int targetZ) {
 				return entity.level() instanceof ServerLevel level
 						&& WorldInteractionService.tryAcquireToolFromNearbyChest(entity, level, new BlockPos(targetX, targetY, targetZ));

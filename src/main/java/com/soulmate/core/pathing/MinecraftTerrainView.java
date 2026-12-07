@@ -48,11 +48,11 @@ public final class MinecraftTerrainView implements TerrainView {
 	private static final byte CACHE_MISS = -1;
 
 	private final CompanionEntity companion;
-	private final ServerLevel level;
+	private ServerLevel level;
 	private final ScaffoldTracker scaffolds;
 	private final DynamicPathPenalties failureHeatmap;
-	private final List<DynamicPathPenalties.ThreatZone> threatZones;
-	private final long gameTime;
+	private List<DynamicPathPenalties.ThreatZone> threatZones;
+	private long gameTime;
 	private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 	private final Long2ByteOpenHashMap cache = new Long2ByteOpenHashMap(512);
 
@@ -83,6 +83,26 @@ public final class MinecraftTerrainView implements TerrainView {
 		this.gameTime = level.getGameTime();
 		this.threatZones = sampleThreats ? snapshotThreatZones(companion, level) : List.of();
 		this.cache.defaultReturnValue(CACHE_MISS);
+	}
+
+	/**
+	 * Resets this view for reuse without reallocating the backing {@link Long2ByteOpenHashMap}.
+	 * If invoked again on the exact same level and game tick without threats, preserves hot cell cache entries.
+	 */
+	public void reset(ServerLevel newLevel, boolean sampleThreats) {
+		long now = newLevel.getGameTime();
+		boolean changedTickOrLevel = (this.level != newLevel) || (this.gameTime != now);
+		this.level = newLevel;
+		this.gameTime = now;
+		if (changedTickOrLevel) {
+			this.cache.clear();
+			this.lastChunkX = Integer.MIN_VALUE;
+			this.lastChunkZ = Integer.MIN_VALUE;
+			this.lastChunk = null;
+			this.lastSectionIdx = Integer.MIN_VALUE;
+			this.lastSection = null;
+		}
+		this.threatZones = sampleThreats ? snapshotThreatZones(companion, newLevel) : List.of();
 	}
 
 	private static List<DynamicPathPenalties.ThreatZone> snapshotThreatZones(CompanionEntity companion, ServerLevel level) {

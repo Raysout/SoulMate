@@ -6,6 +6,7 @@ import com.soulmate.api.bt.BtContext;
 import com.soulmate.api.bt.BtNode;
 import com.soulmate.api.bt.BtStatus;
 import com.soulmate.api.mind.CompanionStance;
+import com.soulmate.config.SoulMateConfig;
 
 /**
  * Keeps the companion at a comfortable following distance from its owner without crowding them.
@@ -62,7 +63,8 @@ public final class FollowOwnerNode implements BtNode {
 				.get(CompanionMemoryKeys.OWNER_DISTANCE_SQ, now)
 				.orElse(view.distanceToOwnerSq());
 
-		if (distSq > TELEPORT_DIST_SQ) {
+		double teleportDist = SoulMateConfig.current().teleportFallbackDistance();
+		if (distSq > teleportDist * teleportDist) {
 			resetState();
 			view.stopNavigation();
 			return view.teleportNearOwner() ? BtStatus.SUCCESS : BtStatus.FAILURE;

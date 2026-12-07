@@ -5,6 +5,8 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.api.mind.CompanionVitals;
 import com.soulmate.api.mind.MindState;
+import com.soulmate.api.mind.PersonalityProfile;
+import com.soulmate.core.component.BrainMemoryCodecs;
 import com.soulmate.core.component.MindStateComponent;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.component.VitalsComponent;
@@ -24,7 +26,9 @@ public record CompanionRecord(
 		ProfileComponent profile,
 		MindState mindState,
 		CompanionVitals vitals,
-		CompanionStance stance) {
+		CompanionStance stance,
+		PersonalityProfile personality,
+		BrainMemoryCodecs.SpatialSnapshot spatialMemory) {
 
 	public static final String STATE_ALIVE = "ALIVE";
 	public static final String STATE_RESPAWNING = "RESPAWNING";
@@ -43,7 +47,11 @@ public record CompanionRecord(
 			VitalsComponent.CODEC.optionalFieldOf("vitals", CompanionVitals.DEFAULT)
 					.forGetter(CompanionRecord::vitals),
 			CompanionStance.CODEC.optionalFieldOf("stance", CompanionStance.FOLLOW)
-					.forGetter(CompanionRecord::stance)
+					.forGetter(CompanionRecord::stance),
+			BrainMemoryCodecs.PERSONALITY_CODEC.optionalFieldOf("personality", PersonalityProfile.BALANCED)
+					.forGetter(CompanionRecord::personality),
+			BrainMemoryCodecs.SPATIAL_SNAPSHOT_CODEC.optionalFieldOf("spatial_memory", BrainMemoryCodecs.SpatialSnapshot.EMPTY)
+					.forGetter(CompanionRecord::spatialMemory)
 	).apply(instance, CompanionRecord::new));
 
 	public boolean isRespawning() {
@@ -52,28 +60,42 @@ public record CompanionRecord(
 
 	public CompanionRecord withLastPos(GlobalPos pos) {
 		return new CompanionRecord(
-				playerUuid, companionUuid, generationId, Optional.of(pos), state, respawnAtGameTime, profile, mindState, vitals, stance);
+				playerUuid, companionUuid, generationId, Optional.of(pos), state, respawnAtGameTime,
+				profile, mindState, vitals, stance, personality, spatialMemory);
 	}
 
 	public CompanionRecord withProfile(ProfileComponent updatedProfile) {
 		return new CompanionRecord(
-				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime, updatedProfile, mindState, vitals, stance);
+				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime,
+				updatedProfile, mindState, vitals, stance, personality, spatialMemory);
 	}
 
 	public CompanionRecord withMindState(MindState updatedMind) {
 		return new CompanionRecord(
-				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime, profile, updatedMind, vitals, stance);
+				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime,
+				profile, updatedMind, vitals, stance, personality, spatialMemory);
 	}
 
 	public CompanionRecord withVitals(CompanionVitals updatedVitals) {
 		return new CompanionRecord(
-				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime, profile, mindState, updatedVitals, stance);
+				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime,
+				profile, mindState, updatedVitals, stance, personality, spatialMemory);
 	}
 
 	public CompanionRecord withStance(CompanionStance updatedStance) {
 		return new CompanionRecord(
-				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime, profile, mindState, vitals,
-				updatedStance != null ? updatedStance : CompanionStance.FOLLOW);
+				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime,
+				profile, mindState, vitals, updatedStance != null ? updatedStance : CompanionStance.FOLLOW,
+				personality, spatialMemory);
+	}
+
+	public CompanionRecord withBrainMemory(
+			PersonalityProfile updatedPersonality, BrainMemoryCodecs.SpatialSnapshot updatedSpatial) {
+		return new CompanionRecord(
+				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime,
+				profile, mindState, vitals, stance,
+				updatedPersonality != null ? updatedPersonality : PersonalityProfile.BALANCED,
+				updatedSpatial != null ? updatedSpatial : BrainMemoryCodecs.SpatialSnapshot.EMPTY);
 	}
 
 	public CompanionRecord asRespawning(long respawnAtGameTime) {
@@ -87,6 +109,8 @@ public record CompanionRecord(
 				profile,
 				mindState,
 				CompanionVitals.DEFAULT,
-				stance);
+				stance,
+				personality,
+				spatialMemory);
 	}
 }

@@ -62,6 +62,7 @@ public final class MineBlocksTask {
 		private final String targetSpec;
 		private final int targetCount;
 		private final MoveToPosNode moveStep;
+		private final MoveToPosNode chestMoveStep;
 		private final BreakBlockNode breakStep;
 		private final CollectDropsNode collectStep;
 		private final BtNode deliverStep;
@@ -70,6 +71,7 @@ public final class MineBlocksTask {
 		private final Set<BlockPos3i> unreachableBlocks = new HashSet<>();
 		private Map<String, Integer> initialBagSnapshot;
 		private BlockPos3i currentTarget;
+		private BlockPos3i toolChestTarget;
 		private BlockPos3i lastMinedTarget;
 		private int minedCount = 0;
 		private boolean inBreakPhase = false;
@@ -80,6 +82,7 @@ public final class MineBlocksTask {
 			this.targetSpec = targetSpec;
 			this.targetCount = targetCount;
 			this.moveStep = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 4.8, 1.12, 140L, true, false);
+			this.chestMoveStep = new MoveToPosNode(CompanionMemoryKeys.TASK_CHEST_POS, 2.8, 1.15, 180L, false, false);
 			this.breakStep = new BreakBlockNode(CompanionMemoryKeys.TASK_TARGET_POS, true, false);
 			this.collectStep = new CollectDropsNode(6.5, "", 1.15, 70L);
 			this.deliverStep = new SequenceNode(List.of(
@@ -162,7 +165,54 @@ public final class MineBlocksTask {
 				}
 			}
 
+			// Physical Mini-GOAP sub-phase: walk to remembered/nearby base chest via 3D A*, face it, and take the tool
+			if (toolChestTarget != null && currentTarget != null) {
+				BtStatus chestWalk = chestMoveStep.tick(ctx);
+				if (chestWalk == BtStatus.RUNNING) {
+					return BtStatus.RUNNING;
+				}
+				chestMoveStep.onStop(ctx);
+				if (chestWalk == BtStatus.FAILURE) {
+					clearToolChest(ctx);
+					clearCurrentTarget(ctx);
+					view.social().notifyOwnerLocalized("message.soulmate.missing_tool", targetSpec);
+					view.failActiveTask("");
+					return BtStatus.FAILURE;
+				}
+				if (!view.focusWorldAction(
+						toolChestTarget.x() + 0.5, toolChestTarget.y() + 0.5, toolChestTarget.z() + 0.5)) {
+					return BtStatus.RUNNING;
+				}
+				view.swingHand();
+				boolean took = view.bag().takeHarvestToolFromChest(
+						toolChestTarget.x(), toolChestTarget.y(), toolChestTarget.z(),
+						currentTarget.x(), currentTarget.y(), currentTarget.z());
+				clearToolChest(ctx);
+				if (!took || !view.canHarvestBlock(currentTarget.x(), currentTarget.y(), currentTarget.z())) {
+					clearCurrentTarget(ctx);
+					view.social().notifyOwnerLocalized("message.soulmate.missing_tool", targetSpec);
+					view.failActiveTask("");
+					return BtStatus.FAILURE;
+				}
+				return BtStatus.RUNNING;
+			}
+
 			if (!inBreakPhase) {
+				// Pre-check harvest tool before walking to the ore so we fetch from a base chest first when needed
+				view.equipBestToolFor(currentTarget.x(), currentTarget.y(), currentTarget.z());
+				if (!view.canHarvestBlock(currentTarget.x(), currentTarget.y(), currentTarget.z())) {
+					Optional<BlockPos3i> chestOpt = view.bag().findChestWithHarvestTool(
+							currentTarget.x(), currentTarget.y(), currentTarget.z());
+					if (chestOpt.isPresent()) {
+						toolChestTarget = chestOpt.get();
+						ctx.blackboard().set(CompanionMemoryKeys.TASK_CHEST_POS, toolChestTarget);
+						return BtStatus.RUNNING;
+					}
+					clearCurrentTarget(ctx);
+					view.social().notifyOwnerLocalized("message.soulmate.missing_tool", targetSpec);
+					view.failActiveTask("");
+					return BtStatus.FAILURE;
+				}
 				BtStatus moveStatus = moveStep.tick(ctx);
 				if (moveStatus == BtStatus.RUNNING) {
 					return BtStatus.RUNNING;
@@ -176,15 +226,10 @@ public final class MineBlocksTask {
 				}
 				view.equipBestToolFor(currentTarget.x(), currentTarget.y(), currentTarget.z());
 				if (!view.canHarvestBlock(currentTarget.x(), currentTarget.y(), currentTarget.z())) {
-					// Mini-GOAP prerequisite resolution: try borrowing a matching tool from a known base chest
-					boolean acquired = view.bag().tryAcquireHarvestToolFromBaseChest(
-							currentTarget.x(), currentTarget.y(), currentTarget.z());
-					if (!acquired || !view.canHarvestBlock(currentTarget.x(), currentTarget.y(), currentTarget.z())) {
-						clearCurrentTarget(ctx);
-						view.social().notifyOwnerLocalized("message.soulmate.missing_tool", targetSpec);
-						view.failActiveTask("");
-						return BtStatus.FAILURE;
-					}
+					clearCurrentTarget(ctx);
+					view.social().notifyOwnerLocalized("message.soulmate.missing_tool", targetSpec);
+					view.failActiveTask("");
+					return BtStatus.FAILURE;
 				}
 				inBreakPhase = true;
 			}
@@ -211,6 +256,11 @@ public final class MineBlocksTask {
 			return BtStatus.RUNNING;
 		}
 
+		private void clearToolChest(BtContext ctx) {
+			ctx.blackboard().remove(CompanionMemoryKeys.TASK_CHEST_POS);
+			toolChestTarget = null;
+		}
+
 		private void clearCurrentTarget(BtContext ctx) {
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
 			currentTarget = null;
@@ -221,6 +271,7 @@ public final class MineBlocksTask {
 		public void onPause(BtContext ctx) {
 			// Suspend active locomotion/breaking while preserving minedCount, initialBagSnapshot, and vein anchor
 			moveStep.onStop(ctx);
+			chestMoveStep.onStop(ctx);
 			breakStep.onStop(ctx);
 			collectStep.onStop(ctx);
 			deliverStep.onStop(ctx);
@@ -230,9 +281,11 @@ public final class MineBlocksTask {
 		@Override
 		public void onStop(BtContext ctx) {
 			moveStep.onStop(ctx);
+			chestMoveStep.onStop(ctx);
 			breakStep.onStop(ctx);
 			collectStep.onStop(ctx);
 			deliverStep.onStop(ctx);
+			clearToolChest(ctx);
 			clearCurrentTarget(ctx);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
 			scanCursor = null;

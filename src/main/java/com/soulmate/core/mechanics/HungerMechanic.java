@@ -5,6 +5,7 @@ import com.soulmate.api.CompanionView;
 import com.soulmate.api.mind.CompanionMechanic;
 import com.soulmate.api.mind.CompanionVitals;
 import com.soulmate.api.mind.ExpressionMood;
+import com.soulmate.config.SoulMateConfig;
 import net.minecraft.resources.Identifier;
 
 /**
@@ -28,6 +29,9 @@ public final class HungerMechanic implements CompanionMechanic {
 
 	@Override
 	public void tick(CompanionView view, long gameTime) {
+		if (!SoulMateConfig.current().hungerEnabled()) {
+			return;
+		}
 		var body = view.body();
 		double speed = body.horizontalSpeed();
 		boolean working = view.orders().activeTask().isPresent()

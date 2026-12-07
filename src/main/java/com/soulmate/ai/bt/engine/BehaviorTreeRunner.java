@@ -21,6 +21,7 @@ public final class BehaviorTreeRunner {
 	private final PrioritySelectorNode root;
 	private final List<CompanionSensor> sensors;
 	private final long[] sensorNextRun;
+	private final int phaseOffset;
 	private final Blackboard blackboard = new Blackboard();
 	private final BtDebugger debugger = new BtDebugger();
 
@@ -28,9 +29,14 @@ public final class BehaviorTreeRunner {
 	private long nextAllowedGameTime = 0L;
 
 	public BehaviorTreeRunner(PrioritySelectorNode root, List<CompanionSensor> sensors) {
+		this(root, sensors, 0);
+	}
+
+	public BehaviorTreeRunner(PrioritySelectorNode root, List<CompanionSensor> sensors, int phaseOffset) {
 		this.root = root;
 		this.sensors = List.copyOf(sensors);
 		this.sensorNextRun = new long[this.sensors.size()];
+		this.phaseOffset = Math.max(0, phaseOffset);
 	}
 
 	public void tick(CompanionView view, long gameTime) {
@@ -41,7 +47,7 @@ public final class BehaviorTreeRunner {
 		lastRunGameTime = gameTime;
 
 		int lodInterval = computeLodInterval(view);
-		nextAllowedGameTime = gameTime + lodInterval;
+		nextAllowedGameTime = nextPhaseAlignedTick(gameTime, lodInterval, phaseOffset);
 
 		BtContext ctx = new SimpleBtContext(view, blackboard, gameTime, deltaTicks);
 		runDueSensors(ctx, gameTime);
@@ -66,9 +72,19 @@ public final class BehaviorTreeRunner {
 			CompanionSensor sensor = sensors.get(i);
 			if (gameTime >= sensorNextRun[i]) {
 				sensor.sense(ctx);
-				sensorNextRun[i] = gameTime + Math.max(1, sensor.intervalTicks());
+				int interval = Math.max(1, sensor.intervalTicks());
+				sensorNextRun[i] = nextPhaseAlignedTick(gameTime, interval, phaseOffset + i);
 			}
 		}
+	}
+
+	private static long nextPhaseAlignedTick(long gameTime, int interval, int phase) {
+		if (phase <= 0 || interval <= 1) {
+			return gameTime + interval;
+		}
+		long mod = (gameTime + phase) % interval;
+		long step = interval - mod;
+		return gameTime + (step <= 0L ? interval : step);
 	}
 
 	private static int computeLodInterval(CompanionView view) {

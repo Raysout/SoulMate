@@ -2,6 +2,7 @@ package com.soulmate;
 
 import com.soulmate.api.SoulMateAddon;
 import com.soulmate.command.CompanionCommands;
+import com.soulmate.config.SoulMateConfig;
 import com.soulmate.core.audio.CustomVoicePackLoader;
 import com.soulmate.core.audio.SoulMateSounds;
 import com.soulmate.core.entity.SoulMateEntities;
@@ -31,6 +32,7 @@ public final class SoulMateMod implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
+		SoulMateConfig.loadOrCreate(configFilePath());
 		SoulMateSounds.register();
 		SoulMateEntities.register();
 		SoulMateNetworking.registerCommon();
@@ -80,6 +82,10 @@ public final class SoulMateMod implements ModInitializer {
 
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
 				CompanionCommands.register(dispatcher));
+	}
+
+	public static Path configFilePath() {
+		return FabricLoader.getInstance().getConfigDir().resolve(MOD_ID + ".json");
 	}
 
 	public static Path customVoicesDir() {

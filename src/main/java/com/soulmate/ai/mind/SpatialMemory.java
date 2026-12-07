@@ -70,6 +70,41 @@ public final class SpatialMemory implements SpatialMemoryView {
 		}
 	}
 
+	public Map<String, List<BlockPos3i>> snapshotResourceSpots() {
+		if (resourceSpots.isEmpty()) {
+			return Map.of();
+		}
+		Map<String, List<BlockPos3i>> copy = new HashMap<>(resourceSpots.size());
+		for (var entry : resourceSpots.entrySet()) {
+			copy.put(entry.getKey(), List.copyOf(entry.getValue()));
+		}
+		return Collections.unmodifiableMap(copy);
+	}
+
+	public void loadResourceSpots(Map<String, List<BlockPos3i>> saved) {
+		resourceSpots.clear();
+		if (saved == null) {
+			return;
+		}
+		for (var entry : saved.entrySet()) {
+			String kind = entry.getKey();
+			List<BlockPos3i> list = entry.getValue();
+			if (kind == null || kind.isBlank() || list == null || list.isEmpty()) {
+				continue;
+			}
+			List<BlockPos3i> bounded = new ArrayList<>(Math.min(list.size(), MAX_RESOURCE_SPOTS_PER_KIND));
+			for (int i = 0; i < list.size() && bounded.size() < MAX_RESOURCE_SPOTS_PER_KIND; i++) {
+				BlockPos3i pos = list.get(i);
+				if (pos != null && !bounded.contains(pos)) {
+					bounded.add(pos);
+				}
+			}
+			if (!bounded.isEmpty()) {
+				resourceSpots.put(kind, bounded);
+			}
+		}
+	}
+
 	@Override
 	public void blacklistPos(BlockPos3i pos, long durationTicks, long gameTime) {
 		if (pos == null || durationTicks <= 0L) {

@@ -3,6 +3,7 @@ package com.soulmate.core.mechanics;
 import com.soulmate.SoulMateMod;
 import com.soulmate.api.CompanionView;
 import com.soulmate.api.mind.CompanionMechanic;
+import com.soulmate.config.SoulMateConfig;
 import net.minecraft.resources.Identifier;
 
 /**
@@ -24,6 +25,9 @@ public final class AutoArmorMechanic implements CompanionMechanic {
 
 	@Override
 	public void tick(CompanionView view, long gameTime) {
+		if (!SoulMateConfig.current().autoArmorEnabled()) {
+			return;
+		}
 		view.bag().equipBestArmor();
 	}
 }

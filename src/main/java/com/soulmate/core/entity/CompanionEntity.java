@@ -21,6 +21,7 @@ import com.soulmate.core.audio.CompanionVoiceService;
 import com.soulmate.core.brain.CompanionBrain;
 import com.soulmate.core.brain.GazeController;
 import com.soulmate.core.component.CompanionInventoryContainer;
+import com.soulmate.core.component.BrainMemoryCodecs;
 import com.soulmate.core.component.InventoryComponent;
 import com.soulmate.core.component.MindStateComponent;
 import com.soulmate.core.component.ProfileComponent;
@@ -79,6 +80,8 @@ public final class CompanionEntity extends PathfinderMob {
 	private static final String KEY_VITALS = "Vitals";
 	private static final String KEY_STANCE = "Stance";
 	private static final String KEY_STAY_ANCHOR = "StayAnchor";
+	private static final String KEY_PERSONALITY = "Personality";
+	private static final String KEY_SPATIAL_MEMORY = "SpatialMemory";
 	private static final int POSITION_SYNC_INTERVAL_TICKS = 40;
 	private static final EntityDataAccessor<Integer> DATA_EXPRESSION_PACKED =
 			SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.INT);
@@ -341,7 +344,7 @@ public final class CompanionEntity extends PathfinderMob {
 		long gameTime = level.getGameTime();
 		if (lastPositionSyncTick < 0L || gameTime - lastPositionSyncTick >= POSITION_SYNC_INTERVAL_TICKS) {
 			lastPositionSyncTick = gameTime;
-			manager.updateLastKnownPosition(ownerUuid, GlobalPos.of(level.dimension(), blockPosition()));
+			manager.syncRuntimeState(this, level);
 		}
 
 		brain.tick(level);
@@ -426,6 +429,9 @@ public final class CompanionEntity extends PathfinderMob {
 		if (stayAnchor != null) {
 			output.store(KEY_STAY_ANCHOR, BlockPos.CODEC, new BlockPos(stayAnchor.x(), stayAnchor.y(), stayAnchor.z()));
 		}
+		output.store(KEY_PERSONALITY, BrainMemoryCodecs.PERSONALITY_CODEC, brain.personality());
+		output.store(KEY_SPATIAL_MEMORY, BrainMemoryCodecs.SPATIAL_SNAPSHOT_CODEC,
+				BrainMemoryCodecs.SpatialSnapshot.from(brain.spatialMemory()));
 	}
 
 	@Override
@@ -441,5 +447,8 @@ public final class CompanionEntity extends PathfinderMob {
 		this.stayAnchor = input.read(KEY_STAY_ANCHOR, BlockPos.CODEC)
 				.map(p -> new BlockPos3i(p.getX(), p.getY(), p.getZ()))
 				.orElse(null);
+		input.read(KEY_PERSONALITY, BrainMemoryCodecs.PERSONALITY_CODEC).ifPresent(brain::setPersonality);
+		input.read(KEY_SPATIAL_MEMORY, BrainMemoryCodecs.SPATIAL_SNAPSHOT_CODEC)
+				.ifPresent(snap -> snap.applyTo(brain.spatialMemory()));
 	}
 }

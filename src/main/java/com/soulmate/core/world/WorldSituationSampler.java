@@ -4,6 +4,7 @@ import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.mind.OwnerActivity;
 import com.soulmate.api.mind.PointOfInterest;
 import com.soulmate.api.mind.WorldSituation;
+import com.soulmate.config.SoulMateConfig;
 import com.soulmate.core.entity.CompanionEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -16,6 +17,8 @@ import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 
@@ -33,6 +36,27 @@ public final class WorldSituationSampler {
 	private static final double MOVING_SPEED_SQ = 0.0025;
 	private static final int POI_SCAN_RADIUS = 6;
 	private static final int SHELTER_SCAN_RADIUS = 8;
+	private static final int CACHE_MOVE_INVALIDATE_SQ = 16;
+
+	/**
+	 * Per-companion TTL cache preventing redundant shelter/POI full-volume scans at 2 Hz.
+	 */
+	public static final class SamplerCache {
+		private long lastShelterTick = Long.MIN_VALUE;
+		private BlockPos lastShelterOrigin = BlockPos.ZERO;
+		private Optional<BlockPos3i> cachedShelter = Optional.empty();
+
+		private long lastPoiTick = Long.MIN_VALUE;
+		private BlockPos lastPoiOrigin = BlockPos.ZERO;
+		private Optional<PointOfInterest> cachedPoi = Optional.empty();
+
+		public void clear() {
+			lastShelterTick = Long.MIN_VALUE;
+			lastPoiTick = Long.MIN_VALUE;
+			cachedShelter = Optional.empty();
+			cachedPoi = Optional.empty();
+		}
+	}
 
 	private WorldSituationSampler() {
 	}
@@ -75,11 +99,13 @@ public final class WorldSituationSampler {
 		double nearestThreatDistSq = findThreatNearOwnerDistSq(companion, level, owner);
 		boolean hostileNearOwner = nearestThreatDistSq <= OWNER_PROTECT_RADIUS_SQ;
 
+		SamplerCache cache = companion.brain().samplerCache();
+		SoulMateConfig cfg = SoulMateConfig.current();
 		Optional<BlockPos3i> nearbyShelter = (raining && !underRoof)
-				? findNearbyShelter(level, pos, owner.blockPosition())
+				? resolveCachedShelter(level, pos, owner.blockPosition(), now, cfg.shelterScanCacheTicks(), cache)
 				: Optional.empty();
 		Optional<PointOfInterest> nearbyPoi = (!hostileNearOwner && ownerDistSq <= 100.0)
-				? findNearbyPoi(level, pos)
+				? resolveCachedPoi(level, pos, now, cfg.poiScanCacheTicks(), cache)
 				: Optional.empty();
 
 		return new WorldSituation(
@@ -164,40 +190,98 @@ public final class WorldSituationSampler {
 		return true;
 	}
 
+	private static Optional<BlockPos3i> resolveCachedShelter(
+			ServerLevel level, BlockPos origin, BlockPos ownerPos, long now, int ttlTicks, SamplerCache cache) {
+		boolean fresh = cache.lastShelterTick != Long.MIN_VALUE
+				&& (now - cache.lastShelterTick) < ttlTicks
+				&& origin.distSqr(cache.lastShelterOrigin) <= CACHE_MOVE_INVALIDATE_SQ;
+		if (fresh) {
+			// Verify cached shelter is still near owner and under roof
+			if (cache.cachedShelter.isPresent()) {
+				BlockPos3i s = cache.cachedShelter.get();
+				int odx = s.x() - ownerPos.getX();
+				int odz = s.z() - ownerPos.getZ();
+				if (odx * odx + odz * odz <= 100 && isUnderPhysicalRoof(level, s.x(), s.y(), s.z())) {
+					return cache.cachedShelter;
+				}
+			} else {
+				return Optional.empty();
+			}
+		}
+		Optional<BlockPos3i> found = findNearbyShelter(level, origin, ownerPos);
+		cache.lastShelterTick = now;
+		cache.lastShelterOrigin = origin.immutable();
+		cache.cachedShelter = found;
+		return found;
+	}
+
+	private static Optional<PointOfInterest> resolveCachedPoi(
+			ServerLevel level, BlockPos origin, long now, int ttlTicks, SamplerCache cache) {
+		boolean fresh = cache.lastPoiTick != Long.MIN_VALUE
+				&& (now - cache.lastPoiTick) < ttlTicks
+				&& origin.distSqr(cache.lastPoiOrigin) <= CACHE_MOVE_INVALIDATE_SQ;
+		if (fresh) {
+			return cache.cachedPoi;
+		}
+		Optional<PointOfInterest> found = findNearbyPoi(level, origin);
+		cache.lastPoiTick = now;
+		cache.lastPoiOrigin = origin.immutable();
+		cache.cachedPoi = found;
+		return found;
+	}
+
 	private static Optional<BlockPos3i> findNearbyShelter(ServerLevel level, BlockPos origin, BlockPos ownerPos) {
 		BlockPos.MutableBlockPos feet = new BlockPos.MutableBlockPos();
 		BlockPos.MutableBlockPos head = new BlockPos.MutableBlockPos();
 		BlockPos.MutableBlockPos floor = new BlockPos.MutableBlockPos();
 		BlockPos3i best = null;
 		int bestDistSq = Integer.MAX_VALUE;
+		int lastChunkX = Integer.MIN_VALUE;
+		int lastChunkZ = Integer.MIN_VALUE;
+		LevelChunk chunk = null;
 
 		for (int dx = -SHELTER_SCAN_RADIUS; dx <= SHELTER_SCAN_RADIUS; dx++) {
+			int x = origin.getX() + dx;
+			int ownerDx = x - ownerPos.getX();
+			if (ownerDx * ownerDx > 100) {
+				continue;
+			}
 			for (int dz = -SHELTER_SCAN_RADIUS; dz <= SHELTER_SCAN_RADIUS; dz++) {
-				int x = origin.getX() + dx;
 				int z = origin.getZ() + dz;
-				int ownerDx = x - ownerPos.getX();
 				int ownerDz = z - ownerPos.getZ();
 				if (ownerDx * ownerDx + ownerDz * ownerDz > 100) {
 					continue;
 				}
+				int cx = x >> 4;
+				int cz = z >> 4;
+				if (cx != lastChunkX || cz != lastChunkZ) {
+					lastChunkX = cx;
+					lastChunkZ = cz;
+					chunk = level.getChunkSource().getChunkNow(cx, cz);
+				}
+				if (chunk == null) {
+					continue;
+				}
+				int roofY = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x & 15, z & 15);
 				for (int dy = -2; dy <= 2; dy++) {
 					int y = origin.getY() + dy;
-					if (!isUnderPhysicalRoof(level, x, y, z)) {
+					if (roofY <= y + 1) {
+						continue;
+					}
+					int dSq = dx * dx + dy * dy + dz * dz;
+					if (dSq >= bestDistSq) {
 						continue;
 					}
 					feet.set(x, y, z);
 					head.set(x, y + 1, z);
 					floor.set(x, y - 1, z);
-					if (!level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
-							|| !level.getBlockState(head).getCollisionShape(level, head).isEmpty()
-							|| level.getBlockState(floor).getCollisionShape(level, floor).isEmpty()) {
+					if (!chunk.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
+							|| !chunk.getBlockState(head).getCollisionShape(level, head).isEmpty()
+							|| chunk.getBlockState(floor).getCollisionShape(level, floor).isEmpty()) {
 						continue;
 					}
-					int dSq = dx * dx + dy * dy + dz * dz;
-					if (dSq < bestDistSq) {
-						bestDistSq = dSq;
-						best = new BlockPos3i(x, y, z);
-					}
+					bestDistSq = dSq;
+					best = new BlockPos3i(x, y, z);
 					break;
 				}
 			}
@@ -213,25 +297,57 @@ public final class WorldSituationSampler {
 	}
 
 	private static Optional<PointOfInterest> findNearbyPoi(ServerLevel level, BlockPos origin) {
-		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 		PointOfInterest best = null;
 		int bestDistSq = Integer.MAX_VALUE;
+		int minY = level.getMinY();
+		int maxY = level.getMaxY();
 
-		for (int dy = -1; dy <= 2; dy++) {
-			for (int dx = -POI_SCAN_RADIUS; dx <= POI_SCAN_RADIUS; dx++) {
-				for (int dz = -POI_SCAN_RADIUS; dz <= POI_SCAN_RADIUS; dz++) {
-					int dSq = dx * dx + dy * dy + dz * dz;
-					if (dSq < 2 || dSq >= bestDistSq) {
+		int minX = origin.getX() - POI_SCAN_RADIUS;
+		int maxX = origin.getX() + POI_SCAN_RADIUS;
+		int minZ = origin.getZ() - POI_SCAN_RADIUS;
+		int maxZ = origin.getZ() + POI_SCAN_RADIUS;
+		int yStart = Math.max(minY, origin.getY() - 1);
+		int yEnd = Math.min(maxY, origin.getY() + 2);
+
+		for (int cx = minX >> 4; cx <= maxX >> 4; cx++) {
+			for (int cz = minZ >> 4; cz <= maxZ >> 4; cz++) {
+				LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+				if (chunk == null) {
+					continue;
+				}
+				int xFrom = Math.max(minX, cx << 4);
+				int xTo = Math.min(maxX, (cx << 4) + 15);
+				int zFrom = Math.max(minZ, cz << 4);
+				int zTo = Math.min(maxZ, (cz << 4) + 15);
+
+				for (int y = yStart; y <= yEnd; y++) {
+					int sectionIdx = chunk.getSectionIndex(y);
+					LevelChunkSection[] sections = chunk.getSections();
+					if (sectionIdx < 0 || sectionIdx >= sections.length) {
 						continue;
 					}
-					int x = origin.getX() + dx;
-					int y = origin.getY() + dy;
-					int z = origin.getZ() + dz;
-					cursor.set(x, y, z);
-					PointOfInterest.Kind kind = classifyPoi(level.getBlockState(cursor));
-					if (kind != null) {
-						bestDistSq = dSq;
-						best = new PointOfInterest(kind, new BlockPos3i(x, y, z));
+					LevelChunkSection section = sections[sectionIdx];
+					if (section == null || section.hasOnlyAir()) {
+						continue;
+					}
+					int dy = y - origin.getY();
+					int localY = y & 15;
+					for (int x = xFrom; x <= xTo; x++) {
+						int dx = x - origin.getX();
+						int localX = x & 15;
+						for (int z = zFrom; z <= zTo; z++) {
+							int dz = z - origin.getZ();
+							int dSq = dx * dx + dy * dy + dz * dz;
+							if (dSq < 2 || dSq >= bestDistSq) {
+								continue;
+							}
+							BlockState state = section.getBlockState(localX, localY, z & 15);
+							PointOfInterest.Kind kind = classifyPoi(state);
+							if (kind != null) {
+								bestDistSq = dSq;
+								best = new PointOfInterest(kind, new BlockPos3i(x, y, z));
+							}
+						}
 					}
 				}
 			}
