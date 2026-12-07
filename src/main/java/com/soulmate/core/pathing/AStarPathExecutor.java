@@ -1,5 +1,6 @@
 package com.soulmate.core.pathing;
 
+import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.pathing.MoveStep;
 import com.soulmate.core.entity.CompanionEntity;
 import net.minecraft.core.BlockPos;
@@ -35,6 +36,7 @@ public final class AStarPathExecutor {
 	private int stepIndex = 0;
 	private double moveSpeed = 1.06;
 	private long stepStartedTick = 0L;
+	private BlockPos3i lastFailedStepPos = null;
 
 	public AStarPathExecutor(CompanionEntity companion, ScaffoldTracker scaffolds, CompanionSwimController swimController) {
 		this.companion = companion;
@@ -117,11 +119,18 @@ public final class AStarPathExecutor {
 				|| kind == MoveStep.Kind.PLACE_BRIDGE || kind == MoveStep.Kind.ACTIVATE_DOOR) {
 			return true;
 		}
-		return !companion.onGround() && (kind == MoveStep.Kind.STEP_UP || kind == MoveStep.Kind.JUMP_GAP);
+		return !companion.onGround()
+				&& (kind == MoveStep.Kind.STEP_UP || kind == MoveStep.Kind.JUMP_GAP || kind == MoveStep.Kind.SWIM);
 	}
 
 	public List<MoveStep> remainingSteps() {
 		return stepIndex < steps.size() ? steps.subList(stepIndex, steps.size()) : List.of();
+	}
+
+	public BlockPos3i consumeLastFailedStepPos() {
+		BlockPos3i pos = lastFailedStepPos;
+		lastFailedStepPos = null;
+		return pos;
 	}
 
 	public ExecState tick(ServerLevel level) {
@@ -143,6 +152,7 @@ public final class AStarPathExecutor {
 				&& step.kind() != MoveStep.Kind.BREAK_WALK
 				&& step.kind() != MoveStep.Kind.DESCEND_BREAK
 				&& !terrainHandler.isActivelyBreaking()) {
+			lastFailedStepPos = step.pos();
 			clearPath();
 			return ExecState.NEEDS_REPLAN;
 		}
@@ -158,6 +168,7 @@ public final class AStarPathExecutor {
 				&& step.kind() != MoveStep.Kind.PILLAR_UP
 				&& step.kind() != MoveStep.Kind.SWIM
 				&& !terrainHandler.isActivelyBreaking()) {
+			lastFailedStepPos = step.pos();
 			clearPath();
 			return ExecState.NEEDS_REPLAN;
 		}

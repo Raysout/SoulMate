@@ -16,4 +16,18 @@ public interface SpatialMemoryView {
 	Optional<BlockPos3i> anchorOf(PointOfInterest.Kind kind);
 
 	Map<PointOfInterest.Kind, BlockPos3i> snapshotAnchors();
+
+	default void blacklistPos(BlockPos3i pos, long durationTicks, long gameTime) {
+	}
+
+	default boolean isBlacklisted(BlockPos3i pos, long gameTime) {
+		return false;
+	}
+
+	default void rememberResource(String kind, BlockPos3i pos, long gameTime) {
+	}
+
+	default Optional<BlockPos3i> nearestResource(String kind, BlockPos3i origin, double maxDist, long gameTime) {
+		return Optional.empty();
+	}
 }

@@ -100,6 +100,9 @@ public final class AStarPathfinder {
 		private final MovementRule.NeighborConsumer relaxConsumer = this::relaxCurrentNeighbor;
 
 		private Node activeCurrent;
+		private final double startH;
+		private Node bestPartialNode;
+		private double bestPartialH;
 		private int expandedNodes = 0;
 		private long accumulatedNanos = 0L;
 		private PathResult finishedResult;
@@ -112,6 +115,8 @@ public final class AStarPathfinder {
 
 			long startKey = packPos(start.x(), start.y(), start.z());
 			double h0 = heuristic(start.x(), start.y(), start.z(), goal);
+			this.startH = h0;
+			this.bestPartialH = h0;
 			Node root = new Node(startKey, start.x(), start.y(), start.z(), null, null, 0.0, h0 * HEURISTIC_WEIGHT, 0);
 			openHeap.push(root);
 			allNodes.put(startKey, root);
@@ -153,6 +158,13 @@ public final class AStarPathfinder {
 							accumulatedNanos);
 					return finishedResult;
 				}
+				if (current.incomingStep != null) {
+					double curH = heuristic(current.x, current.y, current.z, goal);
+					if (curH < bestPartialH) {
+						bestPartialH = curH;
+						bestPartialNode = current;
+					}
+				}
 
 				boolean standingOnPlaced = current.incomingStep != null
 						&& (current.incomingStep.kind() == MoveStep.Kind.PLACE_BRIDGE
@@ -166,7 +178,23 @@ public final class AStarPathfinder {
 			this.activeCurrent = null;
 
 			accumulatedNanos += System.nanoTime() - t0;
-			if (openHeap.isEmpty() || expandedNodes >= caps.maxExpandedNodes()) {
+			if (openHeap.isEmpty()) {
+				finishedResult = new PathResult(
+						PathResult.Status.UNREACHABLE, List.of(), expandedNodes, accumulatedNanos);
+				return finishedResult;
+			}
+			if (expandedNodes >= caps.maxExpandedNodes()) {
+				// Only emit PARTIAL for genuinely distant goals beyond the local search horizon (startH >= 18):
+				// if a close target (< 18 blocks) still can't be reached after exhausting maxExpandedNodes (e.g. mob on a high roof),
+				// it is truly UNREACHABLE and must report UNREACHABLE immediately so tasks/tactics don't stall underneath it!
+				if (startH >= 18.0 && bestPartialNode != null && bestPartialH <= startH - 4.0) {
+					finishedResult = new PathResult(
+							PathResult.Status.PARTIAL,
+							reconstructPath(bestPartialNode),
+							expandedNodes,
+							accumulatedNanos);
+					return finishedResult;
+				}
 				finishedResult = new PathResult(
 						PathResult.Status.UNREACHABLE, List.of(), expandedNodes, accumulatedNanos);
 				return finishedResult;
@@ -180,7 +208,8 @@ public final class AStarPathfinder {
 			if (closedSet.contains(neighborKey)) {
 				return;
 			}
-			double tentativeG = current.g + moveCost;
+			double extraPenalty = terrain.extraPenaltyAt(step.x(), step.y(), step.z());
+			double tentativeG = current.g + moveCost + (extraPenalty > 0.0 ? extraPenalty : 0.0);
 			Node existing = allNodes.get(neighborKey);
 			if (existing != null && tentativeG >= existing.g) {
 				return;

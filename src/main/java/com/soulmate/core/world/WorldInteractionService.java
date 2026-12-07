@@ -1,5 +1,8 @@
 package com.soulmate.core.world;
 
+import com.soulmate.ai.tactical.ThreatEvaluator;
+import com.soulmate.api.bt.BlockPos3i;
+import com.soulmate.api.mind.PointOfInterest;
 import com.soulmate.core.brain.GazeController;
 import com.soulmate.core.component.ItemPolicy;
 import com.soulmate.core.entity.CompanionEntity;
@@ -9,6 +12,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
+import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -17,7 +21,9 @@ import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.RangedAttackMob;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CropBlock;
@@ -176,30 +182,49 @@ public final class WorldInteractionService {
 		if (threats.isEmpty()) {
 			return false;
 		}
-		Mob closest = threats.get(0);
-		double bestDist = owner.distanceToSqr(closest);
-		for (int i = 1; i < threats.size(); i++) {
-			double d = owner.distanceToSqr(threats.get(i));
-			if (d < bestDist) {
-				bestDist = d;
-				closest = threats.get(i);
+		Mob primary = threats.get(0);
+		double bestScore = Double.NEGATIVE_INFINITY;
+		for (int i = 0; i < threats.size(); i++) {
+			Mob candidate = threats.get(i);
+			boolean isCreeper = candidate instanceof Creeper;
+			boolean swelling = isCreeper && (((Creeper) candidate).getSwellDir() > 0 || ((Creeper) candidate).isIgnited());
+			boolean targetingOwner = candidate.getTarget() == owner || owner.getLastHurtByMob() == candidate;
+			boolean isRanged = candidate instanceof RangedAttackMob;
+			double score = ThreatEvaluator.score(new ThreatEvaluator.ThreatSnapshot(
+					candidate.getId(),
+					owner.distanceToSqr(candidate),
+					entity.distanceToSqr(candidate),
+					targetingOwner,
+					swelling,
+					isCreeper,
+					isRanged));
+			if (score > bestScore) {
+				bestScore = score;
+				primary = candidate;
 			}
 		}
 
-		// Creeper safety rule: if a Creeper is about to explode (swelling/ignited), immediately sprint away
+		boolean hasShield = entity.getOffhandItem().is(Items.SHIELD);
+		// Creeper safety rule: if a Creeper is about to explode (swelling/ignited), raise shield & sprint away
 		// to defuse its detonation instead of standing point-blank and blowing up!
-		if (closest instanceof Creeper creeper && (creeper.getSwellDir() > 0 || creeper.isIgnited())) {
+		if (primary instanceof Creeper creeper && (creeper.getSwellDir() > 0 || creeper.isIgnited())) {
+			if (hasShield && !entity.isUsingItem()) {
+				entity.startUsingItem(InteractionHand.OFF_HAND);
+			}
 			retreatFromThreat(entity, creeper, 6.5);
 			return true;
 		}
 
 		entity.inventory().equipBestWeapon(entity);
-		double distSq = entity.distanceToSqr(closest);
+		double distSq = entity.distanceToSqr(primary);
 		if (distSq <= 10.24) {
+			if (entity.isUsingItem()) {
+				entity.stopUsingItem();
+			}
 			entity.getNavigation().stop();
 			long now = level.getGameTime();
 			boolean aimed = entity.brain().gaze().focusAndAim(
-					closest.getX(), closest.getEyeY(), closest.getZ(), 8L, now);
+					primary.getX(), primary.getEyeY(), primary.getZ(), 8L, now);
 			if (!aimed) {
 				return true;
 			}
@@ -207,22 +232,34 @@ public final class WorldInteractionService {
 			ItemStack weapon = entity.getMainHandItem();
 			float damage = Math.max(2.5f, ItemPolicy.weaponAttackDamage(weapon));
 			var damageSource = level.damageSources().mobAttack(entity);
-			boolean hit = closest.hurtServer(level, damageSource, damage);
+			boolean hit = primary.hurtServer(level, damageSource, damage);
 			if (hit && weapon.isDamageableItem()) {
 				weapon.hurtAndBreak(1, entity, EquipmentSlot.MAINHAND);
 			}
 			// Hit-and-run against Creepers: knock back strongly and step back immediately so it can't ignite!
-			if (closest instanceof Creeper) {
-				double dx = entity.getX() - closest.getX();
-				double dz = entity.getZ() - closest.getZ();
+			if (primary instanceof Creeper) {
+				double dx = entity.getX() - primary.getX();
+				double dz = entity.getZ() - primary.getZ();
 				if (hit) {
-					closest.knockback(0.65, dx, dz, damageSource, damage);
+					primary.knockback(0.65, dx, dz, damageSource, damage);
 				}
-				retreatFromThreat(entity, closest, 3.8);
+				retreatFromThreat(entity, primary, 3.8);
 			}
 		} else {
 			entity.clearLookTarget();
-			entity.getNavigation().moveTo(closest, 1.15);
+			if (primary instanceof RangedAttackMob) {
+				if (hasShield && !entity.isUsingItem()) {
+					entity.startUsingItem(InteractionHand.OFF_HAND);
+				}
+				double[] weave = ThreatEvaluator.computeStrafeApproach(
+						entity.getX(), entity.getZ(), primary.getX(), primary.getZ(), level.getGameTime());
+				entity.getNavigation().moveTo(weave[0], primary.getY(), weave[1], 1.18);
+			} else {
+				if (entity.isUsingItem()) {
+					entity.stopUsingItem();
+				}
+				entity.getNavigation().moveTo(primary, 1.15);
+			}
 		}
 		return true;
 	}
@@ -240,5 +277,95 @@ public final class WorldInteractionService {
 		double targetZ = entity.getZ() + (dz / horiz) * retreatDistance;
 		entity.clearLookTarget();
 		entity.getNavigation().moveTo(targetX, entity.getY(), targetZ, 1.20);
+	}
+
+	/**
+	 * Mini-GOAP prerequisite resolver: when the companion lacks a harvest tool for {@code targetPos},
+	 * checks known base chests in {@code SpatialMemory} (or unlocked containers within 6 blocks) and borrows
+	 * the best matching tool into its inventory, equipping it immediately.
+	 */
+	public static boolean tryAcquireToolFromNearbyChest(
+			CompanionEntity entity, ServerLevel level, BlockPos targetPos) {
+		BlockState targetState = level.getBlockState(targetPos);
+		if (targetState.isAir()) {
+			return false;
+		}
+		// 1. Check remembered base CHEST anchor first (up to 14 blocks away)
+		var knownChest = entity.brain().spatialMemory().anchorOf(PointOfInterest.Kind.CHEST);
+		if (knownChest.isPresent()) {
+			BlockPos3i c = knownChest.get();
+			BlockPos chestPos = new BlockPos(c.x(), c.y(), c.z());
+			if (entity.distanceToSqr(chestPos.getX() + 0.5, chestPos.getY() + 0.5, chestPos.getZ() + 0.5) <= 196.0
+					&& tryPullBestToolFromContainer(entity, level, chestPos, targetState)) {
+				return true;
+			}
+		}
+		// 2. Fallback: quick local scan for any nearby chest/barrel within 6 blocks
+		BlockPos origin = entity.blockPosition();
+		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+		for (int dy = -2; dy <= 2; dy++) {
+			for (int dx = -6; dx <= 6; dx++) {
+				for (int dz = -6; dz <= 6; dz++) {
+					cursor.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
+					if (level.isLoaded(cursor) && level.getBlockEntity(cursor) instanceof Container) {
+						if (tryPullBestToolFromContainer(entity, level, cursor.immutable(), targetState)) {
+							entity.brain().spatialMemory().rememberAnchor(
+									PointOfInterest.Kind.CHEST,
+									new BlockPos3i(cursor.getX(), cursor.getY(), cursor.getZ()),
+									level.getGameTime());
+							return true;
+						}
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	private static boolean tryPullBestToolFromContainer(
+			CompanionEntity entity, ServerLevel level, BlockPos containerPos, BlockState targetState) {
+		if (!level.isLoaded(containerPos) || !(level.getBlockEntity(containerPos) instanceof Container container)) {
+			return false;
+		}
+		int bestSlot = -1;
+		float bestScore = 0.0f;
+		int size = container.getContainerSize();
+		for (int i = 0; i < size; i++) {
+			ItemStack stack = container.getItem(i);
+			if (stack.isEmpty()) {
+				continue;
+			}
+			if (targetState.requiresCorrectToolForDrops() && !stack.isCorrectToolForDrops(targetState)) {
+				continue;
+			}
+			float score = ItemPolicy.scoreTool(stack, targetState);
+			if (score > bestScore && score > 1.5f) {
+				bestScore = score;
+				bestSlot = i;
+			}
+		}
+		if (bestSlot < 0) {
+			return false;
+		}
+		ItemStack taken = container.removeItem(bestSlot, 1);
+		if (taken.isEmpty()) {
+			return false;
+		}
+		container.setChanged();
+		ItemStack leftover = entity.inventory().addItem(taken);
+		if (!leftover.isEmpty()) {
+			// Bag completely full: swap directly with current main hand
+			ItemStack oldMain = entity.getMainHandItem();
+			entity.setItemSlot(EquipmentSlot.MAINHAND, leftover);
+			if (!oldMain.isEmpty()) {
+				container.setItem(bestSlot, oldMain);
+				container.setChanged();
+			}
+		} else {
+			entity.inventory().equipBestToolFor(entity, targetState);
+		}
+		entity.navigationService().setLastTacticalNote("acquired_tool_from_chest");
+		level.playSound(null, containerPos, SoundEvents.CHEST_OPEN, SoundSource.NEUTRAL, 0.45f, 1.05f);
+		return true;
 	}
 }

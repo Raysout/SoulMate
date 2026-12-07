@@ -33,6 +33,7 @@
   "message.soulmate.order_started": "Принято! Начинаю: %s",
   "message.soulmate.order_cancelled": "Приказ отменён.",
   "message.soulmate.care_food": "Держи перекус, восстанови силы!",
+  "message.soulmate.missing_tool": "Мне нужен подходящий инструмент, чтобы добыть %s.",
   "message.soulmate.stance_changed": "Режим: %s",
   "screen.soulmate.menu.stance": "Режим: %s",
   "stance.soulmate.follow": "Рядом",

@@ -1,6 +1,7 @@
 package com.soulmate.core.pathing;
 
 import com.soulmate.ai.pathing.AStarPathfinder;
+import com.soulmate.ai.pathing.DynamicPathPenalties;
 import com.soulmate.ai.pathing.PathCosts;
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.pathing.CellType;
@@ -13,6 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -31,8 +33,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -45,6 +50,8 @@ public final class MinecraftTerrainView implements TerrainView {
 	private final CompanionEntity companion;
 	private final ServerLevel level;
 	private final ScaffoldTracker scaffolds;
+	private final DynamicPathPenalties failureHeatmap;
+	private final List<DynamicPathPenalties.ThreatZone> threatZones;
 	private final long gameTime;
 	private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 	private final Long2ByteOpenHashMap cache = new Long2ByteOpenHashMap(512);
@@ -56,15 +63,52 @@ public final class MinecraftTerrainView implements TerrainView {
 	private LevelChunkSection lastSection = null;
 
 	public MinecraftTerrainView(CompanionEntity companion, ServerLevel level) {
-		this(companion, level, companion.navigationService().scaffolds());
+		this(companion, level, companion.navigationService().scaffolds(), companion.navigationService().failureHeatmap(), true);
 	}
 
 	public MinecraftTerrainView(CompanionEntity companion, ServerLevel level, ScaffoldTracker scaffolds) {
+		this(companion, level, scaffolds, null, false);
+	}
+
+	public MinecraftTerrainView(
+			CompanionEntity companion,
+			ServerLevel level,
+			ScaffoldTracker scaffolds,
+			DynamicPathPenalties failureHeatmap,
+			boolean sampleThreats) {
 		this.companion = companion;
 		this.level = level;
 		this.scaffolds = scaffolds;
+		this.failureHeatmap = failureHeatmap;
 		this.gameTime = level.getGameTime();
+		this.threatZones = sampleThreats ? snapshotThreatZones(companion, level) : List.of();
 		this.cache.defaultReturnValue(CACHE_MISS);
+	}
+
+	private static List<DynamicPathPenalties.ThreatZone> snapshotThreatZones(CompanionEntity companion, ServerLevel level) {
+		AABB box = companion.getBoundingBox().inflate(18.0, 6.0, 18.0);
+		List<Creeper> creepers = level.getEntitiesOfClass(Creeper.class, box, c -> c.isAlive() && !c.isRemoved());
+		if (creepers.isEmpty()) {
+			return List.of();
+		}
+		List<DynamicPathPenalties.ThreatZone> zones = new ArrayList<>(creepers.size());
+		for (int i = 0; i < creepers.size(); i++) {
+			Creeper creeper = creepers.get(i);
+			boolean swelling = creeper.getSwellDir() > 0 || creeper.isIgnited();
+			double radius = swelling ? 6.0 : 4.2;
+			double peak = swelling ? 45.0 : 18.0;
+			zones.add(new DynamicPathPenalties.ThreatZone(creeper.getX(), creeper.getY(), creeper.getZ(), radius, peak));
+		}
+		return zones;
+	}
+
+	@Override
+	public double extraPenaltyAt(int x, int y, int z) {
+		double penalty = failureHeatmap != null ? failureHeatmap.penaltyAt(x, y, z, gameTime) : 0.0;
+		if (!threatZones.isEmpty()) {
+			penalty += DynamicPathPenalties.sumThreatPenalties(threatZones, x, y, z);
+		}
+		return penalty;
 	}
 
 	private LevelChunk getLoadedChunk(int blockX, int blockZ) {

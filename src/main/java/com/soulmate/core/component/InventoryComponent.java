@@ -30,6 +30,8 @@ import java.util.Optional;
  */
 public final class InventoryComponent {
 	public static final int SIZE = 26;
+	public static final int RESERVE_EDIBLE_ITEMS = 4;
+	public static final int RESERVE_SCAFFOLD_BLOCKS = 8;
 	public static final Codec<List<ItemStack>> LIST_CODEC = ItemStack.OPTIONAL_CODEC.listOf();
 
 	private final NonNullList<ItemStack> slots = NonNullList.withSize(SIZE, ItemStack.EMPTY);
@@ -148,6 +150,23 @@ public final class InventoryComponent {
 				equippedAny = true;
 			}
 		}
+		// Auto-equip a Shield into OFFHAND if offhand is currently empty
+		if (companion.getOffhandItem().isEmpty()) {
+			for (int i = 0; i < SIZE; i++) {
+				ItemStack candidate = slots.get(i);
+				if (candidate.is(Items.SHIELD)) {
+					ItemStack shield = candidate.copyWithCount(1);
+					candidate.shrink(1);
+					if (candidate.isEmpty()) {
+						slots.set(i, ItemStack.EMPTY);
+					}
+					companion.setItemSlot(EquipmentSlot.OFFHAND, shield);
+					companion.level().playSound(null, companion, SoundEvents.ARMOR_EQUIP_GENERIC.value(), SoundSource.NEUTRAL, 0.65f, 1.0f);
+					equippedAny = true;
+					break;
+				}
+			}
+		}
 		return equippedAny;
 	}
 
@@ -203,18 +222,46 @@ public final class InventoryComponent {
 		return true;
 	}
 
+	/**
+	 * Pure helper for SmartInventoryPolicy: returns how many items from a stack may be offered generically
+	 * while keeping at least {@code remainingReserve} items for the companion's own survival/scaffolding.
+	 */
+	public static int computeTransferableCount(int stackCount, int remainingReserve) {
+		if (stackCount <= 0) {
+			return 0;
+		}
+		int keep = Math.max(0, Math.min(stackCount, remainingReserve));
+		return stackCount - keep;
+	}
+
 	public int transferCollectedToOwner(CompanionEntity companion, ServerPlayer owner, int maxStacks) {
 		int stacksGiven = 0;
 		int itemsGiven = 0;
+		int edibleReserveLeft = RESERVE_EDIBLE_ITEMS;
+		int scaffoldReserveLeft = RESERVE_SCAFFOLD_BLOCKS;
 		for (int i = 0; i < SIZE && stacksGiven < maxStacks; i++) {
 			ItemStack stack = slots.get(i);
 			if (stack.isEmpty() || ItemPolicy.isEquipmentOrTool(stack)) {
 				continue;
 			}
-			ItemStack toGive = stack.copy();
+			int transferable = stack.getCount();
+			if (ItemPolicy.isEdible(stack) && edibleReserveLeft > 0) {
+				transferable = computeTransferableCount(stack.getCount(), edibleReserveLeft);
+				edibleReserveLeft = Math.max(0, edibleReserveLeft - (stack.getCount() - transferable));
+			} else if (ItemPolicy.isDisposableBuildingBlock(stack) && scaffoldReserveLeft > 0) {
+				transferable = computeTransferableCount(stack.getCount(), scaffoldReserveLeft);
+				scaffoldReserveLeft = Math.max(0, scaffoldReserveLeft - (stack.getCount() - transferable));
+			}
+			if (transferable <= 0) {
+				continue;
+			}
+			ItemStack toGive = stack.copyWithCount(transferable);
 			WorldInteractionService.tossStackTowardOwner(companion, owner, toGive);
-			slots.set(i, ItemStack.EMPTY);
-			itemsGiven += toGive.getCount();
+			stack.shrink(transferable);
+			if (stack.isEmpty()) {
+				slots.set(i, ItemStack.EMPTY);
+			}
+			itemsGiven += transferable;
 			stacksGiven++;
 		}
 		return itemsGiven;

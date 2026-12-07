@@ -63,6 +63,13 @@ public final class ActiveTaskBranchNode implements BtNode {
 	}
 
 	@Override
+	public void onPause(BtContext ctx) {
+		if (currentSubtree != null) {
+			currentSubtree.onPause(ctx);
+		}
+	}
+
+	@Override
 	public String debugName() {
 		return currentTask != null ? "Task(" + currentTask.taskId() + ")" : "ActiveTaskBranch";
 	}

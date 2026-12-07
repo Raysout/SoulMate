@@ -4,8 +4,11 @@ import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.mind.PointOfInterest;
 import com.soulmate.api.mind.SpatialMemoryView;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -22,7 +25,12 @@ public final class SpatialMemory implements SpatialMemoryView {
 			PointOfInterest.Kind.CAMPFIRE
 	};
 
+	private static final int MAX_BLACKLIST_ENTRIES = 64;
+	private static final int MAX_RESOURCE_SPOTS_PER_KIND = 12;
+
 	private final EnumMap<PointOfInterest.Kind, BlockPos3i> anchors = new EnumMap<>(PointOfInterest.Kind.class);
+	private final Map<BlockPos3i, Long> blacklistedPositions = new HashMap<>();
+	private final Map<String, List<BlockPos3i>> resourceSpots = new HashMap<>();
 
 	@Override
 	public void rememberAnchor(PointOfInterest.Kind kind, BlockPos3i pos, long gameTime) {
@@ -62,7 +70,81 @@ public final class SpatialMemory implements SpatialMemoryView {
 		}
 	}
 
+	@Override
+	public void blacklistPos(BlockPos3i pos, long durationTicks, long gameTime) {
+		if (pos == null || durationTicks <= 0L) {
+			return;
+		}
+		if (blacklistedPositions.size() >= MAX_BLACKLIST_ENTRIES) {
+			blacklistedPositions.entrySet().removeIf(e -> gameTime >= e.getValue());
+			if (blacklistedPositions.size() >= MAX_BLACKLIST_ENTRIES) {
+				blacklistedPositions.clear();
+			}
+		}
+		blacklistedPositions.put(pos, gameTime + durationTicks);
+	}
+
+	@Override
+	public boolean isBlacklisted(BlockPos3i pos, long gameTime) {
+		if (pos == null || blacklistedPositions.isEmpty()) {
+			return false;
+		}
+		Long expiry = blacklistedPositions.get(pos);
+		if (expiry == null) {
+			return false;
+		}
+		if (gameTime >= expiry) {
+			blacklistedPositions.remove(pos);
+			return false;
+		}
+		return true;
+	}
+
+	@Override
+	public void rememberResource(String kind, BlockPos3i pos, long gameTime) {
+		if (kind == null || kind.isBlank() || pos == null) {
+			return;
+		}
+		List<BlockPos3i> spots = resourceSpots.computeIfAbsent(kind, k -> new ArrayList<>());
+		if (!spots.contains(pos)) {
+			if (spots.size() >= MAX_RESOURCE_SPOTS_PER_KIND) {
+				spots.remove(0);
+			}
+			spots.add(pos);
+		}
+	}
+
+	@Override
+	public Optional<BlockPos3i> nearestResource(String kind, BlockPos3i origin, double maxDist, long gameTime) {
+		if (kind == null || origin == null) {
+			return Optional.empty();
+		}
+		List<BlockPos3i> spots = resourceSpots.get(kind);
+		if (spots == null || spots.isEmpty()) {
+			return Optional.empty();
+		}
+		double bestSq = maxDist * maxDist;
+		BlockPos3i best = null;
+		for (int i = 0; i < spots.size(); i++) {
+			BlockPos3i spot = spots.get(i);
+			if (isBlacklisted(spot, gameTime)) {
+				continue;
+			}
+			double dx = spot.x() - origin.x();
+			double dy = spot.y() - origin.y();
+			double dz = spot.z() - origin.z();
+			double dSq = dx * dx + dy * dy + dz * dz;
+			if (dSq <= bestSq) {
+				bestSq = dSq;
+				best = spot;
+			}
+		}
+		return Optional.ofNullable(best);
+	}
+
 	public void clear() {
 		anchors.clear();
+		blacklistedPositions.clear();
+		resourceSpots.clear();
 	}
 }

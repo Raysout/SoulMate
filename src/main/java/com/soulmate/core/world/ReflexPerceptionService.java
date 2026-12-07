@@ -1,5 +1,6 @@
 package com.soulmate.core.world;
 
+import com.soulmate.ai.tactical.PersonalSpaceSolver;
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.core.entity.CompanionEntity;
 import net.minecraft.core.BlockPos;
@@ -7,6 +8,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -69,7 +72,17 @@ public final class ReflexPerceptionService {
 			return false;
 		}
 		BlockPos placeCell = resolveOwnerPlacementCell(level, owner);
-		return placeCell != null && entity.getBoundingBox().intersects(new AABB(placeCell));
+		if (placeCell != null && entity.getBoundingBox().intersects(new AABB(placeCell))) {
+			return true;
+		}
+		// Also yield if standing directly inside owner's narrow forward aim cone while drawing a bow/crossbow or actively swinging
+		boolean aimingRanged = owner.isUsingItem()
+				&& (owner.getUseItem().getItem() instanceof BowItem || owner.getUseItem().getItem() instanceof CrossbowItem);
+		boolean activeSwing = owner.isSwinging() && Math.abs(entity.getY() - owner.getY()) <= 1.5;
+		return (aimingRanged || activeSwing)
+				&& PersonalSpaceSolver.isInOwnerAimCone(
+						owner.getX(), owner.getZ(), owner.getYRot(),
+						entity.getX(), entity.getZ(), 3.8);
 	}
 
 	public static Optional<BlockPos3i> findSafeSidestepPos(CompanionEntity entity, ServerLevel level, ServerPlayer owner) {

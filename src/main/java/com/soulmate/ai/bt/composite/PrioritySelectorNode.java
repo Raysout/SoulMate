@@ -32,7 +32,11 @@ public final class PrioritySelectorNode implements BtNode {
 			BtStatus status = entry.node().tick(ctx);
 			if (status != BtStatus.FAILURE) {
 				if (runningIndex >= 0 && runningIndex != i) {
-					entries.get(runningIndex).node().onStop(ctx);
+					if (i < runningIndex) {
+						entries.get(runningIndex).node().onPause(ctx);
+					} else {
+						entries.get(runningIndex).node().onStop(ctx);
+					}
 				}
 				lastActiveId = entry.id();
 				lastActiveNodeName = entry.node().debugName();

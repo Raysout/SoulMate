@@ -112,10 +112,14 @@ public final class MineBlocksTask {
 			}
 
 			if (currentTarget == null) {
+				long now = ctx.gameTime();
+				var spatial = view.mind().spatialMemory();
 				// 1. Continue mining contiguous matching blocks right behind/beside the block just broken!
 				if (lastMinedTarget != null) {
 					Optional<BlockPos3i> adjacent = view.findAdjacentTargetBlock(lastMinedTarget, targetSpec);
-					if (adjacent.isPresent() && !unreachableBlocks.contains(adjacent.get())) {
+					if (adjacent.isPresent()
+							&& !unreachableBlocks.contains(adjacent.get())
+							&& !spatial.isBlacklisted(adjacent.get(), now)) {
 						currentTarget = adjacent.get();
 						inBreakPhase = false;
 						ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
@@ -138,7 +142,7 @@ public final class MineBlocksTask {
 						if (found.isEmpty()) {
 							break;
 						}
-						if (!unreachableBlocks.contains(found.get())) {
+						if (!unreachableBlocks.contains(found.get()) && !spatial.isBlacklisted(found.get(), now)) {
 							currentTarget = found.get();
 							inBreakPhase = false;
 							ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
@@ -166,14 +170,21 @@ public final class MineBlocksTask {
 				moveStep.onStop(ctx);
 				if (moveStatus == BtStatus.FAILURE) {
 					unreachableBlocks.add(currentTarget);
+					view.mind().spatialMemory().blacklistPos(currentTarget, 260L, ctx.gameTime());
 					clearCurrentTarget(ctx);
 					return BtStatus.RUNNING;
 				}
 				view.equipBestToolFor(currentTarget.x(), currentTarget.y(), currentTarget.z());
 				if (!view.canHarvestBlock(currentTarget.x(), currentTarget.y(), currentTarget.z())) {
-					clearCurrentTarget(ctx);
-					view.failActiveTask("I need the right tool to mine " + targetSpec + ".");
-					return BtStatus.FAILURE;
+					// Mini-GOAP prerequisite resolution: try borrowing a matching tool from a known base chest
+					boolean acquired = view.bag().tryAcquireHarvestToolFromBaseChest(
+							currentTarget.x(), currentTarget.y(), currentTarget.z());
+					if (!acquired || !view.canHarvestBlock(currentTarget.x(), currentTarget.y(), currentTarget.z())) {
+						clearCurrentTarget(ctx);
+						view.social().notifyOwnerLocalized("message.soulmate.missing_tool", targetSpec);
+						view.failActiveTask("");
+						return BtStatus.FAILURE;
+					}
 				}
 				inBreakPhase = true;
 			}
@@ -186,6 +197,7 @@ public final class MineBlocksTask {
 			if (breakStatus == BtStatus.SUCCESS) {
 				minedCount++;
 				lastMinedTarget = currentTarget;
+				view.mind().spatialMemory().rememberResource(targetSpec, currentTarget, ctx.gameTime());
 				ctx.blackboard().set(CompanionMemoryKeys.TASK_PROGRESS_COUNT, minedCount);
 				scanCursor = null;
 				if (minedCount < targetCount) {
@@ -193,6 +205,7 @@ public final class MineBlocksTask {
 				}
 			} else if (currentTarget != null) {
 				unreachableBlocks.add(currentTarget);
+				view.mind().spatialMemory().blacklistPos(currentTarget, 260L, ctx.gameTime());
 			}
 			clearCurrentTarget(ctx);
 			return BtStatus.RUNNING;
@@ -202,6 +215,16 @@ public final class MineBlocksTask {
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
 			currentTarget = null;
 			inBreakPhase = false;
+		}
+
+		@Override
+		public void onPause(BtContext ctx) {
+			// Suspend active locomotion/breaking while preserving minedCount, initialBagSnapshot, and vein anchor
+			moveStep.onStop(ctx);
+			breakStep.onStop(ctx);
+			collectStep.onStop(ctx);
+			deliverStep.onStop(ctx);
+			ctx.companion().stopNavigation();
 		}
 
 		@Override

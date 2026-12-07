@@ -58,10 +58,10 @@ src/main/java/com/soulmate/
 │   ├── pathing/                          // CompanionNavigationService, CompanionSwimController, AStarPathExecutor, Travel/DoorGate/TerrainActionStepHandler, ScaffoldTracker, PathDebugRenderer
 │   ├── world/                            // WorldPerceptionService, WorldInteractionService, ReflexPerceptionService, WorldSituationSampler
 │   └── util/                             // BudgetedBlockScanner, ServerTaskScheduler, SoulMateTags
-├── ai/                                   // Гибридный Когнитивный Мозг v2.1: BT + Utility AI + 3D A* (LOS String-Pulling) + тактики + рефлексы
-│   ├── mind/                             // Pure-Java когнитивное ядро: EpisodicMemory, SpatialMemory, BrainEventBus, UtilityDirector (+ Personality/Stance), UtilityBranchNode, pattern/PatternBuilder + impulse/ (9 UtilityImpulse)
-│   ├── pathing/                          // AStarPathfinder (NodeMinHeap + 1.5ms budget), TerrainAnalyzer, PathCosts + rules/ (5 MovementRule)
-│   ├── tactical/                         // GatherScaffoldBlocksAdvisor, GatherScaffoldActionNode
+├── ai/                                   // Гибридный Когнитивный Мозг v2.2: BT (onPause/Resume) + Utility AI + 3D A* (Heatmap + Partial + Threat-Weighted + LOS String-Pulling) + тактики + рефлексы
+│   ├── mind/                             // Pure-Java когнитивное ядро: EpisodicMemory, SpatialMemory (+ TTL blacklist + ресурсы), BrainEventBus, UtilityDirector (+ Personality/Stance), UtilityBranchNode, pattern/PatternBuilder + impulse/ (9 UtilityImpulse)
+│   ├── pathing/                          // AStarPathfinder (NodeMinHeap + 1.5ms budget + Best-Partial-Path), DynamicPathPenalties (Failure Heatmap + ThreatZones), TerrainAnalyzer, PathCosts + rules/ (5 MovementRule + Water Plunge)
+│   ├── tactical/                         // GatherScaffoldBlocksAdvisor, GatherScaffoldActionNode, PersonalSpaceSolver, ThreatEvaluator
 │   ├── reflex/                           // ExtinguishFireReflex, YieldToBuilderReflex, EscapeEnclosureReflex
 │   ├── bt/
 │   │   ├── engine/                       // BehaviorTreeRunner (LOD-троттлинг + delta-time), Blackboard, BtDebugger

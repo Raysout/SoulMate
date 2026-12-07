@@ -550,3 +550,24 @@
 - **Фаза 5 (Полная живая верификация в MC 26.3):**
   - **JUnit 5:** **77 тестов** — **`BUILD SUCCESSFUL`**.
   - **Реальный клиент (`.\gradlew.bat build runClientGameTest --no-daemon`):** **`BUILD SUCCESSFUL` за `2m 43s`** (0 ошибок мода) — подтверждены голод + `EatWhenHungryImpulse` (`10 -> 18/20`), `AutoArmorMechanic` (надел `DIAMOND_CHESTPLATE`), `SpatialMemory` (запомнил `CRAFTING_TABLE`), `CompanionStance.STAY` (остался на якоре при уходе игрока на 35 блоков) → `FOLLOW` (догнал игрока) → `/companion stance assist`, а также полная сохранность `trust=35.5`, `food=18/20`, `stance=ASSIST` и алмазной брони после перезахода в мир.
+
+---
+
+## 2026-12-07 — Мозг v2.2 (Фазы 1–4): Полировка 3D A*, Тактика боя, Личное пространство, Пауза/Возобновление задач и Mini-GOAP
+
+Реализован и полностью проверен план `BRAIN_V2_2_DESIGN.md` (пункты 1, 2, 3, 5, 6, 7, 8, 9, 10):
+- **Фаза 1 (3D A* & Навигация):**
+  - `DynamicPathPenalties` + `TerrainView.extraPenaltyAt`: временная карта штрафов застреваний (TTL 200 тиков, заполняется из `AStarPathExecutor` при `NEEDS_REPLAN`) + Threat-Weighted A* вокруг криперов в `MinecraftTerrainView`.
+  - `PathResult.Status.PARTIAL` (`Best-Partial-Path`): на дальних маршрутах (`startH >= 18`, прогресс `>= 4` блока) A* возвращает промежуточный путь к лучшей границе вместо отказа, сохраняя строгий `UNREACHABLE` для закрытых помещений и недоступных крыш.
+  - Безопасный прыжок со скалы `4..10` блоков в глубокую воду (`>= 2` блока) в `FluidAndClimbRule`; попутно исправлен скрытый баг в `VerticalParkourRule` (`!ctx.inWater()` на `STEP_UP`), благодаря чему выход из воды на берег теперь всегда выполняется через `MoveStep.Kind.SWIM` и `CompanionSwimController`.
+- **Фаза 2 (Тактический и пространственный интеллект):**
+  - `PersonalSpaceSolver`: выбор «вежливой» боковой/задней фланговой точки (`±85°..155°`, `reach=0.85`) при спокойном свободном следовании на суше (не мешает доставке лута и плаванию); расширение `ReflexPerceptionService` на уход с конуса прицела при натянутом луке/арбалете и активном замахе (`isSwinging()`).
+  - `ThreatEvaluator`: приоритетная оценка угроз (*бьющий владельца > шипящий крипер > крипер > стрелок > милишник*), боковой стрейф при сближении с `RangedAttackMob`, автоэкипировка `Items.SHIELD` в `OFFHAND` (`InventoryComponent.equipBestArmor`) и поднятие щита в `WorldInteractionService`.
+- **Фаза 3 (Когнитивное планирование и устойчивость задач):**
+  - `BtNode.onPause`: `PrioritySelectorNode` + `ActiveTaskBranchNode` ставят активный приказ на паузу при прерывании рефлексом/лечением без потери прогресса в `ChopWoodTask`, `MineBlocksTask` и `FindFoodTask`.
+  - Мозговой TTL чёрный список недостижимых целей и память ресурсных точек в `SpatialMemory` / `SpatialMemoryView`.
+  - Умный резерв рюкзака в `InventoryComponent.transferCollectedToOwner` (`RESERVE_EDIBLE_ITEMS = 4`, `RESERVE_SCAFFOLD_BLOCKS = 8`).
+  - Mini-GOAP резолвер `WorldInteractionService.tryAcquireToolFromNearbyChest`: при нехватке инструмента `MineBlocksTask` забирает подходящий инструмент из известного сундука базы (`SpatialMemory`) или выводит локализованную подсказку `message.soulmate.missing_tool`.
+- **Фаза 4 (Верификация в живом MC 26.3):**
+  - **JUnit 5:** **82 теста** — **`BUILD SUCCESSFUL`**.
+  - **Реальный клиент (`.\gradlew.bat build runClientGameTest --no-daemon`):** **`BUILD SUCCESSFUL` за `2m 41s`** (0 ошибок мода) — подтверждены автоэкипировка щита (`shield=true`), Mini-GOAP подбор `IRON_PICKAXE` из сундука базы и добыча `minecraft:iron_ore`, чистый выход из реки, регрессия всех этапов 1–4 + Brain v2/v2.1 и персистентность после перезахода в мир (`trust=36.5`, `food=18/20`, `stance=ASSIST`, `shield=true`, `count=1`).

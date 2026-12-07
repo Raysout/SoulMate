@@ -23,4 +23,8 @@ public interface BagControl {
 	default boolean equipBestArmor() {
 		return false;
 	}
+
+	default boolean tryAcquireHarvestToolFromBaseChest(int targetX, int targetY, int targetZ) {
+		return false;
+	}
 }

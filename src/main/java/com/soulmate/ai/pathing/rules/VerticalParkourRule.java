@@ -40,8 +40,9 @@ public final class VerticalParkourRule implements MovementRule {
 			CellType targetHead = terrain.cellAt(nx, y + 1, nz);
 			CellType targetFloor = terrain.cellAt(nx, y - 1, nz);
 
-			// STEP_UP (+1 ledge)
-			if (targetFeet == CellType.SOLID && headClearAbove
+			// STEP_UP (+1 ledge) — dry-land only; water-to-shore exits are emitted as SWIM by FluidAndClimbRule
+			// so CompanionSwimController drives the dedicated shore-exit launch instead of onGround()-gated steerStepUp!
+			if (!ctx.inWater() && targetFeet == CellType.SOLID && headClearAbove
 					&& TerrainAnalyzer.isClearHeadroom(terrain, nx, y + 1, nz)) {
 				out.accept(
 						MoveStep.simple(nx, y + 1, nz, MoveStep.Kind.STEP_UP),

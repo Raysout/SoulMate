@@ -1,7 +1,9 @@
 package com.soulmate.ai.mind;
 
 import com.soulmate.SoulMateMod;
+import com.soulmate.ai.bt.composite.PrioritySelectorNode;
 import com.soulmate.ai.bt.engine.Blackboard;
+import com.soulmate.ai.bt.leaf.ActiveTaskBranchNode;
 import com.soulmate.ai.bt.leaf.CollectDropsNode;
 import com.soulmate.ai.bt.leaf.ReturnToOwnerNode;
 import com.soulmate.ai.mind.impulse.CareForOwnerImpulse;
@@ -14,6 +16,8 @@ import com.soulmate.ai.mind.impulse.SocialGreetingImpulse;
 import com.soulmate.ai.mind.impulse.StayNearAnchorImpulse;
 import com.soulmate.ai.mind.pattern.PatternBuilder;
 import com.soulmate.ai.sensor.SituationSensor;
+import com.soulmate.ai.tactical.PersonalSpaceSolver;
+import com.soulmate.ai.tactical.ThreatEvaluator;
 import com.soulmate.api.CompanionView;
 import com.soulmate.api.appearance.VoiceEvent;
 import com.soulmate.api.bt.BlockPos3i;
@@ -49,7 +53,9 @@ import com.soulmate.api.view.BodyControl;
 import com.soulmate.api.view.MindControl;
 import com.soulmate.core.brain.BodyLanguageController;
 import com.soulmate.core.brain.OwnerBehaviorTracker;
+import com.soulmate.core.component.InventoryComponent;
 import com.soulmate.core.mechanics.HungerMechanic;
+import com.soulmate.registry.CompanionTaskRegistry;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
@@ -564,6 +570,94 @@ public class CognitiveBrainTest {
 		assertEquals(explore.id(), assistDir.activeImpulseId());
 	}
 
+	@Test
+	void brainV2_2Phase2PersonalSpaceAndThreatEvaluatorWorkCleanly() {
+		// 1. PersonalSpaceSolver keeps all flank candidates outside owner's forward aim cone
+		float ownerYaw = 0.0f; // Looking +Z
+		double[][] flanks = PersonalSpaceSolver.computePoliteFlankOffsets(ownerYaw, 2.2);
+		assertTrue(flanks.length >= 4);
+		for (double[] off : flanks) {
+			assertFalse(PersonalSpaceSolver.isInOwnerAimCone(0.0, 0.0, ownerYaw, off[0], off[1], 4.5),
+					"Polite flank must NEVER land inside owner's forward aim cone");
+		}
+		// Directly in front (+Z) within 3.5 blocks -> MUST trigger aim cone
+		assertTrue(PersonalSpaceSolver.isInOwnerAimCone(0.0, 0.0, ownerYaw, 0.2, 2.5, 3.8));
+		// Directly behind (-Z) -> NOT in aim cone
+		assertFalse(PersonalSpaceSolver.isInOwnerAimCone(0.0, 0.0, ownerYaw, 0.0, -2.5, 3.8));
+
+		// 2. ThreatEvaluator prioritizes swelling creeper & active owner attacker over nearer passive zombie
+		ThreatEvaluator.ThreatSnapshot closeZombie = new ThreatEvaluator.ThreatSnapshot(1, 9.0, 4.0, false, false, false, false);
+		ThreatEvaluator.ThreatSnapshot skeleton = new ThreatEvaluator.ThreatSnapshot(2, 25.0, 25.0, true, false, false, true);
+		ThreatEvaluator.ThreatSnapshot swellingCreeper = new ThreatEvaluator.ThreatSnapshot(3, 16.0, 16.0, true, true, true, false);
+		assertEquals(3, ThreatEvaluator.selectBest(List.of(closeZombie, skeleton, swellingCreeper)).orElseThrow().entityId());
+		assertEquals(2, ThreatEvaluator.selectBest(List.of(closeZombie, skeleton)).orElseThrow().entityId());
+
+		// 3. Ranged strafe weave offsets perpendicular to approach vector and flips side over time
+		double[] leftWeave = ThreatEvaluator.computeStrafeApproach(0.0, 0.0, 0.0, 8.0, 0L);
+		double[] rightWeave = ThreatEvaluator.computeStrafeApproach(0.0, 0.0, 0.0, 8.0, 24L);
+		assertTrue(leftWeave[1] > 1.0 && rightWeave[1] > 1.0, "Strafe must still close forward distance");
+		assertTrue(leftWeave[0] * rightWeave[0] < 0.0, "Strafe must alternate left/right laterally across ticks");
+	}
+
+	@Test
+	void brainV2_2Phase3TaskPauseResumeSpatialBlacklistAndSmartInventoryReserveWork() {
+		// 1. PrioritySelectorNode calls onPause (preserving task progress) instead of wiping ActiveTaskBranchNode on interrupt
+		AtomicInteger pauses = new AtomicInteger(0);
+		AtomicInteger stops = new AtomicInteger(0);
+		AtomicInteger progress = new AtomicInteger(0);
+		AtomicBoolean reflexActive = new AtomicBoolean(false);
+
+		CompanionTaskRegistry reg = new CompanionTaskRegistry();
+		Identifier testTaskId = SoulMateMod.id("resumable_test_task");
+		reg.register(new com.soulmate.api.task.CompanionTaskDefinition(
+				testTaskId, "Test", "Test", List.of(), java.util.Set.of(),
+				inst -> new BtNode() {
+					@Override public BtStatus tick(BtContext c) {
+						progress.incrementAndGet();
+						return BtStatus.RUNNING;
+					}
+					@Override public void onPause(BtContext c) { pauses.incrementAndGet(); }
+					@Override public void onStop(BtContext c) { stops.incrementAndGet(); progress.set(0); }
+				}));
+
+		StubCompanionView view = new StubCompanionView();
+		view.fakeActiveTask = new TaskInstance(testTaskId, Map.of(), view.ownerUuid(), 0L);
+		Blackboard bb = new Blackboard();
+		PrioritySelectorNode selector = new PrioritySelectorNode(List.of(
+				new PrioritySelectorNode.Entry(SoulMateMod.id("reflex"), 80, c -> reflexActive.get() ? BtStatus.RUNNING : BtStatus.FAILURE),
+				new PrioritySelectorNode.Entry(SoulMateMod.id("task"), 300, new ActiveTaskBranchNode(reg))
+		));
+
+		selector.tick(new TestCtx(view, bb, 0L, 2L));
+		assertEquals(1, progress.get());
+		// Higher-priority reflex interrupts -> task receives onPause (NOT onStop!) and preserves progress
+		reflexActive.set(true);
+		selector.tick(new TestCtx(view, bb, 2L, 2L));
+		assertEquals(1, pauses.get());
+		assertEquals(0, stops.get());
+		assertEquals(1, progress.get());
+		// Reflex finishes -> task resumes from progress=1 to progress=2!
+		reflexActive.set(false);
+		selector.tick(new TestCtx(view, bb, 4L, 2L));
+		assertEquals(2, progress.get());
+
+		// 2. SpatialMemory TTL blacklist & nearest resource lookup
+		SpatialMemory spatial = new SpatialMemory();
+		BlockPos3i badLog = new BlockPos3i(4, 64, 4);
+		BlockPos3i goodLog = new BlockPos3i(8, 64, 4);
+		spatial.rememberResource("logs", badLog, 10L);
+		spatial.rememberResource("logs", goodLog, 10L);
+		spatial.blacklistPos(badLog, 200L, 10L);
+		assertTrue(spatial.isBlacklisted(badLog, 100L));
+		assertEquals(goodLog, spatial.nearestResource("logs", new BlockPos3i(0, 64, 0), 20.0, 100L).orElseThrow());
+		assertFalse(spatial.isBlacklisted(badLog, 250L));
+
+		// 3. SmartInventoryPolicy reserve math preserves emergency food & scaffold blocks
+		assertEquals(0, InventoryComponent.computeTransferableCount(4, InventoryComponent.RESERVE_EDIBLE_ITEMS));
+		assertEquals(6, InventoryComponent.computeTransferableCount(10, InventoryComponent.RESERVE_EDIBLE_ITEMS));
+		assertEquals(12, InventoryComponent.computeTransferableCount(20, InventoryComponent.RESERVE_SCAFFOLD_BLOCKS));
+	}
+
 	private record TestCtx(CompanionView companion, BtBlackboard blackboard, long gameTime, long deltaTicks)
 			implements BtContext {
 	}
@@ -585,6 +679,7 @@ public class CognitiveBrainTest {
 		PersonalityProfile personality = PersonalityProfile.BALANCED;
 		CompanionStance stance = CompanionStance.FOLLOW;
 		BlockPos3i stayAnchor = null;
+		TaskInstance fakeActiveTask = null;
 		Posture lastPosture = Posture.NEUTRAL;
 		Gesture lastGesture = Gesture.NONE;
 		ExpressionMood lastMood = ExpressionMood.CALM;
@@ -701,7 +796,7 @@ public class CognitiveBrainTest {
 			return give;
 		}
 		@Override public boolean assistOwnerAgainstHostiles(double radius) { return hostileEngaged; }
-		@Override public Optional<TaskInstance> activeTask() { return Optional.empty(); }
+		@Override public Optional<TaskInstance> activeTask() { return Optional.ofNullable(fakeActiveTask); }
 		@Override public boolean enqueueOrder(Identifier id, Map<String, String> p) { return false; }
 		@Override public void completeActiveTask(String s) { }
 		@Override public void failActiveTask(String r) { }

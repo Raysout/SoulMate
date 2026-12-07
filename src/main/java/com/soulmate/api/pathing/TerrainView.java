@@ -33,4 +33,11 @@ public interface TerrainView {
 			boolean allowThroughLeaves) {
 		return true;
 	}
+
+	/**
+	 * Optional dynamic extra movement cost for a cell (e.g. recent stall failure heatmap or live threat zone).
+	 */
+	default double extraPenaltyAt(int x, int y, int z) {
+		return 0.0;
+	}
 }

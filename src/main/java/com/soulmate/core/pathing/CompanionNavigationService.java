@@ -1,6 +1,8 @@
 package com.soulmate.core.pathing;
 
 import com.soulmate.ai.pathing.AStarPathfinder;
+import com.soulmate.ai.pathing.DynamicPathPenalties;
+import com.soulmate.ai.tactical.PersonalSpaceSolver;
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.pathing.PathCapabilities;
 import com.soulmate.api.pathing.PathResult;
@@ -27,6 +29,7 @@ public final class CompanionNavigationService {
 
 	private final CompanionEntity companion;
 	private final ScaffoldTracker scaffolds = new ScaffoldTracker();
+	private final DynamicPathPenalties failureHeatmap = new DynamicPathPenalties();
 	private final CompanionSwimController swimController;
 	private final AStarPathExecutor executor;
 
@@ -56,6 +59,10 @@ public final class CompanionNavigationService {
 		return scaffolds;
 	}
 
+	public DynamicPathPenalties failureHeatmap() {
+		return failureHeatmap;
+	}
+
 	public void setLastTacticalNote(String note) {
 		this.lastTacticalNote = (note == null || note.isBlank()) ? "idle" : note;
 	}
@@ -78,7 +85,7 @@ public final class CompanionNavigationService {
 			lastResult = result;
 			if (result.status() != PathResult.Status.IN_PROGRESS) {
 				activeJob = null;
-				if (result.isFound() && !result.steps().isEmpty()) {
+				if (result.hasUsablePath()) {
 					lastJobFailed = false;
 					executor.setPath(result.steps(), activeSpeed, level.getGameTime());
 				} else if (!result.isFound()) {
@@ -91,6 +98,10 @@ public final class CompanionNavigationService {
 		AStarPathExecutor.ExecState state = executor.tick(level);
 		if (state == AStarPathExecutor.ExecState.NEEDS_REPLAN && activeGoal != null) {
 			long now = level.getGameTime();
+			BlockPos3i failedPos = executor.consumeLastFailedStepPos();
+			if (failedPos != null) {
+				failureHeatmap.recordFailure(failedPos.x(), failedPos.y(), failedPos.z(), 24.0, 200L, now);
+			}
 			if (now - lastPlanGameTime >= REPLAN_COOLDOWN_TICKS) {
 				startJob(level, activeGoal, activeAllowModifyTerrain);
 			}
@@ -144,7 +155,7 @@ public final class CompanionNavigationService {
 				return PathStepStatus.PLANNING;
 			}
 			activeJob = null;
-			if (result.isFound()) {
+			if (result.isFound() || result.isPartial()) {
 				lastJobFailed = false;
 				if (result.steps().isEmpty()) {
 					return PathStepStatus.ARRIVED;
@@ -184,9 +195,9 @@ public final class CompanionNavigationService {
 		this.trackingOwner = true;
 		this.activeSpeed = speed;
 		this.executor.setMoveSpeed(speed);
-		BlockPos3i ownerFloor = projectOwnerLeadTarget(level, owner);
+		OwnerTarget resolved = resolveOwnerNavTarget(level, owner, stopDistance);
 		AStarPathfinder.Goal goal = AStarPathfinder.Goal.near(
-				ownerFloor.x(), ownerFloor.y(), ownerFloor.z(), stopDistance);
+				resolved.pos().x(), resolved.pos().y(), resolved.pos().z(), resolved.reach());
 		// Replan promptly when owner moves >= 2 blocks, while avoiding cancelling active breaks/pillars/jumps
 		if (activeGoal != null && (executor.hasActivePath() || activeJob != null)) {
 			int dx = goal.targetX() - activeGoal.targetX();
@@ -199,6 +210,9 @@ public final class CompanionNavigationService {
 			}
 		}
 		return stepNavigateToGoalInternal(level, goal, speed, true);
+	}
+
+	private record OwnerTarget(BlockPos3i pos, double reach) {
 	}
 
 	public boolean isReachable(ServerLevel level, int targetX, int targetY, int targetZ, double reachRadius, boolean allowBreak) {
@@ -310,18 +324,53 @@ public final class CompanionNavigationService {
 	}
 
 	/**
-	 * Predictive lead pursuit: when the owner is running and > 5 blocks away, aims 1.8 blocks ahead of their
-	 * velocity vector (if safely standable) so the companion intercepts cleanly instead of chasing stale footsteps.
+	 * Predictive lead pursuit when the owner is running, or polite side/rear flank positioning
+	 * via {@link PersonalSpaceSolver} when the owner is calm and the companion is on dry land
+	 * (with tight reach 0.85 onto the chosen flank cell so it never stacks with stopDistance).
 	 */
-	private BlockPos3i projectOwnerLeadTarget(ServerLevel level, ServerPlayer owner) {
+	private OwnerTarget resolveOwnerNavTarget(ServerLevel level, ServerPlayer owner, double defaultStopDistance) {
 		BlockPos3i base = projectOwnerFloor(level, owner);
-		if (companion.distanceToSqr(owner) <= 25.0) {
-			return base;
-		}
+		double ownerDistSq = companion.distanceToSqr(owner);
 		var vel = owner.getDeltaMovement();
 		double vh = Math.hypot(vel.x, vel.z);
+
+		// During calm free-time follow when solidly standing on dry ground, choose a polite flank beside/behind the owner
+		// (never flip targets to a flank while swimming or mid-air hopping onto a river bank!)
+		boolean freeFollow = companion.taskQueue().activeTask().isEmpty()
+				&& companion.requestQueue().activeRequest().isEmpty()
+				&& companion.onGround()
+				&& !companion.isInWater();
+		if (freeFollow && vh < 0.08 && !owner.isSprinting() && ownerDistSq <= 100.0) {
+			double[][] flanks = PersonalSpaceSolver.computePoliteFlankOffsets(owner.getYRot(), 2.2);
+			net.minecraft.core.BlockPos.MutableBlockPos p = new net.minecraft.core.BlockPos.MutableBlockPos();
+			BlockPos3i bestFlank = null;
+			double bestDistSq = Double.POSITIVE_INFINITY;
+			for (int i = 0; i < flanks.length; i++) {
+				int fx = net.minecraft.util.Mth.floor(owner.getX() + flanks[i][0]);
+				int fz = net.minecraft.util.Mth.floor(owner.getZ() + flanks[i][1]);
+				for (int dy = 1; dy >= -1; dy--) {
+					int fy = base.y() + dy;
+					if (isStandableDryCell(level, p, fx, fy, fz)) {
+						double dSq = companion.distanceToSqr(fx + 0.5, fy, fz + 0.5);
+						if (dSq < bestDistSq) {
+							bestDistSq = dSq;
+							bestFlank = new BlockPos3i(fx, fy, fz);
+						}
+						break;
+					}
+				}
+			}
+			if (bestFlank != null) {
+				// Walk cleanly onto the standable flank cell itself (tight 0.85 reach) instead of stacking defaultStopDistance!
+				return new OwnerTarget(bestFlank, 0.85);
+			}
+		}
+
+		if (ownerDistSq <= 25.0) {
+			return new OwnerTarget(base, defaultStopDistance);
+		}
 		if (vh < 0.14 && !owner.isSprinting()) {
-			return base;
+			return new OwnerTarget(base, defaultStopDistance);
 		}
 		double leadDist = 1.8;
 		int lx;
@@ -335,19 +384,24 @@ public final class CompanionNavigationService {
 			lz = net.minecraft.util.Mth.floor(owner.getZ() + Math.cos(yawRad) * leadDist);
 		}
 		if (lx == base.x() && lz == base.z()) {
-			return base;
+			return new OwnerTarget(base, defaultStopDistance);
 		}
 		net.minecraft.core.BlockPos.MutableBlockPos p = new net.minecraft.core.BlockPos.MutableBlockPos();
 		for (int dy = 1; dy >= -1; dy--) {
 			int ly = base.y() + dy;
-			if (level.getBlockState(p.set(lx, ly, lz)).getCollisionShape(level, p).isEmpty()
-					&& level.getBlockState(p.set(lx, ly + 1, lz)).getCollisionShape(level, p).isEmpty()
-					&& level.getFluidState(p.set(lx, ly, lz)).isEmpty()
-					&& !level.getBlockState(p.set(lx, ly - 1, lz)).getCollisionShape(level, p).isEmpty()) {
-				return new BlockPos3i(lx, ly, lz);
+			if (isStandableDryCell(level, p, lx, ly, lz)) {
+				return new OwnerTarget(new BlockPos3i(lx, ly, lz), defaultStopDistance);
 			}
 		}
-		return base;
+		return new OwnerTarget(base, defaultStopDistance);
+	}
+
+	private static boolean isStandableDryCell(
+			ServerLevel level, net.minecraft.core.BlockPos.MutableBlockPos p, int x, int y, int z) {
+		return level.getBlockState(p.set(x, y, z)).getCollisionShape(level, p).isEmpty()
+				&& level.getBlockState(p.set(x, y + 1, z)).getCollisionShape(level, p).isEmpty()
+				&& level.getFluidState(p.set(x, y, z)).isEmpty()
+				&& !level.getBlockState(p.set(x, y - 1, z)).getCollisionShape(level, p).isEmpty();
 	}
 
 	private static BlockPos3i projectOwnerFloor(ServerLevel level, ServerPlayer owner) {

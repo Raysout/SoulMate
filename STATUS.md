@@ -1,7 +1,7 @@
 # STATUS — Текущий статус разработки SoulMate
 
 **Последнее обновление:** 2026-12-07  
-**Текущий этап:** Этап 4 + **Мозг v2.1 (Фазы 1–5)** полностью завершены и проверены → готов переход на **Этап 5 (Ветка навыков)**
+**Текущий этап:** Этап 4 + **Мозг v2.2** полностью завершены и проверены → готов переход на **Этап 5 (Ветка навыков)** или дальнейшее развитие ядра
 
 ---
 
@@ -13,15 +13,20 @@
 | **1** | Ядро BT + Thin Entity + Персистентность | **Завершён** | Да (`runClientGameTest` + JUnit 5) |
 | **2** | Онбординг, Профиль, Пол, Свои голоса, Скины, FGM 5.0.0+ | **Завершён** | Да (`runClientGameTest` + скриншоты + реальный FGM JAR) |
 | **3** | Система приказов (`CompanionTaskRegistry`) + 3 действия | **Завершён** | Да (`runClientGameTest` + скриншот UI) |
-| **4** | Функция «Попросить» + Ядровый 3D A* + Плавание + **Мозг v2 / v2.1** | **Завершён** | Да (`runClientGameTest` `2m 43s` + **77 JUnit 5**) |
+| **4** | Функция «Попросить» + Ядровый 3D A* + Плавание + **Мозг v2 / v2.1 / v2.2** | **Завершён** | Да (`runClientGameTest` `2m 41s` + **82 JUnit 5**) |
 | **5** | Ветка навыков (`SkillRegistry`, data-driven) | Не начат | — |
 | **6** | Чат + легковесный ИИ + `IntentBridge` | Не начат | — |
 | **7** | Встроенный движок плавных анимаций (Clean-Room), оптимизация, финализация | Запланирован | Записано в `ROADMAP.md` |
 
 ---
 
-## Что реально проверено на Этапе 4 + Мозге v2 / v2.1
-- **JUnit 5 (`.\gradlew.bat build`):** **77 тестов** (`AStarPathfinderTest`, `CognitiveBrainTest`, `BehaviorTreeEngineTest`, `Stage2AppearanceTest`, `Stage3OrdersTest`, `Stage4RequestsTest`, `SoulMateSmokeTest`), 0 ошибок.
+## Что реально проверено на Этапе 4 + Мозге v2 / v2.1 / v2.2
+- **JUnit 5 (`.\gradlew.bat build`):** **82 теста** (`AStarPathfinderTest`, `CognitiveBrainTest`, `BehaviorTreeEngineTest`, `Stage2AppearanceTest`, `Stage3OrdersTest`, `Stage4RequestsTest`, `SoulMateSmokeTest`), 0 ошибок.
+- **Мозг v2.2 (Алгоритм, тактика и планирование) в живом клиенте Minecraft 26.3 (`.\gradlew.bat runClientGameTest`, `2m 41s`):**
+  - 3D A*: `DynamicPathPenalties` (Failure Heatmap при застреваниях + Threat-Weighted A* вокруг криперов), `Best-Partial-Path` (`PARTIAL` на дальних маршрутах `startH >= 18`), безопасный прыжок в глубокую воду с 4–10 блоков, исправлен скрытый баг `VerticalParkourRule` (выход из воды на берег теперь всегда идёт через `SWIM` и `CompanionSwimController`).
+  - Тактика: `PersonalSpaceSolver` («вежливый» фланг вне прицела владельца при свободном следовании + расширение `YieldToBuilderReflex` на лук/арбалет/копание), `ThreatEvaluator` (ранжирование угроз + боковой стрейф против стрелков), автоэкипировка и поднятие щита (`OFFHAND`).
+  - Когнитивное планирование: `BtNode.onPause` (пауза/возобновление `ChopWood`/`MineBlocks`/`FindFood` без сброса прогресса), мозговой TTL чёрный список целей и память ресурсных точек в `SpatialMemory`, резерв еды и блоков в `InventoryComponent`, Mini-GOAP подбор инструмента из сундука базы (`IRON_PICKAXE` → добыча `minecraft:iron_ore`).
+  - Полная персистентность после перезахода: `uuid`, `name='Luna'`, `trust=36.5`, `food=18/20`, `stance=ASSIST`, `shield=true`, алмазная броня, `count=1`, 0 ошибок мода.
 - **Мозг v2.1 (Фазы 1–5) в живом клиенте Minecraft 26.3 (`.\gradlew.bat runClientGameTest`, `2m 43s`):**
   - Движение: темп-матчинг под спринт игрока (~5.83 бл/с), упреждение цели 1.8 блока, плоский LOS String-Pulling, плавные прыжки без закручиваний.
   - Когнитивное ядро: `ExpressionState` (3 канала в `SynchedEntityData`), `PatternBuilder`, `BrainEventBus` + `ReactionRuleRegistry`, `OwnerBehaviorTracker`, `PersonalityProfile`, `SpatialMemory` (запомнил `CRAFTING_TABLE` как якорь базы).

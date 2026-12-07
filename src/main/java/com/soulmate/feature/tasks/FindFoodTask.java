@@ -188,6 +188,9 @@ public final class FindFoodTask {
 				}
 			} else {
 				consecutiveFailures++;
+				if (activeTarget != null) {
+					view.mind().spatialMemory().blacklistPos(activeTarget.pos(), 220L, now);
+				}
 				ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
 				activeTarget = null;
 				if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
@@ -200,6 +203,16 @@ public final class FindFoodTask {
 				}
 			}
 			return BtStatus.RUNNING;
+		}
+
+		@Override
+		public void onPause(BtContext ctx) {
+			// Suspend active locomotion while preserving startingEdibleCount, initialBagSnapshot, and delivery progress
+			moveToTarget.onStop(ctx);
+			moveToDrop.onStop(ctx);
+			collectFoodDrops.onStop(ctx);
+			deliverStep.onStop(ctx);
+			ctx.companion().stopNavigation();
 		}
 
 		@Override

@@ -117,9 +117,13 @@ public final class ChopWoodTask {
 
 			if (currentTarget == null) {
 				// 1. Drain the connected tree-trunk queue (bottom-to-top) so tall trunks & branches are felled completely
+				long now = ctx.gameTime();
+				var spatial = view.mind().spatialMemory();
 				while (!activeTreeQueue.isEmpty() && currentTarget == null) {
 					BlockPos3i queued = activeTreeQueue.pollFirst();
-					if (!unreachableLogs.contains(queued) && !view.isBlockAirOrReplaceable(queued.x(), queued.y(), queued.z())) {
+					if (!unreachableLogs.contains(queued)
+							&& !spatial.isBlacklisted(queued, now)
+							&& !view.isBlockAirOrReplaceable(queued.x(), queued.y(), queued.z())) {
 						currentTarget = queued;
 						ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
 					}
@@ -128,7 +132,9 @@ public final class ChopWoodTask {
 				// 2. Fallback: adjacent log of the last chopped block
 				if (currentTarget == null && lastChoppedTarget != null) {
 					Optional<BlockPos3i> adjacent = view.findAdjacentNaturalLog(lastChoppedTarget);
-					if (adjacent.isPresent() && !unreachableLogs.contains(adjacent.get())) {
+					if (adjacent.isPresent()
+							&& !unreachableLogs.contains(adjacent.get())
+							&& !spatial.isBlacklisted(adjacent.get(), now)) {
 						enqueueTreeLogs(view, adjacent.get());
 						currentTarget = activeTreeQueue.pollFirst();
 						if (currentTarget != null) {
@@ -153,7 +159,7 @@ public final class ChopWoodTask {
 						if (found.isEmpty()) {
 							break;
 						}
-						if (!unreachableLogs.contains(found.get())) {
+						if (!unreachableLogs.contains(found.get()) && !spatial.isBlacklisted(found.get(), now)) {
 							enqueueTreeLogs(view, found.get());
 							currentTarget = activeTreeQueue.pollFirst();
 							if (currentTarget != null) {
@@ -186,6 +192,7 @@ public final class ChopWoodTask {
 			if (status == BtStatus.SUCCESS) {
 				choppedCount++;
 				lastChoppedTarget = finishedTarget;
+				view.mind().spatialMemory().rememberResource("logs", finishedTarget, ctx.gameTime());
 				ctx.blackboard().set(CompanionMemoryKeys.TASK_PROGRESS_COUNT, choppedCount);
 				scanCursor = null; // Fresh scan near the current tree trunk if trunk finishes
 				if (choppedCount >= targetCount) {
@@ -196,6 +203,7 @@ public final class ChopWoodTask {
 				}
 			} else if (finishedTarget != null) {
 				unreachableLogs.add(finishedTarget);
+				view.mind().spatialMemory().blacklistPos(finishedTarget, 260L, ctx.gameTime());
 				if (finishedTarget.equals(lastChoppedTarget)) {
 					lastChoppedTarget = null;
 				}
@@ -220,6 +228,16 @@ public final class ChopWoodTask {
 			int gainedLogs = view.countMatchingItems("#minecraft:logs") - initialLogCount;
 			deliveryNeedsCollect = view.isStandingOnOwnScaffold() || gainedLogs < targetCount;
 			return (deliveryNeedsCollect ? deliverWithCollectStep : deliverDirectStep).tick(ctx);
+		}
+
+		@Override
+		public void onPause(BtContext ctx) {
+			// Suspend active locomotion/breaking while preserving choppedCount, initialBagSnapshot, and activeTreeQueue
+			harvestOneStep.onStop(ctx);
+			collectAfterTreeStep.onStop(ctx);
+			deliverWithCollectStep.onStop(ctx);
+			deliverDirectStep.onStop(ctx);
+			ctx.companion().stopNavigation();
 		}
 
 		@Override

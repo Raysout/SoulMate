@@ -5,9 +5,11 @@ import com.soulmate.SoulMateMod;
 import com.soulmate.api.appearance.SkinModelType;
 import com.soulmate.api.appearance.SkinRef;
 import com.soulmate.api.appearance.VoiceEvent;
+import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.api.mind.CompanionVitals;
 import com.soulmate.api.mind.MemoryEventType;
+import com.soulmate.api.mind.PointOfInterest;
 import com.soulmate.client.screen.CompanionMenuScreen;
 import com.soulmate.client.screen.OnboardingScreen;
 import com.soulmate.core.audio.CompanionVoiceService;
@@ -47,6 +49,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Pose;
@@ -303,10 +306,21 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 			// MineBlocks(minecraft:dirt, 2): MUST mine contiguous exposed dirt #1 AND dirt #2 directly behind it
 			// (instead of running off to a distant distractor dirt block!) AND never break buried dirt through grass!
 			BlockPos[] dirtPair = singleplayer.getServer().computeOnServer(server -> {
-				ServerLevel level = firstPlayer(server).level();
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				// Restore any sheep-eaten grass blocks on the superflat surface so only the controlled dirt targets are exposed
+				BlockPos pPos = player.blockPosition();
+				for (int dx = -12; dx <= 12; dx++) {
+					for (int dz = -12; dz <= 12; dz++) {
+						BlockPos floor = pPos.offset(dx, -1, dz);
+						if (level.getBlockState(floor).is(Blocks.DIRT)) {
+							level.setBlock(floor, Blocks.GRASS_BLOCK.defaultBlockState(), Block.UPDATE_ALL);
+						}
+					}
+				}
 				BlockPos frontDirt = mineTargets[3];
 				BlockPos behindDirt = frontDirt.north();
-				BlockPos farDistractorDirt = firstPlayer(server).blockPosition().offset(-5, 0, -5);
+				BlockPos farDistractorDirt = pPos.offset(-5, 0, -5);
 				level.setBlock(frontDirt, Blocks.DIRT.defaultBlockState(), Block.UPDATE_ALL);
 				level.setBlock(behindDirt, Blocks.DIRT.defaultBlockState(), Block.UPDATE_ALL);
 				level.setBlock(farDistractorDirt, Blocks.DIRT.defaultBlockState(), Block.UPDATE_ALL);
@@ -1169,6 +1183,7 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 			}, 140);
 
 			// Wait for companion to re-dive and climb cleanly onto the far grass bank
+			int[] swimWaitTicks = new int[1];
 			singleplayer.getServer().waitFor(server -> {
 				ServerPlayer player = firstPlayer(server);
 				if (player == null) {
@@ -1176,11 +1191,22 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 				}
 				CompanionEntity companion = WorldCompanionManager.get(server)
 						.findLoadedCompanion(server, player.getUUID()).orElse(null);
-				return companion != null
-						&& companion.getBlockX() >= swimOrigin[0] + 10
+				if (companion == null) {
+					return false;
+				}
+				boolean ok = companion.getBlockX() >= swimOrigin[0] + 10
 						&& !companion.isInWater()
 						&& companion.onGround()
 						&& companion.getPose() == Pose.STANDING;
+				if (!ok && (++swimWaitTicks[0] % 50 == 0)) {
+					SoulMateMod.LOGGER.info(
+							"[SwimGameTest-Diag] tick={} dx={} y={} inWater={} onGround={} pose={} air={} resurf={} nav={} brain={}",
+							swimWaitTicks[0], companion.getBlockX() - swimOrigin[0], companion.getBlockY(),
+							companion.isInWater(), companion.onGround(), companion.getPose(),
+							companion.getAirSupply(), companion.navigationService().swimController().isResurfacingForAir(),
+							companion.navigationService().debugSummary(), companion.brain().describeStateForDialogue());
+				}
+				return ok;
 			}, 200);
 
 			singleplayer.getServer().runOnServer(server -> {
@@ -1343,11 +1369,12 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 				SoulMateMod.LOGGER.info("[BrainV2GameTest] Live Brain v2 (Care + Shift-Greet + RainShelter) verified: {}",
 						companion.brain().describeStateForDialogue());
 
-				// === BRAIN V2.1 LIVE CHECKS: Hunger + EatWhenHungry, AutoArmor, SpatialMemory, Stance ===
-				// 1. Hunger + EatWhenHungryImpulse + AutoArmorMechanic + SpatialMemory home anchor
+				// === BRAIN V2.1 & V2.2 LIVE CHECKS: Hunger + EatWhenHungry, AutoArmor+Shield, SpatialMemory, Stance, Mini-GOAP ===
+				// 1. Hunger + EatWhenHungryImpulse + AutoArmorMechanic (+ OFFHAND Shield) + SpatialMemory home anchor
 				companion.vitals().apply(new CompanionVitals(10, 0.0f, 0.0f));
 				companion.inventory().addItem(new ItemStack(Items.COOKED_BEEF, 2));
 				companion.inventory().addItem(new ItemStack(Items.DIAMOND_CHESTPLATE, 1));
+				companion.inventory().addItem(new ItemStack(Items.SHIELD, 1));
 				BlockPos benchPos = companion.blockPosition().offset(2, 0, 0);
 				player.level().setBlockAndUpdate(benchPos, Blocks.CRAFTING_TABLE.defaultBlockState());
 			});
@@ -1362,6 +1389,7 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 				return companion != null
 						&& companion.vitals().snapshot().foodLevel() >= 16
 						&& companion.getItemBySlot(EquipmentSlot.CHEST).is(Items.DIAMOND_CHESTPLATE)
+						&& companion.getOffhandItem().is(Items.SHIELD)
 						&& companion.brain().spatialMemory().homeAnchor().isPresent();
 			}, 120);
 
@@ -1417,17 +1445,54 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 						&& companion.distanceTo(player) < 25.0;
 			}, 100);
 
-			// Verify /companion stance assist command and snapshot vitals + trust for world reload persistence
+			// 3. Brain v2.2 Mini-GOAP: remove all pickaxes from companion, place IRON_PICKAXE in a base chest + IRON_ORE nearby
+			BlockPos[] goapOrePos = new BlockPos[1];
 			singleplayer.getServer().runOnServer(server -> {
 				ServerPlayer player = firstPlayer(server);
-				executeCommand(server, player, "companion stance assist");
+				ServerLevel level = player.level();
 				CompanionEntity companion = WorldCompanionManager.get(server)
 						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				companion.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+				for (int i = 0; i < com.soulmate.core.component.InventoryComponent.SIZE; i++) {
+					ItemStack s = companion.inventory().getSlot(i);
+					if (!s.isEmpty() && s.isCorrectToolForDrops(Blocks.IRON_ORE.defaultBlockState())) {
+						companion.inventory().setSlot(i, ItemStack.EMPTY);
+					}
+				}
+				BlockPos chestPos = companion.blockPosition().offset(2, 0, 1);
+				level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
+				if (level.getBlockEntity(chestPos) instanceof Container chest) {
+					chest.setItem(0, new ItemStack(Items.IRON_PICKAXE));
+					chest.setChanged();
+				}
+				companion.brain().spatialMemory().rememberAnchor(
+						PointOfInterest.Kind.CHEST,
+						new BlockPos3i(chestPos.getX(), chestPos.getY(), chestPos.getZ()),
+						level.getGameTime());
+				goapOrePos[0] = companion.blockPosition().offset(0, 0, 3);
+				level.setBlockAndUpdate(goapOrePos[0], Blocks.IRON_ORE.defaultBlockState());
+			});
+
+			context.runOnClient(mc -> ClientPlayNetworking.send(new IssueTaskC2SPayload(
+					SoulMateNetworking.PROTOCOL_VERSION,
+					MineBlocksTask.ID,
+					Map.of("target", "minecraft:iron_ore", "count", "1"))));
+
+			waitForTaskStartedAndCompleted(singleplayer, MineBlocksTask.ID, 240);
+
+			// Verify Mini-GOAP mined iron_ore using chest pickaxe, then verify /companion stance assist & snapshot for reload
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				assertTrue(player.level().getBlockState(goapOrePos[0]).isAir(),
+						"Mini-GOAP must borrow IRON_PICKAXE from base chest and mine IRON_ORE");
+				executeCommand(server, player, "companion stance assist");
 				assertTrue(companion.stance() == CompanionStance.ASSIST, "Expected ASSIST stance via command");
 				assertTrue(companion.expressionState() != null, "ExpressionState must be synced");
 				trustBeforeReload[0] = companion.mindState().snapshot().trust();
 				foodBeforeReload[0] = companion.vitals().snapshot().foodLevel();
-				SoulMateMod.LOGGER.info("[BrainV2_1GameTest] Live Hunger+AutoArmor+SpatialMemory+Stance verified: {}",
+				SoulMateMod.LOGGER.info("[BrainV2_2GameTest] Live Hunger+AutoArmor+Shield+SpatialMemory+Stance+MiniGOAP verified: {}",
 						companion.brain().describeStateForDialogue());
 			});
 		}
@@ -1460,13 +1525,16 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 						"CompanionStance ASSIST must persist across world reload, got " + companion.stance());
 				assertTrue(companion.getItemBySlot(EquipmentSlot.CHEST).is(Items.DIAMOND_CHESTPLATE),
 						"Auto-equipped diamond chestplate must persist across world reload");
+				assertTrue(companion.getOffhandItem().is(Items.SHIELD),
+						"Auto-equipped offhand shield must persist across world reload");
 
 				SoulMateMod.LOGGER.info(
-						"[Stage3GameTest] Full Stage 1-3 + Brain v2.1 reload persistence verified: uuid={}, name='{}', trust={}, food={}/20, stance={}, count={}",
+						"[Stage3GameTest] Full Stage 1-3 + Brain v2.2 reload persistence verified: uuid={}, name='{}', trust={}, food={}/20, stance={}, shield={}, count={}",
 						companion.getUUID(), companion.profile().name(),
 						companion.mindState().snapshot().trust(),
 						companion.vitals().snapshot().foodLevel(),
 						companion.stance(),
+						companion.getOffhandItem().is(Items.SHIELD),
 						allCompanions.size());
 			});
 		}

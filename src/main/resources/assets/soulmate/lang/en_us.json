@@ -33,6 +33,7 @@
   "message.soulmate.order_started": "On it! Starting: %s",
   "message.soulmate.order_cancelled": "Order cancelled.",
   "message.soulmate.care_food": "Here, have a bite to recover!",
+  "message.soulmate.missing_tool": "I need the right tool to mine %s.",
   "message.soulmate.stance_changed": "Mode set to: %s",
   "screen.soulmate.menu.stance": "Mode: %s",
   "stance.soulmate.follow": "Follow",

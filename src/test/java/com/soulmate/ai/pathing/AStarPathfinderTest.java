@@ -644,6 +644,98 @@ class AStarPathfinderTest {
 		assertTrue(blocked <= 2, "Obstacle on chord must prevent cutting through solid wall, got index " + blocked);
 	}
 
+	@Test
+	void failureHeatmapAndThreatZonesRerouteAStarAroundProblemCells() {
+		TestGridTerrain terrain = TestGridTerrain.flatFloor(12, 9);
+		DynamicPathPenalties heatmap = new DynamicPathPenalties();
+		// Record a stall failure directly on the middle direct path (5, 1, 4)
+		heatmap.recordFailure(5, 1, 4, 40.0, 200L, 100L);
+		// Also overlay a swelling creeper threat zone at (6, 1, 4)
+		List<DynamicPathPenalties.ThreatZone> threats = List.of(
+				new DynamicPathPenalties.ThreatZone(6.5, 1.5, 4.5, 3.5, 45.0));
+		com.soulmate.api.pathing.TerrainView weightedTerrain = new com.soulmate.api.pathing.TerrainView() {
+			@Override public CellType cellAt(int x, int y, int z) { return terrain.cellAt(x, y, z); }
+			@Override public boolean isLoaded(int x, int y, int z) { return terrain.isLoaded(x, y, z); }
+			@Override public double breakCostAt(int x, int y, int z) { return terrain.breakCostAt(x, y, z); }
+			@Override public java.util.Optional<BlockPos3i> findDoorActivator(int dx, int dy, int dz) {
+				return terrain.findDoorActivator(dx, dy, dz);
+			}
+			@Override public double extraPenaltyAt(int x, int y, int z) {
+				return heatmap.penaltyAt(x, y, z, 120L) + DynamicPathPenalties.sumThreatPenalties(threats, x, y, z);
+			}
+		};
+
+		PathResult res = AStarPathfinder.findPath(
+				weightedTerrain, new BlockPos3i(1, 1, 4), AStarPathfinder.Goal.exact(10, 1, 4), PathCapabilities.NON_DESTRUCTIVE);
+		assertTrue(res.isFound(), "Must still find a safe route around failure & threat cells");
+		assertFalse(res.steps().stream().anyMatch(s -> s.x() == 5 && s.z() == 4),
+				"Must avoid the stalled failure heatmap cell (5, 1, 4)");
+		assertFalse(res.steps().stream().anyMatch(s -> s.x() == 6 && s.z() == 4),
+				"Must route around the swelling creeper center (6, 1, 4)");
+		// After TTL expires (tick 350 > 100 + 200), penalty clears cleanly
+		assertEquals(0.0, heatmap.penaltyAt(5, 1, 4, 350L), 1e-6);
+	}
+
+	@Test
+	void bestPartialPathMakesForwardProgressWhenBudgetExhaustedYetReturnsUnreachableInSealedRoom() {
+		// 1. Long open corridor (99 blocks > 64 node budget) -> PARTIAL path making clear forward progress!
+		TestGridTerrain longFloor = TestGridTerrain.flatFloor(105, 5);
+		PathCapabilities tightBudget = PathCapabilities.NON_DESTRUCTIVE.withBudget(64, 64);
+		PathResult partial = AStarPathfinder.findPath(
+				longFloor, new BlockPos3i(1, 1, 2), AStarPathfinder.Goal.exact(100, 1, 2), tightBudget);
+		assertEquals(PathResult.Status.PARTIAL, partial.status(), "Long corridor with open frontier should emit PARTIAL");
+		assertTrue(partial.hasUsablePath() && partial.steps().get(partial.steps().size() - 1).x() >= 20,
+				"Partial path must advance meaningfully toward distant goal");
+
+		// 2. Sealed bedrock room -> openHeap empties -> MUST stay strictly UNREACHABLE (never false PARTIAL)
+		TestGridTerrain sealed = TestGridTerrain.flatFloor(12, 12);
+		sealed.fillBox(4, 1, 0, 4, 3, 11, CellType.SOLID);
+		PathResult unreachable = AStarPathfinder.findPath(
+				sealed, new BlockPos3i(1, 1, 5), AStarPathfinder.Goal.exact(10, 1, 5), PathCapabilities.NON_DESTRUCTIVE);
+		assertEquals(PathResult.Status.UNREACHABLE, unreachable.status(),
+				"Exhausted closed component must strictly return UNREACHABLE");
+
+		// 3. Close unreachable target on floating roof over open ground -> MUST return UNREACHABLE (not PARTIAL stall!)
+		TestGridTerrain openWithRoof = TestGridTerrain.flatFloor(30, 30);
+		openWithRoof.fillBox(14, 6, 14, 16, 6, 16, CellType.SOLID);
+		PathResult roofUnreachable = AStarPathfinder.findPath(
+				openWithRoof, new BlockPos3i(10, 1, 15), AStarPathfinder.Goal.near(15, 7, 15, 2.5), tightBudget);
+		assertEquals(PathResult.Status.UNREACHABLE, roofUnreachable.status(),
+				"Close unreachable roof target over open ground must return UNREACHABLE, never false PARTIAL");
+	}
+
+	@Test
+	void cliffPlungeIntoDeepWaterAllowedButShallowOneBlockPuddleRejected() {
+		// 7-block-high cliff at x=0..2, y=8 (floor at y=7), water pool at x=3..6, y=1..2 (2 blocks deep, floor y=0)
+		TestGridTerrain deepPool = TestGridTerrain.flatFloor(8, 5);
+		deepPool.fillBox(0, 1, 0, 2, 7, 4, CellType.SOLID);
+		deepPool.fillBox(3, 1, 0, 6, 2, 4, CellType.WATER);
+
+		PathResult plunge = AStarPathfinder.findPath(
+				deepPool, new BlockPos3i(2, 8, 2), AStarPathfinder.Goal.near(5, 2, 2, 1.0), PathCapabilities.NON_DESTRUCTIVE);
+		assertTrue(plunge.isFound(), "Must safely plunge 6 blocks into 2-deep water pool");
+		assertTrue(plunge.steps().stream().anyMatch(s -> s.kind() == MoveStep.Kind.DROP_DOWN && s.y() == 2),
+				"Must emit a DROP_DOWN plunge step into water surface y=2");
+
+		// Now make water only 1 block deep (y=1 water, y=0 solid) -> 7-block plunge must be REJECTED!
+		TestGridTerrain shallowPuddle = TestGridTerrain.flatFloor(8, 5);
+		shallowPuddle.fillBox(0, 1, 0, 2, 7, 4, CellType.SOLID);
+		shallowPuddle.fillBox(3, 1, 0, 6, 1, 4, CellType.WATER);
+		PathResult unsafe = AStarPathfinder.findPath(
+				shallowPuddle, new BlockPos3i(2, 8, 2), AStarPathfinder.Goal.near(5, 1, 2, 1.0), PathCapabilities.NON_DESTRUCTIVE);
+		assertFalse(unsafe.isFound(), "Must NOT plunge 7 blocks into a 1-deep shallow puddle");
+
+		// Exiting water onto a 1-block dry shore bank MUST emit MoveStep.Kind.SWIM (not dry-land STEP_UP)
+		TestGridTerrain river = TestGridTerrain.flatFloor(8, 5);
+		river.fillBox(1, 1, 0, 4, 2, 4, CellType.WATER);
+		river.fillBox(5, 1, 0, 7, 2, 4, CellType.SOLID);
+		PathResult shoreExit = AStarPathfinder.findPath(
+				river, new BlockPos3i(3, 2, 2), AStarPathfinder.Goal.exact(6, 3, 2), PathCapabilities.NON_DESTRUCTIVE);
+		assertTrue(shoreExit.isFound(), "Must find shore-exit path out of river");
+		assertTrue(shoreExit.steps().stream().anyMatch(s -> s.kind() == MoveStep.Kind.SWIM && s.x() == 5 && s.y() == 3),
+				"Shore exit from water onto dry bank must use MoveStep.Kind.SWIM, not STEP_UP");
+	}
+
 	private static void assertPathNeverTouchesHazard(TestGridTerrain terrain, PathResult res) {
 		for (MoveStep step : res.steps()) {
 			assertFalse(terrain.cellAt(step.x(), step.y(), step.z()) == CellType.HAZARD,

@@ -43,11 +43,35 @@ public final class FluidAndClimbRule implements MovementRule {
 						PathCosts.SWIM + TerrainAnalyzer.hazardPenalty(terrain, nx, y, nz));
 			} else if (inWater && targetFeet.isSolidFloor()
 					&& TerrainAnalyzer.isClearHeadroom(terrain, nx, y + 1, nz)
-					&& terrain.cellAt(x, y + 1, z).isFreelyPassable()
+					&& isWaterOrPassable(terrain.cellAt(x, y + 1, z))
 					&& terrain.cellAt(x, y + 2, z).isFreelyPassable()) {
 				out.accept(
 						MoveStep.simple(nx, y + 1, nz, MoveStep.Kind.SWIM),
 						PathCosts.SWIM + TerrainAnalyzer.hazardPenalty(terrain, nx, y + 1, nz));
+			} else if (!inWater && targetFeet.isFreelyPassable() && targetHead.isFreelyPassable()
+					&& !terrain.cellAt(nx, y - 1, nz).isSolidFloor()) {
+				// Safe high-cliff plunge (4..10 blocks) into >= 2-deep water (0 fall damage; 1..3 block drops handled by VerticalParkourRule)
+				for (int drop = 1; drop <= 10; drop++) {
+					int wy = y - drop;
+					if (!terrain.isLoaded(nx, wy, nz)) {
+						break;
+					}
+					CellType cell = terrain.cellAt(nx, wy, nz);
+					if (cell == CellType.WATER) {
+						if (drop >= 4
+								&& terrain.cellAt(nx, wy - 1, nz) == CellType.WATER
+								&& terrain.cellAt(nx, wy + 1, nz).isFreelyPassable()) {
+							out.accept(
+									MoveStep.simple(nx, wy, nz, MoveStep.Kind.DROP_DOWN),
+									PathCosts.DROP_BASE + drop * PathCosts.DROP_PER_BLOCK + PathCosts.SWIM * 0.5
+											+ TerrainAnalyzer.hazardPenalty(terrain, nx, wy, nz));
+						}
+						break;
+					}
+					if (!cell.isFreelyPassable()) {
+						break;
+					}
+				}
 			}
 		}
 

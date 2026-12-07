@@ -14,6 +14,7 @@ public record PathResult(
 
 	public enum Status {
 		FOUND,
+		PARTIAL,
 		UNREACHABLE,
 		IN_PROGRESS
 	}
@@ -25,6 +26,14 @@ public record PathResult(
 
 	public boolean isFound() {
 		return status == Status.FOUND;
+	}
+
+	public boolean isPartial() {
+		return status == Status.PARTIAL;
+	}
+
+	public boolean hasUsablePath() {
+		return (status == Status.FOUND || status == Status.PARTIAL) && !steps.isEmpty();
 	}
 
 	public double elapsedMillis() {
