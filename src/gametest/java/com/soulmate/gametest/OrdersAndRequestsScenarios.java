@@ -2,6 +2,7 @@ package com.soulmate.gametest;
 
 import com.soulmate.SoulMateMod;
 import com.soulmate.client.screen.CompanionMenuScreen;
+import com.soulmate.config.SoulMateConfig;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.state.WorldCompanionManager;
 import com.soulmate.feature.requests.AskForHelpRequest;
@@ -140,6 +141,8 @@ final class OrdersAndRequestsScenarios {
 			});
 
 			// === STAGE 3C-2: FindFoodTask with unreachable chicken on high stone platform must NOT stall ===
+			// Disable wide exploration for this local anti-stall check (active exploration is verified in BrainV2AndCombatScenarios).
+			SoulMateConfig.setForTesting(SoulMateConfig.DEFAULTS.withExploreSearchRadius(0));
 			Chicken roofChicken = singleplayer.getServer().computeOnServer(server -> {
 				ServerPlayer player = firstPlayer(server);
 				ServerLevel level = player.level();
@@ -157,25 +160,28 @@ final class OrdersAndRequestsScenarios {
 				return chicken;
 			});
 
-			context.runOnClient(mc -> ClientPlayNetworking.send(new IssueTaskC2SPayload(
-					SoulMateNetworking.PROTOCOL_VERSION, FindFoodTask.ID, Map.of("count", "2"))));
-			context.waitTicks(15);
+			try {
+				context.runOnClient(mc -> ClientPlayNetworking.send(new IssueTaskC2SPayload(
+						SoulMateNetworking.PROTOCOL_VERSION, FindFoodTask.ID, Map.of("count", "2"))));
+				context.waitTicks(15);
 
-			// Wait until FindFood either skips the unreachable roof chicken immediately or fails cleanly (must NOT hang!)
-			singleplayer.getServer().waitFor(server -> {
-				ServerPlayer player = firstPlayer(server);
-				if (player == null) {
-					return false;
-				}
-				CompanionEntity companion = WorldCompanionManager.get(server)
-						.findLoadedCompanion(server, player.getUUID()).orElse(null);
-				return companion != null && companion.taskQueue().activeTask().isEmpty();
-			}, 160);
-
-			singleplayer.getServer().runOnServer(server -> {
-				roofChicken.discard();
-				SoulMateMod.LOGGER.info("[Stage3GameTest] FindFood unreachable-roof-chicken anti-stall verified cleanly");
-			});
+				// Wait until FindFood either skips the unreachable roof chicken immediately or fails cleanly (must NOT hang!)
+				singleplayer.getServer().waitFor(server -> {
+					ServerPlayer player = firstPlayer(server);
+					if (player == null) {
+						return false;
+					}
+					CompanionEntity companion = WorldCompanionManager.get(server)
+							.findLoadedCompanion(server, player.getUUID()).orElse(null);
+					return companion != null && companion.taskQueue().activeTask().isEmpty();
+				}, 160);
+			} finally {
+				SoulMateConfig.setForTesting(SoulMateConfig.DEFAULTS);
+				singleplayer.getServer().runOnServer(server -> {
+					roofChicken.discard();
+					SoulMateMod.LOGGER.info("[Stage3GameTest] FindFood unreachable-roof-chicken anti-stall verified cleanly");
+				});
+			}
 
 			// === STAGE 3D: MineBlocksTask (stone + anti-xray buried dirt under grass_block) ===
 			BlockPos[] mineTargets = singleplayer.getServer().computeOnServer(server -> {

@@ -10,6 +10,7 @@ import com.soulmate.api.mind.PointOfInterest;
 import com.soulmate.core.component.InventoryComponent;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.state.WorldCompanionManager;
+import com.soulmate.feature.tasks.ChopWoodTask;
 import com.soulmate.feature.tasks.FindFoodTask;
 import com.soulmate.feature.tasks.MineBlocksTask;
 import com.soulmate.network.IssueTaskC2SPayload;
@@ -31,7 +32,9 @@ import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.entity.vehicle.boat.Boat;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 import java.util.List;
@@ -340,6 +343,9 @@ final class BrainV2AndCombatScenarios {
 
 		// === NEW LIVE BASE & TRANSPORT ROUTINES: Auto-Unload Full Backpack to Base Chest + Coop Boat Boarding ===
 		runBaseDepositAndBoatScenario(context, singleplayer, goapPositions[1]);
+
+		// === ACTIVE EXPLORATION LIVE SCENARIO: Distant oak tree 32 blocks away (outside 14-block local scan) ===
+		runActiveExplorationScenario(context, singleplayer);
 
 		// Finalize stance + custom personality & capture reload persistence snapshot
 		PersonalityProfile customPersonality = new PersonalityProfile(1.25f, 1.30f, 0.85f, 1.10f, 1.15f);
@@ -687,6 +693,108 @@ final class BrainV2AndCombatScenarios {
 				testBoat[0].discard();
 			}
 			SoulMateMod.LOGGER.info("[VehicleGameTest] Cooperative Boat boarding & auto-dismount verified");
+		});
+	}
+
+	private static void runActiveExplorationScenario(
+			ClientGameTestContext context, TestSingleplayerContext singleplayer) {
+		BlockPos[] treeBase = new BlockPos[1];
+		int[] ownerLogsBefore = new int[1];
+		boolean[] observedExploring = new boolean[1];
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = firstPlayer(server);
+			ServerLevel level = player.level();
+			CompanionEntity companion = WorldCompanionManager.get(server)
+					.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+
+			int cx = player.getBlockX();
+			int cz = player.getBlockZ();
+			int surfY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, cx, cz);
+
+			// Clear any stray logs within local scan radius (18 blocks) and keep a clean path east to dx=+32
+			for (int dx = -18; dx <= 36; dx++) {
+				for (int dz = -18; dz <= 18; dz++) {
+					if (dx >= -18 && dx <= 18) {
+						for (int dy = 0; dy <= 7; dy++) {
+							BlockPos p = new BlockPos(cx + dx, surfY + dy, cz + dz);
+							if (level.getBlockState(p).is(Blocks.OAK_LOG) || level.getBlockState(p).is(Blocks.OAK_LEAVES)) {
+								level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+							}
+						}
+					}
+				}
+			}
+			for (int dx = -2; dx <= 36; dx++) {
+				for (int dz = -3; dz <= 3; dz++) {
+					level.setBlock(new BlockPos(cx + dx, surfY - 1, cz + dz), Blocks.GRASS_BLOCK.defaultBlockState(), Block.UPDATE_ALL);
+					for (int dy = 0; dy <= 5; dy++) {
+						level.setBlock(new BlockPos(cx + dx, surfY + dy, cz + dz), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+					}
+				}
+			}
+
+			// Place a natural Oak Tree 32 blocks east — completely outside ChopWoodTask's 14-block local scan!
+			BlockPos base = new BlockPos(cx + 32, surfY, cz);
+			treeBase[0] = base;
+			for (int y = 0; y < 3; y++) {
+				level.setBlock(base.above(y), Blocks.OAK_LOG.defaultBlockState(), Block.UPDATE_ALL);
+			}
+			var naturalLeaves = Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, false);
+			for (int dx = -1; dx <= 1; dx++) {
+				for (int dz = -1; dz <= 1; dz++) {
+					level.setBlock(base.offset(dx, 3, dz), naturalLeaves, Block.UPDATE_ALL);
+				}
+			}
+			level.setBlock(base.above(4), naturalLeaves, Block.UPDATE_ALL);
+
+			player.setHealth(player.getMaxHealth());
+			player.teleportTo(cx + 0.5, surfY + 0.1, cz + 0.5);
+			ownerLogsBefore[0] = player.getInventory().countItem(Items.OAK_LOG);
+
+			companion.setHealth(companion.getMaxHealth());
+			companion.inventory().loadFromList(List.of());
+			companion.inventory().addItem(new ItemStack(Items.IRON_AXE, 1));
+			companion.navigationService().clear();
+			companion.teleportTo(cx + 1.5, surfY + 0.1, cz + 0.5);
+		});
+
+		context.runOnClient(mc -> ClientPlayNetworking.send(new IssueTaskC2SPayload(
+				SoulMateNetworking.PROTOCOL_VERSION,
+				ChopWoodTask.ID,
+				Map.of("count", "3"))));
+
+		// Observe active exploration kick in and run all the way through distant tree discovery, chopping, and delivery
+		singleplayer.getServer().waitFor(server -> {
+			ServerPlayer player = firstPlayer(server);
+			if (player == null) {
+				return false;
+			}
+			CompanionEntity companion = WorldCompanionManager.get(server)
+					.findLoadedCompanion(server, player.getUUID()).orElse(null);
+			if (companion == null) {
+				return false;
+			}
+			if ("exploring_area".equals(companion.navigationService().lastTacticalNote())) {
+				observedExploring[0] = true;
+			}
+			return observedExploring[0] && companion.taskQueue().activeTask().isEmpty();
+		}, 600);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = firstPlayer(server);
+			ServerLevel level = player.level();
+			int ownerLogsAfter = player.getInventory().countItem(Items.OAK_LOG);
+			assertTrue(observedExploring[0],
+					"Companion must enter active exploration (exploring_area) when no tree exists within local 14-block scan");
+			assertTrue(level.getBlockState(treeBase[0]).isAir(),
+					"Companion must discover & chop the distant Oak Tree at 32 blocks away");
+			assertTrue(ownerLogsAfter > ownerLogsBefore[0],
+					"Companion must return and deliver distant oak logs to owner: before="
+							+ ownerLogsBefore[0] + ", after=" + ownerLogsAfter);
+			SoulMateMod.LOGGER.info(
+					"[ExploreGameTest] Active exploration (32b distant tree discovery, harvest & delivery) verified: gainedLogs={}",
+					ownerLogsAfter - ownerLogsBefore[0]);
 		});
 	}
 }

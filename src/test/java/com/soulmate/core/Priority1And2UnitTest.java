@@ -5,6 +5,7 @@ import com.mojang.serialization.JsonOps;
 import com.soulmate.SoulMateMod;
 import com.soulmate.ai.bt.composite.PrioritySelectorNode;
 import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
+import com.soulmate.ai.bt.leaf.FrontierExploreHelper;
 import com.soulmate.ai.mind.EpisodicMemory;
 import com.soulmate.ai.mind.SpatialMemory;
 import com.soulmate.ai.mind.impulse.DepositToBaseChestImpulse;
@@ -78,7 +79,9 @@ final class Priority1And2UnitTest {
 				  "allowTerrainModification": false,
 				  "shelterScanCacheTicks": 80,
 				  "poiScanCacheTicks": 3,
-				  "passivePickupIntervalTicks": 8
+				  "passivePickupIntervalTicks": 8,
+				  "exploreSearchRadius": 250,
+				  "maxExploreSeconds": 5
 				}
 				""";
 		Files.writeString(cfgFile, customJson, StandardCharsets.UTF_8);
@@ -93,6 +96,9 @@ final class Priority1And2UnitTest {
 		assertEquals(80, loaded.shelterScanCacheTicks());
 		assertEquals(10, loaded.poiScanCacheTicks()); // clamped to min
 		assertEquals(8, loaded.passivePickupIntervalTicks());
+		assertEquals(100, loaded.exploreSearchRadius()); // clamped to max 100
+		assertEquals(15, loaded.maxExploreSeconds()); // clamped to min 15
+		assertEquals(0, loaded.withExploreSearchRadius(0).exploreSearchRadius()); // 0 disables exploration
 
 		// 3. Corrupt JSON falls back safely to DEFAULTS without throwing
 		Files.writeString(cfgFile, "{ broken json !!!", StandardCharsets.UTF_8);
@@ -506,6 +512,85 @@ final class Priority1And2UnitTest {
 		}
 		assertTrue(huntedAtRange[0], "Companion without melee weapon should shoot pig at 9 blocks via bow");
 		assertFalse(walkedCloser[0], "Companion should not walk into melee range when within 12.5-block bow LOS");
+	}
+
+	@Test
+	void frontierExploreHelperPrioritizesSpatialMemoryTriggersRollingRescanAndSurvivesPause() {
+		SpatialMemory spatial = new SpatialMemory();
+		BlockPos3i rememberedSpot = new BlockPos3i(0, 64, 22);
+		spatial.rememberResource("logs", rememberedSpot, 10L);
+
+		List<BlockPos3i> visitedTargets = new ArrayList<>();
+		double[] pos = {0.0, 0.0};
+
+		StubCompanionView view = new StubCompanionView() {
+			@Override public double x() { return pos[0]; }
+			@Override public double z() { return pos[1]; }
+			@Override public int blockX() { return (int) Math.floor(pos[0]); }
+			@Override public int blockZ() { return (int) Math.floor(pos[1]); }
+			@Override public MindControl mind() { return new SimpleMindControl(spatial, WorldSituation.EMPTY); }
+			@Override public WorldControl world() {
+				WorldControl base = super.world();
+				return new WorldControl() {
+					@Override public boolean canHarvestBlock(int x, int y, int z) { return base.canHarvestBlock(x, y, z); }
+					@Override public float destroyProgressPerTick(int x, int y, int z) { return base.destroyProgressPerTick(x, y, z); }
+					@Override public void showBreakStage(int x, int y, int z, int stage) {}
+					@Override public boolean breakBlockWithDrops(int x, int y, int z) { return false; }
+					@Override public boolean isBlockAirOrReplaceable(int x, int y, int z) { return false; }
+					@Override public boolean hasLineOfSightToBlock(int x, int y, int z, boolean allowThroughLeaves) { return true; }
+					@Override public boolean harvestRipeCropAndReplant(int x, int y, int z) { return false; }
+					@Override public boolean huntWildFoodTarget(int entityId) { return false; }
+					@Override public int effectiveExploreRadius() { return 26; }
+					@Override public long maxExploreTicks() { return 600L; }
+					@Override public Optional<BlockPos3i> resolveExploreWaypoint(BlockPos3i origin, int ox, int oz, boolean preferUnderground) {
+						return Optional.of(new BlockPos3i(origin.x() + ox, origin.y(), origin.z() + oz));
+					}
+				};
+			}
+			@Override public PathStepStatus stepAStarToBlock(
+					int x, int y, int z, double reach, double speed, boolean los, boolean leaves, boolean modify) {
+				BlockPos3i target = new BlockPos3i(x, y, z);
+				if (visitedTargets.isEmpty() || !visitedTargets.get(visitedTargets.size() - 1).equals(target)) {
+					visitedTargets.add(target);
+				}
+				// Step 12 blocks closer on first move to trigger rolling rescan, then arrive
+				double dx = x - pos[0];
+				double dz = z - pos[1];
+				double dist = Math.hypot(dx, dz);
+				if (dist > 14.0) {
+					pos[0] += (dx / dist) * 12.0;
+					pos[1] += (dz / dist) * 12.0;
+					return PathStepStatus.MOVING;
+				}
+				pos[0] = x;
+				pos[1] = z;
+				return PathStepStatus.ARRIVED;
+			}
+		};
+
+		FrontierExploreHelper helper = new FrontierExploreHelper();
+		assertTrue(helper.tryStart(view, 100L, "logs", false));
+		assertEquals(26, helper.effectiveRadiusUsed());
+
+		// Tick 1: moves 12 blocks toward Priority #0 remembered SpatialMemory spot (0, 64, 30)
+		assertEquals(FrontierExploreHelper.StepOutcome.EXPLORING, helper.tick(simpleCtx(view, 102L)));
+		assertEquals(rememberedSpot, visitedTargets.get(0), "Remembered SpatialMemory spot must be visited FIRST");
+
+		// Tick 2: moved >= 10.5 blocks since last scan -> must request rolling READY_TO_RESCAN
+		assertEquals(FrontierExploreHelper.StepOutcome.READY_TO_RESCAN, helper.tick(simpleCtx(view, 104L)));
+
+		// Pause for combat/hunger interrupt -> must preserve active state & remaining waypoints!
+		helper.onPause(simpleCtx(view, 106L));
+		assertTrue(helper.isActive(), "onPause must keep exploration active with remaining waypoints");
+
+		// Continue until all waypoints exhaust cleanly
+		FrontierExploreHelper.StepOutcome outcome = FrontierExploreHelper.StepOutcome.EXPLORING;
+		for (long t = 108L; t <= 500L && outcome != FrontierExploreHelper.StepOutcome.EXHAUSTED; t += 2L) {
+			outcome = helper.tick(simpleCtx(view, t));
+		}
+		assertEquals(FrontierExploreHelper.StepOutcome.EXHAUSTED, outcome, "Helper must exhaust after visiting all planned waypoints");
+		assertTrue(helper.isExhausted());
+		assertTrue(visitedTargets.size() >= 5, "Expected remembered spot + 4 ring-1 sectors, got " + visitedTargets);
 	}
 
 	private static BtContext simpleCtx(CompanionView view, long gameTime) {

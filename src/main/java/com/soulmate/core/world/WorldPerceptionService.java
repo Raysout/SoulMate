@@ -2,6 +2,7 @@ package com.soulmate.core.world;
 
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.bt.FoodTarget;
+import com.soulmate.config.SoulMateConfig;
 import com.soulmate.core.component.ItemPolicy;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.util.BudgetedBlockScanner;
@@ -10,6 +11,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.animal.Animal;
@@ -22,8 +24,15 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CactusBlock;
+import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.FireBlock;
+import net.minecraft.world.level.block.MagmaBlock;
+import net.minecraft.world.level.block.PowderSnowBlock;
+import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -366,5 +375,96 @@ public final class WorldPerceptionService {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Computes the safe exploration radius clamped by {@code SoulMateConfig} and server {@code simulationDistance}
+	 * so the companion never walks into unloaded/unsimulated chunks.
+	 */
+	public static int effectiveExploreRadius(ServerLevel level) {
+		int cfgRadius = SoulMateConfig.current().exploreSearchRadius();
+		if (cfgRadius <= 0) {
+			return 0;
+		}
+		int simChunks = Math.max(2, level.getServer().getPlayerList().getSimulationDistance());
+		int safeLoadedLimit = Math.max(16, (simChunks - 1) * 16 - 4);
+		return Math.min(cfgRadius, safeLoadedLimit);
+	}
+
+	public static boolean isUnderOpenSky(ServerLevel level, BlockPos pos) {
+		if (level.canSeeSky(pos.above())) {
+			return true;
+		}
+		int surfY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos.getX(), pos.getZ());
+		return pos.getY() >= surfY - 3;
+	}
+
+	private static final int[][] WAYPOINT_JITTER = {{0, 0}, {2, 0}, {-2, 0}, {0, 2}, {0, -2}};
+
+	/**
+	 * Resolves a loaded, standable, dry, hazard-free exploration waypoint at {@code (origin.x + offsetX, origin.z + offsetZ)}.
+	 */
+	public static Optional<BlockPos3i> resolveExploreWaypoint(
+			ServerLevel level, BlockPos3i origin, int offsetX, int offsetZ, boolean preferUnderground) {
+		int baseX = origin.x() + offsetX;
+		int baseZ = origin.z() + offsetZ;
+		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+
+		if (!preferUnderground) {
+			for (int[] jitter : WAYPOINT_JITTER) {
+				int x = baseX + jitter[0];
+				int z = baseZ + jitter[1];
+				if (!level.isLoaded(p.set(x, origin.y(), z))) {
+					continue;
+				}
+				int surfY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+				if (isSafeDryExploreCell(level, p, x, surfY, z)) {
+					return Optional.of(new BlockPos3i(x, surfY, z));
+				}
+			}
+			return Optional.empty();
+		}
+
+		// Underground/cave exploration: scan vertically around origin.y() (+/- 8 blocks) for open cave floor
+		if (!level.isLoaded(p.set(baseX, origin.y(), baseZ))) {
+			return Optional.empty();
+		}
+		for (int delta = 0; delta <= 8; delta++) {
+			int[] ys = delta == 0 ? new int[]{origin.y()} : new int[]{origin.y() + delta, origin.y() - delta};
+			for (int y : ys) {
+				if (y <= level.getMinY() + 1 || y >= level.getMaxY() - 2) {
+					continue;
+				}
+				if (isSafeDryExploreCell(level, p, baseX, y, baseZ)) {
+					return Optional.of(new BlockPos3i(baseX, y, baseZ));
+				}
+			}
+		}
+		return Optional.empty();
+	}
+
+	private static boolean isSafeDryExploreCell(
+			ServerLevel level, BlockPos.MutableBlockPos p, int x, int y, int z) {
+		BlockState feet = level.getBlockState(p.set(x, y, z));
+		BlockState head = level.getBlockState(p.set(x, y + 1, z));
+		BlockState floor = level.getBlockState(p.set(x, y - 1, z));
+		if (!feet.getFluidState().isEmpty() || !head.getFluidState().isEmpty() || !floor.getFluidState().isEmpty()) {
+			return false;
+		}
+		if (!feet.getCollisionShape(level, p.set(x, y, z)).isEmpty()
+				|| !head.getCollisionShape(level, p.set(x, y + 1, z)).isEmpty()
+				|| floor.getCollisionShape(level, p.set(x, y - 1, z)).isEmpty()) {
+			return false;
+		}
+		return !isExploreHazard(feet) && !isExploreHazard(head) && !isExploreHazard(floor);
+	}
+
+	private static boolean isExploreHazard(BlockState state) {
+		if (state.getFluidState().is(FluidTags.LAVA)) {
+			return true;
+		}
+		Block b = state.getBlock();
+		return b instanceof FireBlock || b instanceof MagmaBlock || b instanceof CactusBlock
+				|| b instanceof SweetBerryBushBlock || b instanceof CampfireBlock || b instanceof PowderSnowBlock;
 	}
 }

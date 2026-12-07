@@ -27,4 +27,35 @@ public interface WorldControl {
 	default Optional<BlockPos3i> findNearestFreeBed(int radius) {
 		return Optional.empty();
 	}
+
+	/**
+	 * Effective max radius (in blocks) for active frontier exploration, safely clamped by both
+	 * {@code SoulMateConfig} and server {@code simulationDistance}. Returns {@code 0} when disabled.
+	 */
+	default int effectiveExploreRadius() {
+		return 0;
+	}
+
+	/**
+	 * Maximum duration (in ticks) an order may spend actively exploring before giving up and returning to the owner.
+	 */
+	default long maxExploreTicks() {
+		return 1500L;
+	}
+
+	/**
+	 * Whether the companion is currently outdoors under open sky (surface exploration vs cave corridor exploration).
+	 */
+	default boolean isUnderOpenSky() {
+		return true;
+	}
+
+	/**
+	 * Resolves a loaded, standable, hazard-free exploration waypoint at {@code (origin.x + offsetX, origin.z + offsetZ)},
+	 * projected either onto the outdoor surface or onto an open underground cave floor.
+	 */
+	default Optional<BlockPos3i> resolveExploreWaypoint(
+			BlockPos3i origin, int offsetX, int offsetZ, boolean preferUnderground) {
+		return Optional.empty();
+	}
 }

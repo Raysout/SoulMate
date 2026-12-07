@@ -34,6 +34,8 @@
   "message.soulmate.order_cancelled": "Приказ отменён.",
   "message.soulmate.care_food": "Держи перекус, восстанови силы!",
   "message.soulmate.missing_tool": "Мне нужен подходящий инструмент, чтобы добыть %s.",
+  "message.soulmate.exploring_area": "Поблизости не нашёл — осмотрю окрестности...",
+  "message.soulmate.explore_not_found": "Осмотрел окрестности (~%s блоков), но так и не нашёл: %s.",
   "message.soulmate.stance_changed": "Режим: %s",
   "screen.soulmate.menu.title": "%s — Меню Друга",
   "screen.soulmate.menu.idle": "Свободен",

@@ -5,6 +5,7 @@ import com.soulmate.ai.bt.composite.SequenceNode;
 import com.soulmate.ai.bt.leaf.BreakBlockNode;
 import com.soulmate.ai.bt.leaf.CollectDropsNode;
 import com.soulmate.ai.bt.leaf.DepositOrOfferItemsNode;
+import com.soulmate.ai.bt.leaf.FrontierExploreHelper;
 import com.soulmate.ai.bt.leaf.MoveToPosNode;
 import com.soulmate.ai.bt.leaf.ReturnToOwnerNode;
 import com.soulmate.ai.sensor.CompanionMemoryKeys;
@@ -66,6 +67,8 @@ public final class MineBlocksTask {
 		private final BreakBlockNode breakStep;
 		private final CollectDropsNode collectStep;
 		private final BtNode deliverStep;
+		private final FrontierExploreHelper explorer = new FrontierExploreHelper();
+		private final ReturnToOwnerNode returnOnFailStep = new ReturnToOwnerNode(3.2, 1.15, 500L);
 
 		private BudgetedScanCursor scanCursor;
 		private final Set<BlockPos3i> unreachableBlocks = new HashSet<>();
@@ -77,6 +80,7 @@ public final class MineBlocksTask {
 		private boolean inBreakPhase = false;
 		private boolean collectingDrops = false;
 		private boolean delivering = false;
+		private boolean returningAfterFailedExplore = false;
 
 		MineBlocksLoopNode(String targetSpec, int targetCount) {
 			this.targetSpec = targetSpec;
@@ -87,7 +91,7 @@ public final class MineBlocksTask {
 			this.collectStep = new CollectDropsNode(6.5, "", 1.15, 70L);
 			this.deliverStep = new SequenceNode(List.of(
 					new CollectDropsNode(6.5, "", 1.15, 70L),
-					new ReturnToOwnerNode(2.4, 1.15, 180L),
+					new ReturnToOwnerNode(2.4, 1.15, 500L),
 					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "", "Finished mining " + targetSpec)
 			));
 		}
@@ -97,6 +101,18 @@ public final class MineBlocksTask {
 			CompanionView view = ctx.companion();
 			if (initialBagSnapshot == null) {
 				initialBagSnapshot = view.snapshotInventoryCounts();
+			}
+			if (returningAfterFailedExplore) {
+				BtStatus ret = returnOnFailStep.tick(ctx);
+				if (ret == BtStatus.RUNNING) {
+					return BtStatus.RUNNING;
+				}
+				returnOnFailStep.onStop(ctx);
+				returningAfterFailedExplore = false;
+				view.social().notifyOwnerLocalized(
+						"message.soulmate.explore_not_found", explorer.effectiveRadiusUsed(), targetSpec);
+				view.orders().failActiveTask("");
+				return BtStatus.FAILURE;
 			}
 			if (delivering) {
 				return deliverStep.tick(ctx);
@@ -131,8 +147,24 @@ public final class MineBlocksTask {
 					}
 				}
 
-				// 2. Otherwise scan outward, skipping any already-marked unreachable blocks immediately
+				// 2. Otherwise scan outward (or actively explore 50–100 blocks if local scan finds nothing)
 				if (currentTarget == null) {
+					if (explorer.isActive() && scanCursor == null) {
+						FrontierExploreHelper.StepOutcome outcome = explorer.tick(ctx);
+						if (outcome == FrontierExploreHelper.StepOutcome.EXPLORING) {
+							return BtStatus.RUNNING;
+						}
+						if (outcome == FrontierExploreHelper.StepOutcome.EXHAUSTED) {
+							if (minedCount > 0) {
+								delivering = true;
+								return deliverStep.tick(ctx);
+							}
+							returningAfterFailedExplore = true;
+							return BtStatus.RUNNING;
+						}
+						scanCursor = new BudgetedScanCursor(
+								view.blockX(), view.blockY(), view.blockZ(), SCAN_RADIUS_H, SCAN_RADIUS_V);
+					}
 					if (scanCursor == null) {
 						scanCursor = new BudgetedScanCursor(
 								view.blockX(), view.blockY(), view.blockZ(), SCAN_RADIUS_H, SCAN_RADIUS_V);
@@ -148,16 +180,31 @@ public final class MineBlocksTask {
 						if (!unreachableBlocks.contains(found.get()) && !spatial.isBlacklisted(found.get(), now)) {
 							currentTarget = found.get();
 							inBreakPhase = false;
+							if (explorer.isActive()) {
+								explorer.onTargetFound(ctx);
+							}
 							ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
 						}
 					}
 					if (currentTarget == null) {
 						if (scanCursor.isCompleted()) {
+							if (explorer.isActive()) {
+								scanCursor = null;
+								return BtStatus.RUNNING;
+							}
+							if (explorer.tryStart(view, now, targetSpec, true)) {
+								scanCursor = null;
+								return BtStatus.RUNNING;
+							}
 							if (minedCount > 0) {
 								delivering = true;
 								return deliverStep.tick(ctx);
 							}
-							view.failActiveTask("Couldn't find any exposed " + targetSpec + " nearby.");
+							if (explorer.effectiveRadiusUsed() > 0) {
+								returningAfterFailedExplore = true;
+								return BtStatus.RUNNING;
+							}
+							view.orders().failActiveTask("Couldn't find any exposed " + targetSpec + " nearby.");
 							return BtStatus.FAILURE;
 						}
 						return BtStatus.RUNNING;
@@ -269,13 +316,15 @@ public final class MineBlocksTask {
 
 		@Override
 		public void onPause(BtContext ctx) {
-			// Suspend active locomotion/breaking while preserving minedCount, initialBagSnapshot, and vein anchor
+			// Suspend active locomotion/breaking while preserving minedCount, initialBagSnapshot, vein anchor & explore route
 			moveStep.onStop(ctx);
 			chestMoveStep.onStop(ctx);
 			breakStep.onStop(ctx);
 			collectStep.onStop(ctx);
 			deliverStep.onStop(ctx);
-			ctx.companion().stopNavigation();
+			returnOnFailStep.onStop(ctx);
+			explorer.onPause(ctx);
+			ctx.companion().motor().stop();
 		}
 
 		@Override
@@ -285,6 +334,8 @@ public final class MineBlocksTask {
 			breakStep.onStop(ctx);
 			collectStep.onStop(ctx);
 			deliverStep.onStop(ctx);
+			returnOnFailStep.onStop(ctx);
+			explorer.reset(ctx);
 			clearToolChest(ctx);
 			clearCurrentTarget(ctx);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
@@ -294,6 +345,7 @@ public final class MineBlocksTask {
 			unreachableBlocks.clear();
 			collectingDrops = false;
 			delivering = false;
+			returningAfterFailedExplore = false;
 		}
 	}
 }

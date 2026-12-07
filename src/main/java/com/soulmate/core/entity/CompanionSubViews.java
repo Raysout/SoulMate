@@ -19,8 +19,10 @@ import com.soulmate.api.view.BagControl;
 import com.soulmate.api.view.BodyControl;
 import com.soulmate.api.view.MindControl;
 import com.soulmate.api.view.WorldControl;
+import com.soulmate.config.SoulMateConfig;
 import com.soulmate.core.world.WorldBaseAndVehicleService;
 import com.soulmate.core.world.WorldInteractionService;
+import com.soulmate.core.world.WorldPerceptionService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -231,6 +233,32 @@ final class CompanionSubViews {
 			public Optional<BlockPos3i> findNearestFreeBed(int radius) {
 				return entity.level() instanceof ServerLevel level
 						? WorldBaseAndVehicleService.findNearestFreeBed(entity, level, radius)
+						: Optional.empty();
+			}
+
+			@Override
+			public int effectiveExploreRadius() {
+				return entity.level() instanceof ServerLevel level
+						? WorldPerceptionService.effectiveExploreRadius(level)
+						: 0;
+			}
+
+			@Override
+			public long maxExploreTicks() {
+				return SoulMateConfig.current().maxExploreSeconds() * 20L;
+			}
+
+			@Override
+			public boolean isUnderOpenSky() {
+				return !(entity.level() instanceof ServerLevel level)
+						|| WorldPerceptionService.isUnderOpenSky(level, entity.blockPosition());
+			}
+
+			@Override
+			public Optional<BlockPos3i> resolveExploreWaypoint(
+					BlockPos3i origin, int offsetX, int offsetZ, boolean preferUnderground) {
+				return entity.level() instanceof ServerLevel level
+						? WorldPerceptionService.resolveExploreWaypoint(level, origin, offsetX, offsetZ, preferUnderground)
 						: Optional.empty();
 			}
 		};

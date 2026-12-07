@@ -5,6 +5,7 @@ import com.soulmate.ai.bt.composite.SequenceNode;
 import com.soulmate.ai.bt.leaf.BreakBlockNode;
 import com.soulmate.ai.bt.leaf.CollectDropsNode;
 import com.soulmate.ai.bt.leaf.DepositOrOfferItemsNode;
+import com.soulmate.ai.bt.leaf.FrontierExploreHelper;
 import com.soulmate.ai.bt.leaf.MoveToPosNode;
 import com.soulmate.ai.bt.leaf.ReturnToOwnerNode;
 import com.soulmate.ai.sensor.CompanionMemoryKeys;
@@ -62,6 +63,8 @@ public final class ChopWoodTask {
 		private final BtNode collectAfterTreeStep;
 		private final BtNode deliverWithCollectStep;
 		private final BtNode deliverDirectStep;
+		private final FrontierExploreHelper explorer = new FrontierExploreHelper();
+		private final ReturnToOwnerNode returnOnFailStep = new ReturnToOwnerNode(3.2, 1.15, 500L);
 
 		private BudgetedScanCursor scanCursor;
 		private final Deque<BlockPos3i> activeTreeQueue = new ArrayDeque<>();
@@ -74,6 +77,7 @@ public final class ChopWoodTask {
 		private boolean collectingTreeDrops = false;
 		private boolean delivering = false;
 		private boolean deliveryNeedsCollect = true;
+		private boolean returningAfterFailedExplore = false;
 
 		ChopWoodLoopNode(int targetCount) {
 			this.targetCount = targetCount;
@@ -84,11 +88,11 @@ public final class ChopWoodTask {
 			this.collectAfterTreeStep = new CollectDropsNode(8.5, "#minecraft:logs", 1.15, 70L);
 			this.deliverWithCollectStep = new SequenceNode(List.of(
 					new CollectDropsNode(8.5, "#minecraft:logs", 1.15, 80L),
-					new ReturnToOwnerNode(2.4, 1.15, 260L),
+					new ReturnToOwnerNode(2.4, 1.15, 500L),
 					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "#minecraft:logs", "Finished chopping wood")
 			));
 			this.deliverDirectStep = new SequenceNode(List.of(
-					new ReturnToOwnerNode(2.4, 1.15, 260L),
+					new ReturnToOwnerNode(2.4, 1.15, 500L),
 					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "#minecraft:logs", "Finished chopping wood")
 			));
 		}
@@ -99,6 +103,18 @@ public final class ChopWoodTask {
 			if (initialBagSnapshot == null) {
 				initialBagSnapshot = view.snapshotInventoryCounts();
 				initialLogCount = view.countMatchingItems("#minecraft:logs");
+			}
+			if (returningAfterFailedExplore) {
+				BtStatus ret = returnOnFailStep.tick(ctx);
+				if (ret == BtStatus.RUNNING) {
+					return BtStatus.RUNNING;
+				}
+				returnOnFailStep.onStop(ctx);
+				returningAfterFailedExplore = false;
+				view.social().notifyOwnerLocalized(
+						"message.soulmate.explore_not_found", explorer.effectiveRadiusUsed(), "wood");
+				view.orders().failActiveTask("");
+				return BtStatus.FAILURE;
 			}
 			if (delivering) {
 				return (deliveryNeedsCollect ? deliverWithCollectStep : deliverDirectStep).tick(ctx);
@@ -145,8 +161,24 @@ public final class ChopWoodTask {
 					}
 				}
 
-				// 3. Otherwise scan outward, queueing the entire connected trunk of the first discovered tree
+				// 3. Otherwise scan outward (or explore 50–100 blocks if local scan finds nothing!)
 				if (currentTarget == null) {
+					if (explorer.isActive() && scanCursor == null) {
+						FrontierExploreHelper.StepOutcome outcome = explorer.tick(ctx);
+						if (outcome == FrontierExploreHelper.StepOutcome.EXPLORING) {
+							return BtStatus.RUNNING;
+						}
+						if (outcome == FrontierExploreHelper.StepOutcome.EXHAUSTED) {
+							if (choppedCount > 0) {
+								return beginDelivery(view, ctx);
+							}
+							returningAfterFailedExplore = true;
+							return BtStatus.RUNNING;
+						}
+						// READY_TO_RESCAN: kick off a fresh fast local scan around our new position
+						scanCursor = new BudgetedScanCursor(
+								view.blockX(), view.blockY(), view.blockZ(), SCAN_RADIUS_H, SCAN_RADIUS_V);
+					}
 					if (scanCursor == null) {
 						scanCursor = new BudgetedScanCursor(
 								view.blockX(), view.blockY(), view.blockZ(), SCAN_RADIUS_H, SCAN_RADIUS_V);
@@ -163,16 +195,31 @@ public final class ChopWoodTask {
 							enqueueTreeLogs(view, found.get());
 							currentTarget = activeTreeQueue.pollFirst();
 							if (currentTarget != null) {
+								if (explorer.isActive()) {
+									explorer.onTargetFound(ctx);
+								}
 								ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, currentTarget);
 							}
 						}
 					}
 					if (currentTarget == null) {
 						if (scanCursor.isCompleted()) {
+							if (explorer.isActive()) {
+								scanCursor = null;
+								return BtStatus.RUNNING;
+							}
+							if (explorer.tryStart(view, now, "logs", false)) {
+								scanCursor = null;
+								return BtStatus.RUNNING;
+							}
 							if (choppedCount > 0) {
 								return beginDelivery(view, ctx);
 							}
-							view.failActiveTask("Couldn't find any reachable natural trees nearby.");
+							if (explorer.effectiveRadiusUsed() > 0) {
+								returningAfterFailedExplore = true;
+								return BtStatus.RUNNING;
+							}
+							view.orders().failActiveTask("Couldn't find any reachable natural trees nearby.");
 							return BtStatus.FAILURE;
 						}
 						return BtStatus.RUNNING;
@@ -232,12 +279,14 @@ public final class ChopWoodTask {
 
 		@Override
 		public void onPause(BtContext ctx) {
-			// Suspend active locomotion/breaking while preserving choppedCount, initialBagSnapshot, and activeTreeQueue
+			// Suspend active locomotion/breaking while preserving choppedCount, initialBagSnapshot, activeTreeQueue & explore route
 			harvestOneStep.onStop(ctx);
 			collectAfterTreeStep.onStop(ctx);
 			deliverWithCollectStep.onStop(ctx);
 			deliverDirectStep.onStop(ctx);
-			ctx.companion().stopNavigation();
+			returnOnFailStep.onStop(ctx);
+			explorer.onPause(ctx);
+			ctx.companion().motor().stop();
 		}
 
 		@Override
@@ -246,6 +295,8 @@ public final class ChopWoodTask {
 			collectAfterTreeStep.onStop(ctx);
 			deliverWithCollectStep.onStop(ctx);
 			deliverDirectStep.onStop(ctx);
+			returnOnFailStep.onStop(ctx);
+			explorer.reset(ctx);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
 			scanCursor = null;
@@ -258,6 +309,7 @@ public final class ChopWoodTask {
 			collectingTreeDrops = false;
 			delivering = false;
 			deliveryNeedsCollect = true;
+			returningAfterFailedExplore = false;
 		}
 	}
 }

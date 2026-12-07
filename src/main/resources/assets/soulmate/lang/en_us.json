@@ -34,6 +34,8 @@
   "message.soulmate.order_cancelled": "Order cancelled.",
   "message.soulmate.care_food": "Here, have a bite to recover!",
   "message.soulmate.missing_tool": "I need the right tool to mine %s.",
+  "message.soulmate.exploring_area": "Nothing found nearby — I'll explore the surrounding area...",
+  "message.soulmate.explore_not_found": "Explored within ~%s blocks, but couldn't find %s.",
   "message.soulmate.stance_changed": "Mode set to: %s",
   "screen.soulmate.menu.title": "%s — Companion Menu",
   "screen.soulmate.menu.idle": "Idle",

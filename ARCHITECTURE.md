@@ -66,7 +66,7 @@ src/main/java/com/soulmate/
 │   │   ├── engine/                       // BehaviorTreeRunner (LOD-троттлинг + phase-aligned staggering + delta-time), Blackboard, BtDebugger
 │   │   ├── composite/                    // SelectorNode, SequenceNode, ParallelNode, PrioritySelectorNode
 │   │   ├── decorator/                    // CooldownNode, TimeoutNode
-│   │   ├── leaf/                         // Атомарные листья: MoveToPosNode, BreakBlockNode, CollectDropsNode, ReturnToOwnerNode, DepositOrOfferItemsNode, FollowOwnerNode...
+│   │   ├── leaf/                         // Атомарные листья: MoveToPosNode, BreakBlockNode, CollectDropsNode, ReturnToOwnerNode, DepositOrOfferItemsNode, FollowOwnerNode, FrontierExploreHelper...
 │   │   └── RootCompanionTreeFactory.java // Динамическая сборка главного дерева из BehaviorBranchRegistry
 │   └── sensor/                           // Периодические сенсоры мира (обновляют Blackboard по расписанию)
 ├── registry/                             // Центральные реестры (ключи — namespace ID)
@@ -84,11 +84,11 @@ src/main/java/com/soulmate/
 │   ├── SkinSourceRegistry.java           // Реестр источников скинов (preset, local file, player)
 │   └── (Roadmap Stage 5) SkillRegistry   // Запланировано на Этап 5 (seam: SkillModifierQuery)
 ├── feature/                              // Изолированные реализации фич
-│   ├── tasks/                            // ChopWoodTask, FindFoodTask, MineBlocksTask (с физическим Mini-GOAP подходом к сундуку)
+│   ├── tasks/                            // ChopWoodTask, FindFoodTask, MineBlocksTask (физический Mini-GOAP + активная разведка 50–100 блоков)
 │   ├── requests/                         // AskForItemRequest, AskForHelpRequest, AskToGatherRequest
 │   └── (Roadmap Stage 5-6) skills/, dialogue/ // Запланированы на Этапы 5 и 6
 ├── network/                              // Payloads C2S и S2C (PROTOCOL_VERSION = 2)
-├── config/                               // SoulMateConfig (config/soulmate.json: A* лимиты, телепорт, голод, автоброня, кэши)
+├── config/                               // SoulMateConfig (config/soulmate.json: A* лимиты, телепорт, голод, автоброня, кэши, радиус разведки)
 ├── command/                              // Команды (/companion debug, recall, menu, stance, pathdebug, voices)
 ├── compat/                               // Изолированная опциональная совместимость (common)
 │   └── gender/                           // WildfireGenderCompat (mod_id "female_gender_mod"), FemaleGenderCompatConfig (JSON)
@@ -113,7 +113,7 @@ src/gametest/java/com/soulmate/gametest/  // Модульный живой Clien
 ├── GameTestSupport.java                  // Общие хелперы, команды, скины/голос
 ├── OrdersAndRequestsScenarios.java       // Stage 3 приказы + Stage 4 просьбы + 27-slot GUI
 ├── NavigationAndSwimmingScenarios.java   // 3D A* препятствия, тактики, рефлексы, плавание
-└── BrainV2AndCombatScenarios.java        // Brain v2-v2.4, физический Mini-GOAP, живой бой (Зомби/Крипер/Лук), сундук, лодка
+└── BrainV2AndCombatScenarios.java        // Brain v2-v2.4, физический Mini-GOAP, живой бой (Зомби/Крипер/Лук), сундук, лодка, активная разведка
 ```
 
 ---

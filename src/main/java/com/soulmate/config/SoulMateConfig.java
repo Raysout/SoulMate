@@ -24,7 +24,9 @@ public record SoulMateConfig(
 		boolean allowTerrainModification,
 		int shelterScanCacheTicks,
 		int poiScanCacheTicks,
-		int passivePickupIntervalTicks) {
+		int passivePickupIntervalTicks,
+		int exploreSearchRadius,
+		int maxExploreSeconds) {
 
 	private static final int DEFAULT_ASTAR_MAX_NODES = 900;
 	private static final long DEFAULT_ASTAR_TIME_BUDGET_NANOS = 1_200_000L;
@@ -32,6 +34,8 @@ public record SoulMateConfig(
 	private static final int DEFAULT_SHELTER_SCAN_CACHE_TICKS = 50;
 	private static final int DEFAULT_POI_SCAN_CACHE_TICKS = 40;
 	private static final int DEFAULT_PASSIVE_PICKUP_INTERVAL_TICKS = 4;
+	private static final int DEFAULT_EXPLORE_SEARCH_RADIUS = 72;
+	private static final int DEFAULT_MAX_EXPLORE_SECONDS = 75;
 
 	public static final SoulMateConfig DEFAULTS = new SoulMateConfig(
 			DEFAULT_ASTAR_MAX_NODES,
@@ -42,7 +46,9 @@ public record SoulMateConfig(
 			true,
 			DEFAULT_SHELTER_SCAN_CACHE_TICKS,
 			DEFAULT_POI_SCAN_CACHE_TICKS,
-			DEFAULT_PASSIVE_PICKUP_INTERVAL_TICKS);
+			DEFAULT_PASSIVE_PICKUP_INTERVAL_TICKS,
+			DEFAULT_EXPLORE_SEARCH_RADIUS,
+			DEFAULT_MAX_EXPLORE_SECONDS);
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 	private static volatile SoulMateConfig current = DEFAULTS;
@@ -54,6 +60,16 @@ public record SoulMateConfig(
 		shelterScanCacheTicks = clampInt(shelterScanCacheTicks, 10, 200, DEFAULT_SHELTER_SCAN_CACHE_TICKS);
 		poiScanCacheTicks = clampInt(poiScanCacheTicks, 10, 200, DEFAULT_POI_SCAN_CACHE_TICKS);
 		passivePickupIntervalTicks = clampInt(passivePickupIntervalTicks, 2, 20, DEFAULT_PASSIVE_PICKUP_INTERVAL_TICKS);
+		exploreSearchRadius = exploreSearchRadius <= 0 ? 0 : Math.min(100, Math.max(24, exploreSearchRadius));
+		maxExploreSeconds = clampInt(maxExploreSeconds, 15, 180, DEFAULT_MAX_EXPLORE_SECONDS);
+	}
+
+	public SoulMateConfig withExploreSearchRadius(int radius) {
+		return new SoulMateConfig(
+				astarMaxNodes, astarTimeBudgetNanos, teleportFallbackDistance,
+				hungerEnabled, autoArmorEnabled, allowTerrainModification,
+				shelterScanCacheTicks, poiScanCacheTicks, passivePickupIntervalTicks,
+				radius, maxExploreSeconds);
 	}
 
 	public static SoulMateConfig current() {
@@ -133,6 +149,8 @@ public record SoulMateConfig(
 		Integer shelterScanCacheTicks;
 		Integer poiScanCacheTicks;
 		Integer passivePickupIntervalTicks;
+		Integer exploreSearchRadius;
+		Integer maxExploreSeconds;
 
 		static RawConfig from(SoulMateConfig cfg) {
 			RawConfig raw = new RawConfig();
@@ -145,6 +163,8 @@ public record SoulMateConfig(
 			raw.shelterScanCacheTicks = cfg.shelterScanCacheTicks;
 			raw.poiScanCacheTicks = cfg.poiScanCacheTicks;
 			raw.passivePickupIntervalTicks = cfg.passivePickupIntervalTicks;
+			raw.exploreSearchRadius = cfg.exploreSearchRadius;
+			raw.maxExploreSeconds = cfg.maxExploreSeconds;
 			return raw;
 		}
 
@@ -158,7 +178,9 @@ public record SoulMateConfig(
 					allowTerrainModification != null ? allowTerrainModification : DEFAULTS.allowTerrainModification,
 					shelterScanCacheTicks != null ? shelterScanCacheTicks : DEFAULTS.shelterScanCacheTicks,
 					poiScanCacheTicks != null ? poiScanCacheTicks : DEFAULTS.poiScanCacheTicks,
-					passivePickupIntervalTicks != null ? passivePickupIntervalTicks : DEFAULTS.passivePickupIntervalTicks);
+					passivePickupIntervalTicks != null ? passivePickupIntervalTicks : DEFAULTS.passivePickupIntervalTicks,
+					exploreSearchRadius != null ? exploreSearchRadius : DEFAULTS.exploreSearchRadius,
+					maxExploreSeconds != null ? maxExploreSeconds : DEFAULTS.maxExploreSeconds);
 		}
 	}
 }

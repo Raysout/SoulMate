@@ -4,6 +4,7 @@ import com.soulmate.SoulMateMod;
 import com.soulmate.ai.bt.composite.SequenceNode;
 import com.soulmate.ai.bt.leaf.CollectDropsNode;
 import com.soulmate.ai.bt.leaf.DepositOrOfferItemsNode;
+import com.soulmate.ai.bt.leaf.FrontierExploreHelper;
 import com.soulmate.ai.bt.leaf.MoveToPosNode;
 import com.soulmate.ai.bt.leaf.ReturnToOwnerNode;
 import com.soulmate.ai.sensor.CompanionMemoryKeys;
@@ -59,6 +60,8 @@ public final class FindFoodTask {
 		private final MoveToPosNode moveToDrop;
 		private final CollectDropsNode collectFoodDrops;
 		private final BtNode deliverStep;
+		private final FrontierExploreHelper explorer = new FrontierExploreHelper();
+		private final ReturnToOwnerNode returnOnFailStep = new ReturnToOwnerNode(3.2, 1.15, 500L);
 
 		private FoodTarget activeTarget;
 		private boolean targetLiveTracked = false;
@@ -69,6 +72,7 @@ public final class FindFoodTask {
 		private int consecutiveFailures = 0;
 		private boolean collectingDrops = false;
 		private boolean delivering = false;
+		private boolean returningAfterFailedExplore = false;
 
 		FindFoodLoopNode(int targetCount) {
 			this.targetCount = targetCount;
@@ -76,7 +80,7 @@ public final class FindFoodTask {
 			this.moveToDrop = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 1.4, 1.15, 120L, false, true);
 			this.collectFoodDrops = new CollectDropsNode(14.0, "food", 1.15, 100L);
 			this.deliverStep = new SequenceNode(List.of(
-					new ReturnToOwnerNode(2.8, 1.15, 180L),
+					new ReturnToOwnerNode(2.8, 1.15, 500L),
 					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "food", "Finished gathering food")
 			));
 		}
@@ -89,6 +93,18 @@ public final class FindFoodTask {
 				initialBagSnapshot = view.snapshotInventoryCounts();
 				startingEdibleCount = view.edibleItemCount();
 				startedAtGameTime = now;
+			}
+			if (returningAfterFailedExplore) {
+				BtStatus ret = returnOnFailStep.tick(ctx);
+				if (ret == BtStatus.RUNNING) {
+					return BtStatus.RUNNING;
+				}
+				returnOnFailStep.onStop(ctx);
+				returningAfterFailedExplore = false;
+				view.social().notifyOwnerLocalized(
+						"message.soulmate.explore_not_found", explorer.effectiveRadiusUsed(), "food");
+				view.orders().failActiveTask("");
+				return BtStatus.FAILURE;
 			}
 			if (delivering) {
 				return deliverStep.tick(ctx);
@@ -104,29 +120,61 @@ public final class FindFoodTask {
 
 			int gained = Math.max(0, view.edibleItemCount() - startingEdibleCount);
 			ctx.blackboard().set(CompanionMemoryKeys.TASK_PROGRESS_COUNT, gained);
-			if (gained >= targetCount || now - startedAtGameTime >= MAX_TASK_TICKS) {
+			if (gained >= targetCount || (!explorer.isActive() && now - startedAtGameTime >= MAX_TASK_TICKS)) {
 				if (gained > 0) {
 					delivering = true;
 					return deliverStep.tick(ctx);
 				}
-				view.failActiveTask("Couldn't reach any safe food nearby.");
+				view.orders().failActiveTask("Couldn't reach any safe food nearby.");
 				return BtStatus.FAILURE;
 			}
 
 			if (activeTarget == null) {
-				Optional<FoodTarget> found = view.findSafeFoodTarget(SEARCH_RADIUS);
-				if (found.isEmpty()) {
-					if (gained > 0) {
-						delivering = true;
-						return deliverStep.tick(ctx);
+				if (explorer.isActive()) {
+					FrontierExploreHelper.StepOutcome outcome = explorer.tick(ctx);
+					if (outcome == FrontierExploreHelper.StepOutcome.EXPLORING) {
+						return BtStatus.RUNNING;
 					}
-					view.failActiveTask("Couldn't find any reachable safe food nearby.");
-					return BtStatus.FAILURE;
+					if (outcome == FrontierExploreHelper.StepOutcome.EXHAUSTED) {
+						if (gained > 0) {
+							delivering = true;
+							return deliverStep.tick(ctx);
+						}
+						returningAfterFailedExplore = true;
+						return BtStatus.RUNNING;
+					}
+					// READY_TO_RESCAN: probe local area for food immediately
+					Optional<FoodTarget> foundDuringExplore = view.findSafeFoodTarget(SEARCH_RADIUS);
+					if (foundDuringExplore.isEmpty()) {
+						return BtStatus.RUNNING;
+					}
+					explorer.onTargetFound(ctx);
+					activeTarget = foundDuringExplore.get();
+					targetLiveTracked = activeTarget.kind() == FoodTarget.Kind.WILD_ANIMAL
+							&& view.findLivingEntityPos(activeTarget.entityId()).isPresent();
+					ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, activeTarget.pos());
+				} else {
+					Optional<FoodTarget> found = view.findSafeFoodTarget(SEARCH_RADIUS);
+					if (found.isEmpty()) {
+						if (explorer.tryStart(view, now, "food", false)) {
+							return BtStatus.RUNNING;
+						}
+						if (gained > 0) {
+							delivering = true;
+							return deliverStep.tick(ctx);
+						}
+						if (explorer.effectiveRadiusUsed() > 0) {
+							returningAfterFailedExplore = true;
+							return BtStatus.RUNNING;
+						}
+						view.orders().failActiveTask("Couldn't find any reachable safe food nearby.");
+						return BtStatus.FAILURE;
+					}
+					activeTarget = found.get();
+					targetLiveTracked = activeTarget.kind() == FoodTarget.Kind.WILD_ANIMAL
+							&& view.findLivingEntityPos(activeTarget.entityId()).isPresent();
+					ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, activeTarget.pos());
 				}
-				activeTarget = found.get();
-				targetLiveTracked = activeTarget.kind() == FoodTarget.Kind.WILD_ANIMAL
-						&& view.findLivingEntityPos(activeTarget.entityId()).isPresent();
-				ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, activeTarget.pos());
 			} else if (activeTarget.kind() == FoodTarget.Kind.WILD_ANIMAL && targetLiveTracked) {
 				// Continuously track moving animals instead of walking to their stale starting block!
 				Optional<BlockPos3i> livePos = view.findLivingEntityPos(activeTarget.entityId());
@@ -232,11 +280,13 @@ public final class FindFoodTask {
 
 		@Override
 		public void onPause(BtContext ctx) {
-			// Suspend active locomotion while preserving startingEdibleCount, initialBagSnapshot, and delivery progress
+			// Suspend active locomotion while preserving startingEdibleCount, initialBagSnapshot, delivery & explore route
 			moveToTarget.onStop(ctx);
 			moveToDrop.onStop(ctx);
 			collectFoodDrops.onStop(ctx);
 			deliverStep.onStop(ctx);
+			returnOnFailStep.onStop(ctx);
+			explorer.onPause(ctx);
 			ctx.companion().motor().stop();
 		}
 
@@ -246,6 +296,8 @@ public final class FindFoodTask {
 			moveToDrop.onStop(ctx);
 			collectFoodDrops.onStop(ctx);
 			deliverStep.onStop(ctx);
+			returnOnFailStep.onStop(ctx);
+			explorer.reset(ctx);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
 			activeTarget = null;
@@ -257,6 +309,7 @@ public final class FindFoodTask {
 			consecutiveFailures = 0;
 			collectingDrops = false;
 			delivering = false;
+			returningAfterFailedExplore = false;
 		}
 	}
 }
