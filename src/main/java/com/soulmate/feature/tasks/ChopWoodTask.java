@@ -60,17 +60,20 @@ public final class ChopWoodTask {
 		private final int targetCount;
 		private final BtNode harvestOneStep;
 		private final BtNode collectAfterTreeStep;
-		private final BtNode deliverStep;
+		private final BtNode deliverWithCollectStep;
+		private final BtNode deliverDirectStep;
 
 		private BudgetedScanCursor scanCursor;
 		private final Deque<BlockPos3i> activeTreeQueue = new ArrayDeque<>();
 		private final Set<BlockPos3i> unreachableLogs = new HashSet<>();
 		private Map<String, Integer> initialBagSnapshot;
+		private int initialLogCount = 0;
 		private BlockPos3i currentTarget;
 		private BlockPos3i lastChoppedTarget;
 		private int choppedCount = 0;
 		private boolean collectingTreeDrops = false;
 		private boolean delivering = false;
+		private boolean deliveryNeedsCollect = true;
 
 		ChopWoodLoopNode(int targetCount) {
 			this.targetCount = targetCount;
@@ -79,8 +82,12 @@ public final class ChopWoodTask {
 					new BreakBlockNode(CompanionMemoryKeys.TASK_TARGET_POS, false, true)
 			));
 			this.collectAfterTreeStep = new CollectDropsNode(8.5, "#minecraft:logs", 1.15, 70L);
-			this.deliverStep = new SequenceNode(List.of(
+			this.deliverWithCollectStep = new SequenceNode(List.of(
 					new CollectDropsNode(8.5, "#minecraft:logs", 1.15, 80L),
+					new ReturnToOwnerNode(2.4, 1.15, 260L),
+					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "#minecraft:logs", "Finished chopping wood")
+			));
+			this.deliverDirectStep = new SequenceNode(List.of(
 					new ReturnToOwnerNode(2.4, 1.15, 260L),
 					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "#minecraft:logs", "Finished chopping wood")
 			));
@@ -91,9 +98,10 @@ public final class ChopWoodTask {
 			CompanionView view = ctx.companion();
 			if (initialBagSnapshot == null) {
 				initialBagSnapshot = view.snapshotInventoryCounts();
+				initialLogCount = view.countMatchingItems("#minecraft:logs");
 			}
 			if (delivering) {
-				return deliverStep.tick(ctx);
+				return (deliveryNeedsCollect ? deliverWithCollectStep : deliverDirectStep).tick(ctx);
 			}
 			if (collectingTreeDrops) {
 				BtStatus collectStatus = collectAfterTreeStep.tick(ctx);
@@ -104,8 +112,7 @@ public final class ChopWoodTask {
 				collectingTreeDrops = false;
 			}
 			if (choppedCount >= targetCount) {
-				delivering = true;
-				return deliverStep.tick(ctx);
+				return beginDelivery(view, ctx);
 			}
 
 			if (currentTarget == null) {
@@ -157,8 +164,7 @@ public final class ChopWoodTask {
 					if (currentTarget == null) {
 						if (scanCursor.isCompleted()) {
 							if (choppedCount > 0) {
-								delivering = true;
-								return deliverStep.tick(ctx);
+								return beginDelivery(view, ctx);
 							}
 							view.failActiveTask("Couldn't find any reachable natural trees nearby.");
 							return BtStatus.FAILURE;
@@ -183,8 +189,7 @@ public final class ChopWoodTask {
 				ctx.blackboard().set(CompanionMemoryKeys.TASK_PROGRESS_COUNT, choppedCount);
 				scanCursor = null; // Fresh scan near the current tree trunk if trunk finishes
 				if (choppedCount >= targetCount) {
-					delivering = true;
-					return deliverStep.tick(ctx);
+					return beginDelivery(view, ctx);
 				}
 				if (activeTreeQueue.isEmpty()) {
 					collectingTreeDrops = true;
@@ -207,21 +212,34 @@ public final class ChopWoodTask {
 			}
 		}
 
+		private BtStatus beginDelivery(CompanionView view, BtContext ctx) {
+			delivering = true;
+			// Grab touch-range drops immediately; if we already hold the full target quota (and aren't on a scaffold),
+			// deliver straight to the owner without waiting on stray drops!
+			view.pickupNearbyItems(1.8);
+			int gainedLogs = view.countMatchingItems("#minecraft:logs") - initialLogCount;
+			deliveryNeedsCollect = view.isStandingOnOwnScaffold() || gainedLogs < targetCount;
+			return (deliveryNeedsCollect ? deliverWithCollectStep : deliverDirectStep).tick(ctx);
+		}
+
 		@Override
 		public void onStop(BtContext ctx) {
 			harvestOneStep.onStop(ctx);
 			collectAfterTreeStep.onStop(ctx);
-			deliverStep.onStop(ctx);
+			deliverWithCollectStep.onStop(ctx);
+			deliverDirectStep.onStop(ctx);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
 			scanCursor = null;
 			activeTreeQueue.clear();
 			initialBagSnapshot = null;
+			initialLogCount = 0;
 			currentTarget = null;
 			lastChoppedTarget = null;
 			unreachableLogs.clear();
 			collectingTreeDrops = false;
 			delivering = false;
+			deliveryNeedsCollect = true;
 		}
 	}
 }

@@ -89,6 +89,30 @@ public final class InventoryComponent {
 		return false;
 	}
 
+	public boolean equipBestWeapon(CompanionEntity companion) {
+		ItemStack current = companion.getMainHandItem();
+		float bestDamage = ItemPolicy.weaponAttackDamage(current);
+		int bestSlot = -1;
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack candidate = slots.get(i);
+			if (candidate.isEmpty()) {
+				continue;
+			}
+			float dmg = ItemPolicy.weaponAttackDamage(candidate);
+			if (dmg > bestDamage + 0.01f) {
+				bestDamage = dmg;
+				bestSlot = i;
+			}
+		}
+		if (bestSlot >= 0) {
+			ItemStack chosen = slots.get(bestSlot);
+			slots.set(bestSlot, current.copy());
+			companion.setItemSlot(EquipmentSlot.MAINHAND, chosen);
+			return true;
+		}
+		return false;
+	}
+
 	public boolean tryConsumeBestFood(CompanionEntity companion) {
 		int bestSlot = -1;
 		int bestNutrition = 0;

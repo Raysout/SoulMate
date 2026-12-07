@@ -8,9 +8,12 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
@@ -33,6 +36,17 @@ public final class ItemPolicy {
 		float speed = stack.getDestroySpeed(state);
 		boolean correct = stack.isCorrectToolForDrops(state);
 		return (correct ? 100.0f : 0.0f) + speed;
+	}
+
+	/**
+	 * Computes total main-hand melee attack damage for an item (base fist = 1.0, netherite sword = 8.0, etc.).
+	 */
+	public static float weaponAttackDamage(ItemStack stack) {
+		if (stack == null || stack.isEmpty()) {
+			return 1.0f;
+		}
+		ItemAttributeModifiers modifiers = stack.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
+		return (float) Math.max(1.0, modifiers.compute(Attributes.ATTACK_DAMAGE, 1.0, EquipmentSlot.MAINHAND));
 	}
 
 	public static boolean isEdible(ItemStack stack) {

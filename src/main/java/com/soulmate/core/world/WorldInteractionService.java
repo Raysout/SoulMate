@@ -1,6 +1,7 @@
 package com.soulmate.core.world;
 
 import com.soulmate.core.brain.GazeController;
+import com.soulmate.core.component.ItemPolicy;
 import com.soulmate.core.entity.CompanionEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -14,6 +15,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.SwingAnimation;
@@ -160,7 +162,10 @@ public final class WorldInteractionService {
 			CompanionEntity entity, ServerLevel level, ServerPlayer owner, double radius) {
 		AABB box = owner.getBoundingBox().inflate(radius, 4.0, radius);
 		List<Mob> threats = level.getEntitiesOfClass(Mob.class, box,
-				mob -> mob.isAlive() && mob != entity && (mob instanceof Enemy || mob.getTarget() == owner));
+				mob -> mob.isAlive()
+						&& mob != entity
+						&& (mob instanceof Enemy || mob.getTarget() == owner)
+						&& WorldSituationSampler.shouldDefendAgainst(entity, owner, mob));
 		if (threats.isEmpty()) {
 			return false;
 		}
@@ -173,17 +178,60 @@ public final class WorldInteractionService {
 				closest = threats.get(i);
 			}
 		}
-		if (entity.distanceToSqr(closest) <= 10.24) {
+
+		// Creeper safety rule: if a Creeper is about to explode (swelling/ignited), immediately sprint away
+		// to defuse its detonation instead of standing point-blank and blowing up!
+		if (closest instanceof Creeper creeper && (creeper.getSwellDir() > 0 || creeper.isIgnited())) {
+			retreatFromThreat(entity, creeper, 6.5);
+			return true;
+		}
+
+		entity.inventory().equipBestWeapon(entity);
+		double distSq = entity.distanceToSqr(closest);
+		if (distSq <= 10.24) {
 			entity.getNavigation().stop();
-			entity.brain().gaze().request(
-					GazeController.Priority.COMBAT,
-					closest.getX(), closest.getEyeY(), closest.getZ(), 8L, level.getGameTime());
+			long now = level.getGameTime();
+			boolean aimed = entity.brain().gaze().focusAndAim(
+					closest.getX(), closest.getEyeY(), closest.getZ(), 8L, now);
+			if (!aimed) {
+				return true;
+			}
 			entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
-			closest.hurtServer(level, level.damageSources().mobAttack(entity), 4.0f);
+			ItemStack weapon = entity.getMainHandItem();
+			float damage = Math.max(2.5f, ItemPolicy.weaponAttackDamage(weapon));
+			var damageSource = level.damageSources().mobAttack(entity);
+			boolean hit = closest.hurtServer(level, damageSource, damage);
+			if (hit && weapon.isDamageableItem()) {
+				weapon.hurtAndBreak(1, entity, EquipmentSlot.MAINHAND);
+			}
+			// Hit-and-run against Creepers: knock back strongly and step back immediately so it can't ignite!
+			if (closest instanceof Creeper) {
+				double dx = entity.getX() - closest.getX();
+				double dz = entity.getZ() - closest.getZ();
+				if (hit) {
+					closest.knockback(0.65, dx, dz, damageSource, damage);
+				}
+				retreatFromThreat(entity, closest, 3.8);
+			}
 		} else {
 			entity.clearLookTarget();
-			entity.getNavigation().moveTo(closest, 1.30);
+			entity.getNavigation().moveTo(closest, 1.15);
 		}
 		return true;
+	}
+
+	private static void retreatFromThreat(CompanionEntity entity, Mob threat, double retreatDistance) {
+		double dx = entity.getX() - threat.getX();
+		double dz = entity.getZ() - threat.getZ();
+		double horiz = Math.hypot(dx, dz);
+		if (horiz < 1e-3) {
+			dx = 1.0;
+			dz = 0.0;
+			horiz = 1.0;
+		}
+		double targetX = entity.getX() + (dx / horiz) * retreatDistance;
+		double targetZ = entity.getZ() + (dz / horiz) * retreatDistance;
+		entity.clearLookTarget();
+		entity.getNavigation().moveTo(targetX, entity.getY(), targetZ, 1.20);
 	}
 }

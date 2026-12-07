@@ -477,3 +477,13 @@
   - `CollectDropsNode`: обрабатывает `ARRIVED`, добавлен детектор простоя (`16` тиков, не срабатывает при спуске по собственному столбу `isStandingOnOwnScaffold`), `WAIT_FOR_FALL_TICKS = 10L`, мгновенный выход `SUCCESS` если больше нет дропов.
   - `BehaviorTreeRunner`: адаптивный 2-тиковый LOD (`10 Hz`) при активном приказе/просьбе рядом с владельцем; `ChopWoodTask` сразу переходит к доставке при достижении `targetCount`; `DepositOrOfferItemsNode` поворачивается к игроку по Look-Before-Act перед броском и сокращает паузу после броска до `6` тиков.
 - **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL` в 2m 50s** (-24 сек на прогоне!), **69 JUnit 5 тестов** (+1 в `CognitiveBrainTest`) + все живые сценарии MC 26.3, 0 ошибок мода.
+
+### Хотфикс #20: Безопасный бой с криперами (отскок/кайтинг), автоэкипировка оружия и мгновенная выдача брёвен
+- **Проблемы (по видео пользователя `00:15–00:17` и `00:23–00:26`):**
+  1. Друг агрил мирного крипера в стороне (даже при игроке в креативе), вставал вплотную и взрывался прямо в лицо, а также бил захардкоженным уроном `4.0f` без выбора меча/топора.
+  2. После рубки последнего бревна, даже когда все `targetCount` брёвен уже лежали в рюкзаке, `ChopWoodTask` запускал лишний цикл `CollectDropsNode` (~1.5–2 сек паузы).
+- **Фикс:**
+  - `WorldSituationSampler.shouldDefendAgainst`: не провоцирует мирных криперов дальше `4` блоков, если они ни на кого не нацелены и не шипят (особенно в креативе/спектаторе).
+  - `WorldInteractionService.assistOwnerAgainstHostiles`: при шипении крипера (`getSwellDir() > 0 || isIgnited()`) мгновенно отбегает на `6.5` блоков назад (сбивая взрыв); при ударе по криперу даёт отбрасывание `knockback(0.65, ...)` и сразу отступает; автоматически экипирует лучшее оружие из рюкзака (`InventoryComponent.equipBestWeapon` + `ItemPolicy.weaponAttackDamage` через `Attributes.ATTACK_DAMAGE`) и использует Look-Before-Act.
+  - `ChopWoodTask`: при уже собранной квоте брёвен (и не стоя на столбе) сразу переходит к `deliverDirectStep` (`ReturnToOwnerNode` → `DepositOrOfferItemsNode`) без паузы.
+- **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL`** (69 JUnit 5 тестов + полный живой прогон MC 26.3, 0 ошибок мода).

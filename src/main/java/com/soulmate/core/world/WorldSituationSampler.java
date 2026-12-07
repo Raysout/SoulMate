@@ -7,6 +7,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.phys.AABB;
@@ -53,7 +55,7 @@ public final class WorldSituationSampler {
 		float healthRatio = Math.max(0.0f, Math.min(1.0f, owner.getHealth() / maxHp));
 		OwnerActivity activity = classifyOwnerActivity(owner, healthRatio);
 
-		double nearestThreatDistSq = findThreatNearOwnerDistSq(level, owner);
+		double nearestThreatDistSq = findThreatNearOwnerDistSq(companion, level, owner);
 		boolean hostileNearOwner = nearestThreatDistSq <= OWNER_PROTECT_RADIUS_SQ;
 
 		return new WorldSituation(
@@ -89,7 +91,7 @@ public final class WorldSituationSampler {
 		return OwnerActivity.IDLE;
 	}
 
-	private static double findThreatNearOwnerDistSq(ServerLevel level, ServerPlayer owner) {
+	private static double findThreatNearOwnerDistSq(CompanionEntity companion, ServerLevel level, ServerPlayer owner) {
 		double bestDistSq = Double.MAX_VALUE;
 
 		// 1. Check direct recent attacker of the owner if still close enough to defend without suicidal chases
@@ -106,7 +108,7 @@ public final class WorldSituationSampler {
 		List<Monster> monsters = level.getEntitiesOfClass(
 				Monster.class,
 				box,
-				mob -> mob.isAlive() && !mob.isRemoved());
+				mob -> mob.isAlive() && !mob.isRemoved() && shouldDefendAgainst(companion, owner, mob));
 		for (int i = 0; i < monsters.size(); i++) {
 			Monster mob = monsters.get(i);
 			double dSq = mob.distanceToSqr(owner);
@@ -115,5 +117,22 @@ public final class WorldSituationSampler {
 			}
 		}
 		return bestDistSq;
+	}
+
+	/**
+	 * Do not proactively run out to provoke passive Creepers standing > 4 blocks away (especially when owner is
+	 * in Creative or the Creeper isn't targeting anyone), preventing unnecessary explosions near the player.
+	 */
+	public static boolean shouldDefendAgainst(CompanionEntity companion, ServerPlayer owner, Mob mob) {
+		if (mob instanceof Creeper creeper) {
+			boolean activelyThreatening = creeper.isIgnited()
+					|| creeper.getSwellDir() > 0
+					|| creeper.getTarget() == owner
+					|| creeper.getTarget() == companion;
+			if (!activelyThreatening && (owner.isCreative() || owner.isSpectator() || creeper.distanceToSqr(owner) > 16.0)) {
+				return false;
+			}
+		}
+		return true;
 	}
 }
