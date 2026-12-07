@@ -6,6 +6,7 @@ import com.soulmate.api.appearance.SkinSource;
 import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.api.bt.CompanionSensor;
+import com.soulmate.api.mind.UtilityImpulse;
 import com.soulmate.api.pathing.MovementRule;
 import com.soulmate.api.request.CompanionRequestHandler;
 import com.soulmate.api.tactical.CompanionReflex;
@@ -25,6 +26,7 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 	private final TacticalAdvisorRegistry tacticalAdvisors = new TacticalAdvisorRegistry();
 	private final ReflexRegistry reflexes = new ReflexRegistry();
 	private final MovementRuleRegistry movementRules = new MovementRuleRegistry();
+	private final UtilityImpulseRegistry utilityImpulses = new UtilityImpulseRegistry();
 
 	public static SoulMateRegistriesImpl instance() {
 		return INSTANCE;
@@ -80,6 +82,11 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 		movementRules.register(rule);
 	}
 
+	@Override
+	public void registerUtilityImpulse(UtilityImpulse impulse) {
+		utilityImpulses.register(impulse);
+	}
+
 	public BehaviorBranchRegistry behaviorBranches() {
 		return behaviorBranches;
 	}
@@ -118,5 +125,9 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 
 	public MovementRuleRegistry movementRules() {
 		return movementRules;
+	}
+
+	public UtilityImpulseRegistry utilityImpulses() {
+		return utilityImpulses;
 	}
 }

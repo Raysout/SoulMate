@@ -6,6 +6,7 @@ import com.soulmate.api.appearance.GenderProfile;
 import com.soulmate.api.appearance.SkinRef;
 import com.soulmate.api.appearance.VoiceEvent;
 import com.soulmate.api.event.SoulMateEvents;
+import com.soulmate.api.mind.MindState;
 import com.soulmate.core.audio.CompanionVoiceService;
 import com.soulmate.core.audio.CustomVoicePackLoader;
 import com.soulmate.core.component.ProfileComponent;
@@ -127,10 +128,10 @@ public final class WorldCompanionManager extends SavedData {
 
 		CompanionEntity companion;
 		if (record == null) {
-			companion = spawnNewGeneration(player, 1, ProfileComponent.DEFAULT_UNCONFIGURED);
+			companion = spawnNewGeneration(player, 1, ProfileComponent.DEFAULT_UNCONFIGURED, MindState.DEFAULT);
 		} else if (record.isRespawning()) {
 			if (gameTime >= record.respawnAtGameTime()) {
-				companion = spawnNewGeneration(player, record.generationId() + 1, record.profile());
+				companion = spawnNewGeneration(player, record.generationId() + 1, record.profile(), record.mindState());
 			} else {
 				int remaining = (int) Math.min(Integer.MAX_VALUE, record.respawnAtGameTime() - gameTime);
 				scheduleRespawn(playerUuid, remaining);
@@ -142,7 +143,7 @@ public final class WorldCompanionManager extends SavedData {
 				companion = loaded.get();
 				companion.applyProfile(record.profile());
 			} else {
-				companion = spawnNewGeneration(player, record.generationId() + 1, record.profile());
+				companion = spawnNewGeneration(player, record.generationId() + 1, record.profile(), record.mindState());
 			}
 		}
 
@@ -200,10 +201,10 @@ public final class WorldCompanionManager extends SavedData {
 		Vec3 safePos = findSafeSpawnPosition(player);
 
 		if (record == null) {
-			return spawnNewGeneration(player, 1, ProfileComponent.DEFAULT_UNCONFIGURED);
+			return spawnNewGeneration(player, 1, ProfileComponent.DEFAULT_UNCONFIGURED, MindState.DEFAULT);
 		}
 		if (record.isRespawning()) {
-			return spawnNewGeneration(player, record.generationId() + 1, record.profile());
+			return spawnNewGeneration(player, record.generationId() + 1, record.profile(), record.mindState());
 		}
 
 		Optional<CompanionEntity> loaded = findLoadedCompanion(server, playerUuid);
@@ -222,7 +223,7 @@ public final class WorldCompanionManager extends SavedData {
 			return companion;
 		}
 
-		return spawnNewGeneration(player, record.generationId() + 1, record.profile());
+		return spawnNewGeneration(player, record.generationId() + 1, record.profile(), record.mindState());
 	}
 
 	public void onCompanionDied(CompanionEntity companion, ServerLevel level) {
@@ -235,7 +236,10 @@ public final class WorldCompanionManager extends SavedData {
 			return;
 		}
 		long respawnAt = level.getServer().overworld().getGameTime() + RESPAWN_COOLDOWN_TICKS;
-		records.put(ownerUuid, existing.withProfile(companion.profile()).asRespawning(respawnAt));
+		records.put(ownerUuid, existing
+				.withProfile(companion.profile())
+				.withMindState(companion.mindState().snapshot())
+				.asRespawning(respawnAt));
 		setDirty();
 		scheduleRespawn(ownerUuid, RESPAWN_COOLDOWN_TICKS);
 	}
@@ -272,13 +276,15 @@ public final class WorldCompanionManager extends SavedData {
 		});
 	}
 
-	private CompanionEntity spawnNewGeneration(ServerPlayer player, int generationId, ProfileComponent profile) {
+	private CompanionEntity spawnNewGeneration(
+			ServerPlayer player, int generationId, ProfileComponent profile, MindState mindState) {
 		ServerLevel level = player.level();
 		Vec3 spawnPos = findSafeSpawnPosition(player);
 
 		CompanionEntity companion = new CompanionEntity(SoulMateEntities.COMPANION, level);
 		companion.bindToOwner(player.getUUID(), generationId);
 		companion.applyProfile(profile);
+		companion.mindState().apply(mindState);
 		companion.snapTo(spawnPos.x, spawnPos.y, spawnPos.z, player.getYRot(), 0.0f);
 
 		CompanionRecord record = new CompanionRecord(
@@ -288,7 +294,8 @@ public final class WorldCompanionManager extends SavedData {
 				Optional.of(GlobalPos.of(level.dimension(), BlockPos.containing(spawnPos))),
 				CompanionRecord.STATE_ALIVE,
 				0L,
-				profile);
+				profile,
+				mindState);
 		records.put(player.getUUID(), record);
 		setDirty();
 

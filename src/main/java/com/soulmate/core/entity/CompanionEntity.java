@@ -5,6 +5,8 @@ import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
 import com.soulmate.api.CompanionView;
 import com.soulmate.api.appearance.VoiceEvent;
 import com.soulmate.api.event.SoulMateEvents;
+import com.soulmate.api.mind.MemoryEvent;
+import com.soulmate.api.mind.MemoryEventType;
 import com.soulmate.api.request.ActiveRequest;
 import com.soulmate.api.request.CompanionRequestHandler;
 import com.soulmate.api.request.RequestContext;
@@ -17,6 +19,7 @@ import com.soulmate.core.brain.CompanionBrain;
 import com.soulmate.core.brain.GazeController;
 import com.soulmate.core.component.CompanionInventoryContainer;
 import com.soulmate.core.component.InventoryComponent;
+import com.soulmate.core.component.MindStateComponent;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.component.RequestQueueComponent;
 import com.soulmate.core.component.TaskQueueComponent;
@@ -64,6 +67,7 @@ public final class CompanionEntity extends PathfinderMob {
 	private static final String KEY_GENERATION_ID = "GenerationId";
 	private static final String KEY_PROFILE = "Profile";
 	private static final String KEY_INVENTORY = "Inventory";
+	private static final String KEY_MIND_STATE = "MindState";
 	private static final int POSITION_SYNC_INTERVAL_TICKS = 40;
 	private static final EntityDimensions SWIMMING_DIMENSIONS =
 			EntityDimensions.scalable(0.6f, 0.6f).withEyeHeight(0.4f);
@@ -72,6 +76,7 @@ public final class CompanionEntity extends PathfinderMob {
 	private int generationId = 1;
 	private ProfileComponent profile = ProfileComponent.DEFAULT_UNCONFIGURED;
 	private final InventoryComponent inventory = new InventoryComponent();
+	private final MindStateComponent mindState = new MindStateComponent();
 	private final TaskQueueComponent taskQueue = new TaskQueueComponent();
 	private final RequestQueueComponent requestQueue = new RequestQueueComponent();
 	private final CompanionBrain brain = new CompanionBrain(this);
@@ -127,6 +132,7 @@ public final class CompanionEntity extends PathfinderMob {
 	public int generationId() { return generationId; }
 	public ProfileComponent profile() { return profile; }
 	public InventoryComponent inventory() { return inventory; }
+	public MindStateComponent mindState() { return mindState; }
 	public TaskQueueComponent taskQueue() { return taskQueue; }
 	public RequestQueueComponent requestQueue() { return requestQueue; }
 	public CompanionBrain brain() { return brain; }
@@ -155,7 +161,7 @@ public final class CompanionEntity extends PathfinderMob {
 		taskQueue.replaceActive(instance);
 		SoulMateEvents.fireTaskStarted(view, instance);
 		CompanionVoiceService.play(this, VoiceEvent.AGREE);
-		view.notifyOwner("On it! Starting: " + def.displayName());
+		view.social().notifyOwnerLocalized("message.soulmate.order_started", def.displayName());
 		return true;
 	}
 
@@ -226,7 +232,7 @@ public final class CompanionEntity extends PathfinderMob {
 			brain.gaze().clearAll();
 		}
 		if (hadActive) {
-			view.notifyOwner("Order cancelled.");
+			view.social().notifyOwnerLocalized("message.soulmate.order_cancelled");
 		}
 		return hadActive;
 	}
@@ -318,6 +324,8 @@ public final class CompanionEntity extends PathfinderMob {
 		boolean hurt = super.hurtServer(level, damageSource, amount);
 		if (hurt && isAlive()) {
 			long now = level.getGameTime();
+			mindState.adjustMood(-0.05f);
+			brain.memory().record(MemoryEvent.of(MemoryEventType.COMPANION_HURT, damageSource.getMsgId(), now, 6));
 			if (now - lastHurtVoiceTick >= 20L) {
 				lastHurtVoiceTick = now;
 				CompanionVoiceService.play(this, VoiceEvent.HURT);
@@ -350,6 +358,7 @@ public final class CompanionEntity extends PathfinderMob {
 		output.putInt(KEY_GENERATION_ID, generationId);
 		output.store(KEY_PROFILE, ProfileComponent.CODEC, profile);
 		output.store(KEY_INVENTORY, InventoryComponent.LIST_CODEC, inventory.toList());
+		output.store(KEY_MIND_STATE, MindStateComponent.CODEC, mindState.snapshot());
 	}
 
 	@Override
@@ -359,5 +368,6 @@ public final class CompanionEntity extends PathfinderMob {
 		this.generationId = input.getIntOr(KEY_GENERATION_ID, 1);
 		input.read(KEY_PROFILE, ProfileComponent.CODEC).ifPresent(this::applyProfile);
 		input.read(KEY_INVENTORY, InventoryComponent.LIST_CODEC).ifPresent(inventory::loadFromList);
+		input.read(KEY_MIND_STATE, MindStateComponent.CODEC).ifPresent(mindState::apply);
 	}
 }

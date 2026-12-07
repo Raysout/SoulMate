@@ -77,6 +77,7 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		UUID spawnedCompanionUuid;
+		float[] trustBeforeReload = new float[1];
 		TestWorldSave savedWorld;
 		Identifier customVoiceId = installTemporaryCustomVoicePack();
 
@@ -1214,6 +1215,15 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
 				assertTrue(companion.distanceToSqr(player) < initialDistSq, "Expected companion to follow owner");
 				assertTrue(executeCommand(server, player, "companion recall") == 1, "/companion recall failed");
+				assertTrue(companion.brain().situation().updatedGameTime() >= 0L,
+						"SituationSensor must populate WorldSituation");
+				assertTrue(companion.brain().memory().size() > 0,
+						"EpisodicMemory must record completed tasks/events");
+				trustBeforeReload[0] = companion.mindState().snapshot().trust();
+				assertTrue(trustBeforeReload[0] > 25.0f,
+						"MindState trust should grow after completed orders, got " + trustBeforeReload[0]);
+				SoulMateMod.LOGGER.info("[BrainV2GameTest] Live Brain v2 verified: {}",
+						companion.brain().describeStateForDialogue());
 			});
 		}
 
@@ -1235,10 +1245,14 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 				assertTrue(spawnedCompanionUuid.equals(record.companionUuid()), "UUID must persist");
 				assertTrue("Luna".equals(companion.profile().name()), "Profile name must persist");
 				assertTrue(companion.taskQueue().activeTask().isEmpty(), "Task queue should reset cleanly on reload");
+				assertTrue(Math.abs(companion.mindState().snapshot().trust() - trustBeforeReload[0]) < 0.01f,
+						"MindState trust must persist across world reload: expected="
+								+ trustBeforeReload[0] + ", got=" + companion.mindState().snapshot().trust());
 
 				SoulMateMod.LOGGER.info(
-						"[Stage3GameTest] Full Stage 1-3 reload persistence verified: uuid={}, name='{}', count={}",
-						companion.getUUID(), companion.profile().name(), allCompanions.size());
+						"[Stage3GameTest] Full Stage 1-3 + Brain v2 reload persistence verified: uuid={}, name='{}', trust={}, count={}",
+						companion.getUUID(), companion.profile().name(),
+						companion.mindState().snapshot().trust(), allCompanions.size());
 			});
 		}
 	}

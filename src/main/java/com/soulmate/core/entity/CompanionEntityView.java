@@ -7,17 +7,30 @@ import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.bt.BudgetedScanCursor;
 import com.soulmate.api.bt.FoodTarget;
 import com.soulmate.api.event.SoulMateEvents;
+import com.soulmate.api.mind.EpisodicMemoryView;
+import com.soulmate.api.mind.MemoryEvent;
+import com.soulmate.api.mind.MemoryEventType;
+import com.soulmate.api.mind.MindState;
+import com.soulmate.api.mind.WorldSituation;
 import com.soulmate.api.pathing.PathStepStatus;
 import com.soulmate.api.request.ActiveRequest;
 import com.soulmate.api.tactical.TacticalContext;
 import com.soulmate.api.tactical.TacticalPlan;
 import com.soulmate.api.task.TaskInstance;
+import com.soulmate.api.view.BagControl;
+import com.soulmate.api.view.BodyControl;
+import com.soulmate.api.view.MindControl;
+import com.soulmate.api.view.MotorControl;
+import com.soulmate.api.view.OrderControl;
+import com.soulmate.api.view.SocialControl;
+import com.soulmate.api.view.WorldControl;
 import com.soulmate.core.audio.CompanionVoiceService;
 import com.soulmate.core.state.WorldCompanionManager;
 import com.soulmate.core.util.BudgetedBlockScanner;
 import com.soulmate.core.world.ReflexPerceptionService;
 import com.soulmate.core.world.WorldInteractionService;
 import com.soulmate.core.world.WorldPerceptionService;
+import com.soulmate.core.world.WorldSituationSampler;
 import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -25,6 +38,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.block.state.BlockState;
@@ -40,10 +54,32 @@ import java.util.UUID;
  */
 final class CompanionEntityView implements CompanionView {
 	private final CompanionEntity entity;
+	private final BodyControl bodyControl;
+	private final MotorControl motorControl;
+	private final WorldControl worldControl;
+	private final BagControl bagControl;
+	private final SocialControl socialControl;
+	private final MindControl mindControl;
+	private final OrderControl orderControl;
 
 	CompanionEntityView(CompanionEntity entity) {
 		this.entity = entity;
+		this.bodyControl = createBodyControl();
+		this.motorControl = CompanionView.super.motor();
+		this.worldControl = CompanionView.super.world();
+		this.bagControl = CompanionView.super.bag();
+		this.socialControl = CompanionView.super.social();
+		this.mindControl = createMindControl();
+		this.orderControl = CompanionView.super.orders();
 	}
+
+	@Override public BodyControl body() { return bodyControl; }
+	@Override public MotorControl motor() { return motorControl; }
+	@Override public WorldControl world() { return worldControl; }
+	@Override public BagControl bag() { return bagControl; }
+	@Override public SocialControl social() { return socialControl; }
+	@Override public MindControl mind() { return mindControl; }
+	@Override public OrderControl orders() { return orderControl; }
 
 	@Override public UUID companionUuid() { return entity.getUUID(); }
 	@Override public UUID ownerUuid() { return entity.ownerUuid(); }
@@ -394,6 +430,13 @@ final class CompanionEntityView implements CompanionView {
 	@Override
 	public void completeActiveTask(String summary) {
 		entity.taskQueue().completeActive(summary).ifPresent(done -> {
+			entity.mindState().adjustMood(0.08f);
+			entity.mindState().adjustTrust(1.0f);
+			entity.brain().memory().record(MemoryEvent.of(
+					MemoryEventType.TASK_COMPLETED,
+					done.taskId().getPath(),
+					entity.level().getGameTime(),
+					5));
 			SoulMateEvents.fireTaskCompleted(this, done);
 			playVoice(VoiceEvent.TASK_DONE);
 			if (summary != null && !summary.isBlank()) {
@@ -405,6 +448,12 @@ final class CompanionEntityView implements CompanionView {
 	@Override
 	public void failActiveTask(String reason) {
 		entity.taskQueue().failActive(reason).ifPresent(failed -> {
+			entity.mindState().adjustMood(-0.04f);
+			entity.brain().memory().record(MemoryEvent.of(
+					MemoryEventType.TASK_FAILED,
+					failed.taskId().getPath(),
+					entity.level().getGameTime(),
+					4));
 			SoulMateEvents.fireTaskFailed(this, failed);
 			playVoice(VoiceEvent.DECLINE);
 			if (reason != null && !reason.isBlank()) {
@@ -440,6 +489,15 @@ final class CompanionEntityView implements CompanionView {
 		ServerPlayer owner = resolveOwner();
 		if (owner != null && message != null && !message.isBlank()) {
 			owner.sendSystemMessage(Component.literal("[" + entity.profile().name() + "] " + message));
+		}
+	}
+
+	@Override
+	public void notifyOwnerLocalized(String translationKey, Object... args) {
+		ServerPlayer owner = resolveOwner();
+		if (owner != null && translationKey != null && !translationKey.isBlank()) {
+			owner.sendSystemMessage(Component.literal("[" + entity.profile().name() + "] ")
+					.append(Component.translatable(translationKey, args)));
 		}
 	}
 
@@ -529,6 +587,85 @@ final class CompanionEntityView implements CompanionView {
 	@Override
 	public void recordTacticalNote(String note) {
 		entity.navigationService().setLastTacticalNote(note);
+	}
+
+	@Override
+	public WorldSituation sampleWorldSituation() {
+		if (!(entity.level() instanceof ServerLevel level)) {
+			return WorldSituation.EMPTY;
+		}
+		return WorldSituationSampler.sample(entity, level, resolveOwner());
+	}
+
+	private BodyControl createBodyControl() {
+		BodyControl base = CompanionView.super.body();
+		return new BodyControl() {
+			@Override public double x() { return base.x(); }
+			@Override public double y() { return base.y(); }
+			@Override public double eyeY() { return base.eyeY(); }
+			@Override public double z() { return base.z(); }
+			@Override public int blockX() { return base.blockX(); }
+			@Override public int blockY() { return base.blockY(); }
+			@Override public int blockZ() { return base.blockZ(); }
+			@Override public float health() { return base.health(); }
+			@Override public float maxHealth() { return base.maxHealth(); }
+			@Override public boolean isInWater() { return base.isInWater(); }
+			@Override public void lookAt(double x, double y, double z) { base.lookAt(x, y, z); }
+			@Override public boolean focusWorldAction(double x, double y, double z) { return base.focusWorldAction(x, y, z); }
+			@Override public void swingHand() { base.swingHand(); }
+
+			@Override
+			public void setCrouching(boolean crouching) {
+				entity.setShiftKeyDown(crouching);
+				if (!entity.isInWater() && entity.getPose() != Pose.SWIMMING) {
+					entity.setPose(crouching ? Pose.CROUCHING : Pose.STANDING);
+				}
+			}
+		};
+	}
+
+	private MindControl createMindControl() {
+		return new MindControl() {
+			@Override
+			public WorldSituation situation() {
+				return entity.brain().situation();
+			}
+
+			@Override
+			public void updateSituation(WorldSituation situation) {
+				entity.brain().updateSituation(situation);
+			}
+
+			@Override
+			public MindState state() {
+				return entity.mindState().snapshot();
+			}
+
+			@Override
+			public void adjustMood(float delta) {
+				entity.mindState().adjustMood(delta);
+			}
+
+			@Override
+			public void adjustTrust(float delta) {
+				entity.mindState().adjustTrust(delta);
+			}
+
+			@Override
+			public void adjustEnergy(float delta) {
+				entity.mindState().adjustEnergy(delta);
+			}
+
+			@Override
+			public EpisodicMemoryView memory() {
+				return entity.brain().memory();
+			}
+
+			@Override
+			public void reportUtilityDebug(String summary) {
+				entity.brain().setUtilityDebugSummary(summary);
+			}
+		};
 	}
 
 	private ServerPlayer resolveOwner() {

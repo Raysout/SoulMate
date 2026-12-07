@@ -39,6 +39,8 @@ src/main/java/com/soulmate/
 │   ├── SoulMateRegistries.java           // Публичный фасад регистрации для ядра и сторонних аддонов
 │   ├── event/                            // SoulMateEvents (спавн, до/после задачи, XP, до/после ответа ИИ)
 │   ├── bt/                               // BtNode, BtStatus, BtContext, MemoryKey<T>, BehaviorBranch, CompanionSensor
+│   ├── mind/                             // WorldSituation, OwnerActivity, MindState, MemoryEvent, EpisodicMemoryView, ImpulseScore, UtilityImpulse
+│   ├── view/                             // Читабельные доменные суб-фасады CompanionView: Body/Motor/World/Bag/Social/Mind/OrderControl
 │   ├── pathing/                          // MoveStep, MovementRule (pluggable A* rules), PathCapabilities, TerrainView
 │   ├── tactical/                         // TacticalAdvisor, TacticalContext, TacticalPlan (BtNode), CompanionReflex
 │   ├── skill/                            // SkillModifierQuery (Stage 5 seam), SkillDefinition, SkillEffect
@@ -48,15 +50,16 @@ src/main/java/com/soulmate/
 │   ├── dialogue/                         // DialogueProvider, DialogueContext, DialogueResponse, ActionIntent
 │   └── appearance/                       // GenderProfile, VoicePack, SkinSource
 ├── core/                                 // Ядро и персистентность
-│   ├── brain/                            // CompanionBrain (единый 4-слойный оркестратор), GazeController (стек приоритетов взгляда)
+│   ├── brain/                            // CompanionBrain (единый когнитивный оркестратор v2), GazeController (стек приоритетов взгляда + Look-Before-Act)
 │   ├── entity/                           // CompanionEntity (ТОНКАЯ сущность), CompanionEntityView, SoulMateEntities
-│   ├── state/                            // WorldCompanionManager (Player UUID -> CompanionRecord{UUID, GlobalPos, state})
-│   ├── component/                        // ProfileComponent, InventoryComponent, ItemPolicy, TaskQueueComponent, RequestQueueComponent
+│   ├── state/                            // WorldCompanionManager (Player UUID -> CompanionRecord{UUID, GlobalPos, profile, mindState})
+│   ├── component/                        // ProfileComponent, MindStateComponent, InventoryComponent, ItemPolicy, TaskQueueComponent, RequestQueueComponent
 │   ├── pathing/                          // CompanionNavigationService, CompanionSwimController, AStarPathExecutor, Travel/DoorGate/TerrainActionStepHandler, ScaffoldTracker, PathDebugRenderer
-│   ├── world/                            // WorldPerceptionService, WorldInteractionService, ReflexPerceptionService
+│   ├── world/                            // WorldPerceptionService, WorldInteractionService, ReflexPerceptionService, WorldSituationSampler
 │   └── util/                             // BudgetedBlockScanner, ServerTaskScheduler, SoulMateTags
-├── ai/                                   // Мозг на Дереве Поведения + модульный 3D A* + тактики + рефлексы
-│   ├── pathing/                          // AStarPathfinder, TerrainAnalyzer, PathCosts + rules/ (5 MovementRule)
+├── ai/                                   // Гибридный Когнитивный Мозг v2: BT + Utility AI + 3D A* + тактики + рефлексы
+│   ├── mind/                             // Pure-Java когнитивное ядро: EpisodicMemory, UtilityDirector, UtilityBranchNode + impulse/ (ProtectOwner, Follow, AmbientIdle)
+│   ├── pathing/                          // AStarPathfinder (NodeMinHeap + 1.5ms budget), TerrainAnalyzer, PathCosts + rules/ (5 MovementRule)
 │   ├── tactical/                         // GatherScaffoldBlocksAdvisor, GatherScaffoldActionNode
 │   ├── reflex/                           // ExtinguishFireReflex, YieldToBuilderReflex, EscapeEnclosureReflex
 │   ├── bt/
@@ -73,6 +76,7 @@ src/main/java/com/soulmate/
 │   ├── RequestHandlerRegistry.java       // Реестр сценариев функции «Попросить»
 │   ├── TacticalAdvisorRegistry.java      // Приоритетный реестр тактических советников (возвращают исполняемый BtNode)
 │   ├── ReflexRegistry.java               // Приоритетный реестр проактивных рефлексов (ReflexBranchNode, priority 80)
+│   ├── UtilityImpulseRegistry.java       // Реестр автономных Utility-импульсов (UtilityBranchNode, priority 400)
 │   ├── MovementRuleRegistry.java         // Приоритетный реестр правил 3D A* (zero-allocation array cache)
 │   ├── SkillRegistry.java                // Data-driven реестр навыков (data/<namespace>/soulmate/skills/) + SkillEffect
 │   ├── GenderProfileRegistry.java        // Реестр полов и привязанных VoicePack
@@ -121,11 +125,11 @@ src/client/java/com/soulmate/client/      // Строго клиентский �
 
 | Приоритет | Ветка | Назначение |
 |---:|---|---|
+| **80** | Проактивные рефлексы (`ReflexBranchNode`) | Мгновенные рефлексы из `ReflexRegistry` (тушение огня, шаг в сторону при стройке владельца, выход из ямы). |
 | **100** | Самосохранение (`Survival`) | Уклонение от лавы/утопления, поедание еды при низком HP, телепорт/возврат к игроку при критической дистанции. |
-| **200** | Срочный запрос (`ActiveRequest`) | Обработка активного запроса «Попросить» (подойти, передать предмет, проиграть эмоцию/звук). |
+| **200** | Срочный запрос (`ActiveRequest`) | Обработка активного запроса «Попросить» (подойти, передать предмет, прикрыть). |
 | **300** | Активный приказ (`ActiveTask`) | Динамически запускает BT-поддерево из `CompanionTaskRegistry.buildSubtree(activeTask)`. |
-| **400** | Сопровождение (`FollowOwner`) | Держится на комфортной дистанции от игрока, не толкает и не мешает строить. |
-| **500** | Живой Idle (`AmbientBehavior`) | Осматривается, смотрит на игрока, реагирует на время суток/погоду/окружение. |
+| **400** | Когнитивная автономия (`UtilityBranchNode`) | `UtilityDirector` оценивает все импульсы из `UtilityImpulseRegistry` (`0.0..1.0` + гистерезис + `minCommit` + кулдауны): защита владельца (`≤ 8` блоков), сопровождение, спокойное ожидание и любые будущие привычки/реакции. |
 
 ---
 
@@ -205,20 +209,16 @@ src/client/java/com/soulmate/client/      // Строго клиентский �
   - Pure-Java ядро: `PathCosts`, `TerrainAnalyzer` (анализ 2-блочного роста, углов, обрывов ≤ 3, опасностей, дверей/калиток/кнопок/рычагов, мостов, столбов, проламывания), `AStarPathfinder` + `BudgetedJob` (64 узла/серверный тик, 3D Octile-эвристика, `long`-упаковка координат).
   - Интеграция в ядро: `MinecraftTerrainView` (кэш + `MutableBlockPos`), `AStarPathExecutor` (плавное 20 Hz исполнение, авто-закрытие дверей/калиток/рычагов за собой), `CompanionNavigationService` (основная навигация для `MoveToPosNode`, `FollowOwnerNode`, `ReturnToOwnerNode`, `FindFoodTask`, диагностика в `/companion debug` и частицы `/companion pathdebug`).
 - **Реестр `BehaviorBranchRegistry`:**
+  - `soulmate:reflex` (приоритет `80`, `ReflexBranchNode`)
   - `soulmate:survival` (приоритет `100`, `SurvivalNode`)
   - `soulmate:active_request` (приоритет `200`, `ActiveRequestBranchNode`)
   - `soulmate:active_task` (приоритет `300`, `ActiveTaskBranchNode`)
-  - `soulmate:follow_owner` (приоритет `400`, `FollowOwnerNode`)
-  - `soulmate:idle_look_around` (приоритет `500`, `IdleLookAroundNode`)
-- **Реестр `CompanionTaskRegistry` (единый источник правды для BT + UI + Skills + AI Tool Schema):**
-  - `soulmate:chop_wood` (`ChopWoodTask`, анти-грифинг по `#minecraft:logs` + естественная листва)
-  - `soulmate:find_food` (`FindFoodTask`, приоритеты: выпавшая еда → спелые культуры с посадкой → дикие животные без заборов/имени)
-  - `soulmate:mine_blocks` (`MineBlocksTask`, блок или `#тег` + проверка тира инструмента)
-- **Реестр `RequestHandlerRegistry` (система мягких просьб «Попросить» для UI + BT + AI Tool Schema):**
-  - `soulmate:ask_for_item` (`AskForItemRequest` — делится предметом/едой из инвентаря Друга или вежливо отказывает с подсказкой)
-  - `soulmate:ask_for_help` (`AskForHelpRequest` — срочно подбегает на приоритете `200` и прикрывает владельца от врагов)
-  - `soulmate:ask_to_gather` (`AskToGatherRequest` — вежливый мост `Request -> TaskQueue`)
-- **Реестр `SensorRegistry`:** `soulmate:owner_sensor` (интервал `4` тика, `OwnerSensor`).
+  - `soulmate:utility_autonomy` (приоритет `400`, `UtilityBranchNode` → `UtilityDirector`)
+- **Реестр `UtilityImpulseRegistry` (подключаемые автономные привычки и реакции без правки ядра):**
+  - `soulmate:protect_owner` (`ProtectOwnerImpulse`, строгий защитный радиус `≤ 8` блоков вокруг владельца)
+  - `soulmate:follow_owner` (`CompanionFollowImpulse`)
+  - `soulmate:ambient_idle` (`AmbientIdleImpulse`)
+- **Реестр `SensorRegistry`:** `soulmate:owner_sensor` (интервал `4` тика, `OwnerSensor`), `soulmate:situation_sensor` (интервал `10` тиков, `SituationSensor` → `WorldSituation` + `EpisodicMemory`).
 - **Реестр `GenderProfileRegistry`:** `soulmate:male` (WIDE), `soulmate:female` (SLIM, `femaleModel=true`).
 - **Реестр `VoicePackRegistry`:** встроенные `soulmate:voice_male_default` / `soulmate:voice_female_default` + авто-сканирование пользовательских паков в `config/soulmate/voices/<pack_id>/`.
 - **Реестр `SkinSourceRegistry`:** `soulmate:preset`, `soulmate:file` (валидируемый PNG ≤ 24 КБ по SHA-256), `soulmate:player`.

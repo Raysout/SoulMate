@@ -3,10 +3,12 @@ package com.soulmate.core;
 import com.soulmate.SoulMateMod;
 import com.soulmate.ai.bt.leaf.ActiveRequestBranchNode;
 import com.soulmate.ai.bt.leaf.ActiveTaskBranchNode;
-import com.soulmate.ai.bt.leaf.FollowOwnerNode;
-import com.soulmate.ai.bt.leaf.IdleLookAroundNode;
 import com.soulmate.ai.bt.leaf.ReflexBranchNode;
 import com.soulmate.ai.bt.leaf.SurvivalNode;
+import com.soulmate.ai.mind.UtilityBranchNode;
+import com.soulmate.ai.mind.impulse.AmbientIdleImpulse;
+import com.soulmate.ai.mind.impulse.CompanionFollowImpulse;
+import com.soulmate.ai.mind.impulse.ProtectOwnerImpulse;
 import com.soulmate.ai.pathing.rules.DoorAndGateRule;
 import com.soulmate.ai.pathing.rules.FluidAndClimbRule;
 import com.soulmate.ai.pathing.rules.TerrainModifyRule;
@@ -16,6 +18,7 @@ import com.soulmate.ai.reflex.EscapeEnclosureReflex;
 import com.soulmate.ai.reflex.ExtinguishFireReflex;
 import com.soulmate.ai.reflex.YieldToBuilderReflex;
 import com.soulmate.ai.sensor.OwnerSensor;
+import com.soulmate.ai.sensor.SituationSensor;
 import com.soulmate.ai.tactical.GatherScaffoldBlocksAdvisor;
 import com.soulmate.api.SoulMateAddon;
 import com.soulmate.api.SoulMateRegistries;
@@ -43,12 +46,12 @@ public final class SoulMateCoreAddon implements SoulMateAddon {
 	public static final int PRIORITY_SURVIVAL = 100;
 	public static final int PRIORITY_ACTIVE_REQUEST = 200;
 	public static final int PRIORITY_ACTIVE_TASK = 300;
-	public static final int PRIORITY_FOLLOW_OWNER = 400;
-	public static final int PRIORITY_IDLE = 500;
+	public static final int PRIORITY_UTILITY_AUTONOMY = 400;
 
 	@Override
 	public void register(SoulMateRegistries registries) {
 		registries.registerSensor(new OwnerSensor());
+		registries.registerSensor(new SituationSensor());
 
 		registries.registerBehaviorBranch(
 				new BehaviorBranch(
@@ -65,9 +68,15 @@ public final class SoulMateCoreAddon implements SoulMateAddon {
 						PRIORITY_ACTIVE_TASK,
 						() -> new ActiveTaskBranchNode(SoulMateRegistriesImpl.instance().tasks())));
 		registries.registerBehaviorBranch(
-				new BehaviorBranch(SoulMateMod.id("follow_owner"), PRIORITY_FOLLOW_OWNER, FollowOwnerNode::new));
-		registries.registerBehaviorBranch(
-				new BehaviorBranch(SoulMateMod.id("idle_look_around"), PRIORITY_IDLE, IdleLookAroundNode::new));
+				new BehaviorBranch(
+						SoulMateMod.id("utility_autonomy"),
+						PRIORITY_UTILITY_AUTONOMY,
+						() -> new UtilityBranchNode(SoulMateRegistriesImpl.instance().utilityImpulses())));
+
+		// Core autonomous utility impulses (add new habits, reactions, or social behaviors here without editing the core)
+		registries.registerUtilityImpulse(new ProtectOwnerImpulse());
+		registries.registerUtilityImpulse(new CompanionFollowImpulse());
+		registries.registerUtilityImpulse(new AmbientIdleImpulse());
 
 		// Reference orders (single source of truth for BT, UI, Skills, and AI Tool Schema)
 		registries.registerTask(ChopWoodTask.definition());

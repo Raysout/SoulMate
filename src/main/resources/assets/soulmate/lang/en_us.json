@@ -29,5 +29,7 @@
   "subtitles.soulmate.voice.agree": "Companion agrees",
   "subtitles.soulmate.voice.task_done": "Companion finished a task",
   "subtitles.soulmate.voice.decline": "Companion declines",
-  "subtitles.soulmate.voice.hurt": "Companion hurt"
+  "subtitles.soulmate.voice.hurt": "Companion hurt",
+  "message.soulmate.order_started": "On it! Starting: %s",
+  "message.soulmate.order_cancelled": "Order cancelled."
 }

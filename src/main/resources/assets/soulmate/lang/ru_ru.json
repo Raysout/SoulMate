@@ -29,5 +29,7 @@
   "subtitles.soulmate.voice.agree": "Друг соглашается",
   "subtitles.soulmate.voice.task_done": "Друг выполнил задачу",
   "subtitles.soulmate.voice.decline": "Друг отказывается",
-  "subtitles.soulmate.voice.hurt": "Друг получил урон"
+  "subtitles.soulmate.voice.hurt": "Друг получил урон",
+  "message.soulmate.order_started": "Принято! Начинаю: %s",
+  "message.soulmate.order_cancelled": "Приказ отменён."
 }

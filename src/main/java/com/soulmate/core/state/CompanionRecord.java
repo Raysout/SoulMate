@@ -2,6 +2,8 @@ package com.soulmate.core.state;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import com.soulmate.api.mind.MindState;
+import com.soulmate.core.component.MindStateComponent;
 import com.soulmate.core.component.ProfileComponent;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.UUIDUtil;
@@ -16,7 +18,8 @@ public record CompanionRecord(
 		Optional<GlobalPos> lastPos,
 		String state,
 		long respawnAtGameTime,
-		ProfileComponent profile) {
+		ProfileComponent profile,
+		MindState mindState) {
 
 	public static final String STATE_ALIVE = "ALIVE";
 	public static final String STATE_RESPAWNING = "RESPAWNING";
@@ -29,7 +32,9 @@ public record CompanionRecord(
 			Codec.STRING.fieldOf("state").forGetter(CompanionRecord::state),
 			Codec.LONG.fieldOf("respawn_at_game_time").forGetter(CompanionRecord::respawnAtGameTime),
 			ProfileComponent.CODEC.optionalFieldOf("profile", ProfileComponent.DEFAULT_UNCONFIGURED)
-					.forGetter(CompanionRecord::profile)
+					.forGetter(CompanionRecord::profile),
+			MindStateComponent.CODEC.optionalFieldOf("mind_state", MindState.DEFAULT)
+					.forGetter(CompanionRecord::mindState)
 	).apply(instance, CompanionRecord::new));
 
 	public boolean isRespawning() {
@@ -38,12 +43,17 @@ public record CompanionRecord(
 
 	public CompanionRecord withLastPos(GlobalPos pos) {
 		return new CompanionRecord(
-				playerUuid, companionUuid, generationId, Optional.of(pos), state, respawnAtGameTime, profile);
+				playerUuid, companionUuid, generationId, Optional.of(pos), state, respawnAtGameTime, profile, mindState);
 	}
 
 	public CompanionRecord withProfile(ProfileComponent updatedProfile) {
 		return new CompanionRecord(
-				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime, updatedProfile);
+				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime, updatedProfile, mindState);
+	}
+
+	public CompanionRecord withMindState(MindState updatedMind) {
+		return new CompanionRecord(
+				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime, profile, updatedMind);
 	}
 
 	public CompanionRecord asRespawning(long respawnAtGameTime) {
@@ -54,6 +64,7 @@ public record CompanionRecord(
 				lastPos,
 				STATE_RESPAWNING,
 				respawnAtGameTime,
-				profile);
+				profile,
+				mindState);
 	}
 }

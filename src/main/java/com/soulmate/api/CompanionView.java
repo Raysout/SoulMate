@@ -4,10 +4,18 @@ import com.soulmate.api.appearance.VoiceEvent;
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.bt.BudgetedScanCursor;
 import com.soulmate.api.bt.FoodTarget;
+import com.soulmate.api.mind.WorldSituation;
 import com.soulmate.api.pathing.PathStepStatus;
 import com.soulmate.api.request.ActiveRequest;
 import com.soulmate.api.tactical.TacticalPlan;
 import com.soulmate.api.task.TaskInstance;
+import com.soulmate.api.view.BagControl;
+import com.soulmate.api.view.BodyControl;
+import com.soulmate.api.view.MindControl;
+import com.soulmate.api.view.MotorControl;
+import com.soulmate.api.view.OrderControl;
+import com.soulmate.api.view.SocialControl;
+import com.soulmate.api.view.WorldControl;
 import net.minecraft.resources.Identifier;
 
 import java.util.List;
@@ -170,6 +178,10 @@ public interface CompanionView {
 
 	void notifyOwner(String message);
 
+	default void notifyOwnerLocalized(String translationKey, Object... args) {
+		notifyOwner(translationKey);
+	}
+
 	void playVoice(VoiceEvent event);
 
 	// Tactical mini-brain & scaffolding support (defaults keep unit-test mocks lightweight)
@@ -220,5 +232,119 @@ public interface CompanionView {
 	}
 
 	default void recordTacticalNote(String note) {
+	}
+
+	/**
+	 * Captures a fresh {@link WorldSituation} snapshot from the live world for {@code SituationSensor}.
+	 */
+	default WorldSituation sampleWorldSituation() {
+		return WorldSituation.EMPTY;
+	}
+
+	// Clean domain sub-views (preferred entry points for new impulses, tasks, and addons)
+	default BodyControl body() {
+		CompanionView self = this;
+		return new BodyControl() {
+			@Override public double x() { return self.x(); }
+			@Override public double y() { return self.y(); }
+			@Override public double eyeY() { return self.eyeY(); }
+			@Override public double z() { return self.z(); }
+			@Override public int blockX() { return self.blockX(); }
+			@Override public int blockY() { return self.blockY(); }
+			@Override public int blockZ() { return self.blockZ(); }
+			@Override public float health() { return self.health(); }
+			@Override public float maxHealth() { return self.maxHealth(); }
+			@Override public boolean isInWater() { return self.isInWater(); }
+			@Override public void lookAt(double x, double y, double z) { self.lookAt(x, y, z); }
+			@Override public boolean focusWorldAction(double x, double y, double z) { return self.focusWorldAction(x, y, z); }
+			@Override public void swingHand() { self.swingHand(); }
+		};
+	}
+
+	default MotorControl motor() {
+		CompanionView self = this;
+		return new MotorControl() {
+			@Override public boolean navigateToOwner(double speedModifier) { return self.navigateToOwner(speedModifier); }
+			@Override public PathStepStatus stepToBlock(
+					int x, int y, int z, double reachDistance, double speedModifier,
+					boolean requireLineOfSight, boolean allowThroughLeaves, boolean allowModifyTerrain) {
+				return self.stepAStarToBlock(x, y, z, reachDistance, speedModifier,
+						requireLineOfSight, allowThroughLeaves, allowModifyTerrain);
+			}
+			@Override public void stop() { self.stopNavigation(); }
+			@Override public boolean isNavigating() { return self.isNavigating(); }
+			@Override public boolean teleportNearOwner() { return self.teleportNearOwner(); }
+		};
+	}
+
+	default WorldControl world() {
+		CompanionView self = this;
+		return new WorldControl() {
+			@Override public boolean canHarvestBlock(int x, int y, int z) { return self.canHarvestBlock(x, y, z); }
+			@Override public float destroyProgressPerTick(int x, int y, int z) { return self.destroyProgressPerTick(x, y, z); }
+			@Override public void showBreakStage(int x, int y, int z, int stage) { self.showBreakStage(x, y, z, stage); }
+			@Override public boolean breakBlockWithDrops(int x, int y, int z) { return self.breakBlockWithDrops(x, y, z); }
+			@Override public boolean isBlockAirOrReplaceable(int x, int y, int z) { return self.isBlockAirOrReplaceable(x, y, z); }
+			@Override public boolean hasLineOfSightToBlock(int x, int y, int z, boolean allowThroughLeaves) {
+				return self.hasLineOfSightToBlock(x, y, z, allowThroughLeaves);
+			}
+			@Override public boolean harvestRipeCropAndReplant(int x, int y, int z) { return self.harvestRipeCropAndReplant(x, y, z); }
+			@Override public boolean huntWildFoodTarget(int entityId) { return self.huntWildFoodTarget(entityId); }
+		};
+	}
+
+	default BagControl bag() {
+		CompanionView self = this;
+		return new BagControl() {
+			@Override public boolean equipBestToolFor(int x, int y, int z) { return self.equipBestToolFor(x, y, z); }
+			@Override public int pickupNearbyItems(double radius) { return self.pickupNearbyItems(radius); }
+			@Override public int offerCollectedItemsToOwner(int maxStacks) { return self.offerCollectedItemsToOwner(maxStacks); }
+			@Override public int transferMatchingItemsToOwner(String itemOrTagSpec, int maxCount) {
+				return self.transferMatchingItemsToOwner(itemOrTagSpec, maxCount);
+			}
+			@Override public int itemCount() { return self.inventoryItemCount(); }
+			@Override public int edibleCount() { return self.edibleItemCount(); }
+			@Override public int placeableBlockCount() { return self.countPlaceableBlocks(); }
+			@Override public boolean tryEatFood() { return self.tryEatFood(); }
+		};
+	}
+
+	default SocialControl social() {
+		CompanionView self = this;
+		return new SocialControl() {
+			@Override public boolean isOwnerOnline() { return self.isOwnerOnline(); }
+			@Override public boolean isOwnerInSameDimension() { return self.isOwnerInSameDimension(); }
+			@Override public boolean isOwnerInWater() { return self.isOwnerInWater(); }
+			@Override public double ownerX() { return self.ownerX(); }
+			@Override public double ownerY() { return self.ownerY(); }
+			@Override public double ownerZ() { return self.ownerZ(); }
+			@Override public double ownerEyeY() { return self.ownerEyeY(); }
+			@Override public double distanceToOwnerSq() { return self.distanceToOwnerSq(); }
+			@Override public void notifyOwner(String message) { self.notifyOwner(message); }
+			@Override public void notifyOwnerLocalized(String translationKey, Object... args) {
+				self.notifyOwnerLocalized(translationKey, args);
+			}
+			@Override public void playVoice(VoiceEvent event) { self.playVoice(event); }
+			@Override public boolean assistOwnerAgainstHostiles(double radius) { return self.assistOwnerAgainstHostiles(radius); }
+		};
+	}
+
+	default MindControl mind() {
+		return MindControl.NOOP;
+	}
+
+	default OrderControl orders() {
+		CompanionView self = this;
+		return new OrderControl() {
+			@Override public Optional<TaskInstance> activeTask() { return self.activeTask(); }
+			@Override public boolean enqueueOrder(Identifier taskId, Map<String, String> params) {
+				return self.enqueueOrder(taskId, params);
+			}
+			@Override public void completeActiveTask(String summary) { self.completeActiveTask(summary); }
+			@Override public void failActiveTask(String reason) { self.failActiveTask(reason); }
+			@Override public Optional<ActiveRequest> activeRequest() { return self.activeRequest(); }
+			@Override public void completeActiveRequest(String summary) { self.completeActiveRequest(summary); }
+			@Override public void failActiveRequest(String reason) { self.failActiveRequest(reason); }
+		};
 	}
 }

@@ -451,3 +451,17 @@
 - **Проверка:**
   - JUnit 5: **62 теста** (+2 в `AStarPathfinderTest`: `gazeAlignmentRejectsBlocksBehindBackAndAcceptsFacingOrUnderfootBlocks` и `indexedHeapDecreaseKeyAndTimeSlicedStepRespectBudget`) — **`BUILD SUCCESSFUL`**.
   - Полный живой прогон Minecraft 26.3 (`.\gradlew.bat build runClientGameTest --no-daemon`): **`BUILD SUCCESSFUL`** (3m 14s, пройдены Stage 1–4, `FenceGate`, `IronDoor+Lever`, ямы 1–2 блока, `PILLAR_UP` из бедроковой ямы, `+`-перекрёсток, 7-блочная берёза, `DESCEND_BREAK`, рефлексы, `SwimGameTest`, перезагрузка мира, 0 ошибок мода).
+
+### Рефакторинг архитектуры «Мозг v2» — Гибридный Когнитивный Мозг (Читабельность и Расширяемость)
+- **Чистый pure-Java когнитивный слой (`com.soulmate.api.mind.*` + `com.soulmate.ai.mind.*`):**
+  - `WorldSituation` + `OwnerActivity` + `SituationSensor` (10 тиков, через нативный `level.isDarkOutside()` в MC 26.3 и `WorldSituationSampler`) — единый иммутабельный снимок мира для всех будущих реакций и диалогов.
+  - `EpisodicMemory` (`EpisodicMemoryView`, 16 событий, дедупликация в окне 40 тиков) — фиксирует перемены погоды/ночи, урон владельца/Друга, выполненные/проваленные задачи и защиту владельца.
+  - `MindState` + `MindStateComponent` (`mood`, `trust`, `energy`) — персистентное (`Codec`) состояние, сохраняется в NBT `CompanionEntity` и `CompanionRecord` (переживает перезаход и возрождение).
+  - `UtilityImpulse` + `ImpulseScore` + `UtilityImpulseRegistry` (`SoulMateRegistries.registerUtilityImpulse`) + `UtilityDirector` (гистерезис `+0.15`, `minCommitTicks`, экстренное прерывание `≥ 0.85`, пер-импульсные кулдауны, Top-3 телеметрия) + `UtilityBranchNode` (приоритет `400`, заменил жёсткие ветки `400/500`).
+  - Базовые импульсы через `SoulMateCoreAddon`: `ProtectOwnerImpulse` (автономная защита строго в радиусе `≤ 8` блоков от владельца, без погонь в пещеры), `CompanionFollowImpulse`, `AmbientIdleImpulse`.
+- **Декомпозиция `CompanionView` на читабельные доменные суб-фасады (`com.soulmate.api.view.*`):**
+  - `body()` (`BodyControl`, включая `setCrouching`), `motor()` (`MotorControl`), `world()` (`WorldControl`), `bag()` (`BagControl`), `social()` (`SocialControl`, включая локализуемые `notifyOwnerLocalized` через `Component.translatable`), `mind()` (`MindControl`), `orders()` (`OrderControl`) — 100% обратная совместимость, 0 аллокаций в `CompanionEntityView`.
+  - Локализация (`en_us.json` + `ru_ru.json`): добавлены `message.soulmate.order_started` и `message.soulmate.order_cancelled`, подключены в `CompanionEntity`.
+- **Проверка:**
+  - JUnit 5: **68 тестов** (+6 в `CognitiveBrainTest`) — **`BUILD SUCCESSFUL`**.
+  - Полный живой прогон Minecraft 26.3 (`.\gradlew.bat build runClientGameTest --no-daemon`): **`BUILD SUCCESSFUL`** (3m 4s, 0 ошибок мода) — подтверждены `[BrainV2GameTest]` (`branch=soulmate:utility_autonomy`, `mood=0.65`, `trust=33.0`, живая `recentMemory`, и сохранение `trust=33.0` через перезаход в мир).

@@ -111,6 +111,70 @@ public final class AskStatusRequest implements CompanionRequestHandler {
 
 ---
 
+## 2.5. Как добавить новую автономную привычку, реакцию на мир или взаимодействие (`UtilityImpulse`) за 3 минуты
+
+В **Мозге v2** всё свободное поведение Друга управляется через `UtilityImpulseRegistry` + `UtilityDirector` (приоритет `400`).
+Чтобы добавить новую реакцию (например, укрытие от дождя, приветствие при `Shift`, любопытство к костру или социальную реплику), **не нужно править ни `CompanionBrain`, ни BT-дерево, ни 3D A***:
+
+1. Создай 1 класс, реализующий `com.soulmate.api.mind.UtilityImpulse`.
+2. Используй читабельные суб-фасады `ctx.companion().body()`, `motor()`, `world()`, `bag()`, `social()`, `mind()`, `orders()`.
+3. Для локализуемых реплик используй `ctx.companion().social().notifyOwnerLocalized("message.myaddon.key")` + ключи в `assets/<ns>/lang/ru_ru.json` и `en_us.json`.
+
+```java
+package com.example.myaddon;
+
+import com.soulmate.api.bt.BtContext;
+import com.soulmate.api.bt.BtNode;
+import com.soulmate.api.bt.BtStatus;
+import com.soulmate.api.mind.EpisodicMemoryView;
+import com.soulmate.api.mind.ImpulseScore;
+import com.soulmate.api.mind.MindState;
+import com.soulmate.api.mind.OwnerActivity;
+import com.soulmate.api.mind.UtilityImpulse;
+import com.soulmate.api.mind.WorldSituation;
+import net.minecraft.resources.Identifier;
+
+public final class GreetOnCrouchImpulse implements UtilityImpulse {
+	public static final Identifier ID = Identifier.fromNamespaceAndPath("myaddon", "greet_crouch");
+
+	@Override public Identifier id() { return ID; }
+
+	@Override
+	public ImpulseScore evaluate(BtContext ctx, WorldSituation sit, MindState mind, EpisodicMemoryView mem) {
+		if (sit.ownerPresent() && sit.ownerActivity() == OwnerActivity.CROUCHING && sit.ownerDistanceSq() <= 25.0) {
+			// score=0.78, minCommit=15 тиков, cooldown=100 тиков
+			return ImpulseScore.of(0.78, 15, 100, "owner_crouch_greeting");
+		}
+		return ImpulseScore.NONE;
+	}
+
+	@Override
+	public BtNode createNode(BtContext ctx) {
+		return new BtNode() {
+			@Override
+			public BtStatus tick(BtContext c) {
+				var body = c.companion().body();
+				var social = c.companion().social();
+				body.lookAt(social.ownerX(), social.ownerEyeY(), social.ownerZ());
+				body.setCrouching(true);
+				body.swingHand();
+				c.companion().mind().adjustTrust(0.5f);
+				return BtStatus.SUCCESS;
+			}
+
+			@Override
+			public void onStop(BtContext c) {
+				c.companion().body().setCrouching(false);
+			}
+		};
+	}
+}
+```
+
+Регистрация — одна строка: `registries.registerUtilityImpulse(new GreetOnCrouchImpulse());` (в `SoulMateCoreAddon` или в твоём аддоне `SoulMateAddon`).
+
+---
+
 ## 3. Как добавить свои голоса (без кода и без модов)
 
 1. Открой папку `config/soulmate/voices/` в директории игры.
@@ -150,6 +214,10 @@ public final class AskStatusRequest implements CompanionRequestHandler {
            registries.registerTask(GatherLootTask.definition());
            registries.registerRequestHandler(new AskStatusRequest());
            // Можно также регистрировать:
+           // registries.registerUtilityImpulse(new GreetOnCrouchImpulse());
+           // registries.registerReflex(new MyReflex());
+           // registries.registerTacticalAdvisor(new MyAdvisor());
+           // registries.registerMovementRule(new MyAStarRule());
            // registries.registerBehaviorBranch(new BehaviorBranch(id, 250, MyBranch::new));
            // registries.registerSensor(new MySensor());
            // registries.registerGenderProfile(...);

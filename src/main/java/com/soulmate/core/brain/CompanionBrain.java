@@ -3,6 +3,9 @@ package com.soulmate.core.brain;
 import com.soulmate.ai.bt.RootCompanionTreeFactory;
 import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
 import com.soulmate.ai.bt.engine.BtDebugger;
+import com.soulmate.ai.mind.EpisodicMemory;
+import com.soulmate.api.mind.MindState;
+import com.soulmate.api.mind.WorldSituation;
 import com.soulmate.api.skill.SkillModifierQuery;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.pathing.CompanionNavigationService;
@@ -11,12 +14,15 @@ import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /**
- * Unified 4-layer Companion Brain orchestrator:
- * coordinates Perception (sensors + touch pickup), Deliberation (LOD Behavior Tree),
- * Motor/Locomotion (20 Hz 3D A*), and Priority-Layered Gaze from a single entry point.
+ * Unified Cognitive Companion Brain orchestrator (Brain v2):
+ * coordinates Perception &amp; Memory (sensors, WorldSituation, EpisodicMemory, MindState),
+ * Hybrid Deliberation (Priority Safety/Orders BT + UtilityDirector),
+ * Motor/Locomotion (20 Hz 3D A* + Swimming), and Priority-Layered Gaze (Look-Before-Act).
  */
 public final class CompanionBrain {
 	private static final int PASSIVE_PICKUP_INTERVAL_TICKS = 4;
@@ -25,6 +31,9 @@ public final class CompanionBrain {
 	private final CompanionEntity companion;
 	private final CompanionNavigationService locomotion;
 	private final GazeController gaze;
+	private final EpisodicMemory memory = new EpisodicMemory();
+	private WorldSituation situation = WorldSituation.EMPTY;
+	private String utilityDebugSummary = "idle";
 	private SkillModifierQuery skillModifiers = SkillModifierQuery.IDENTITY;
 	private BehaviorTreeRunner btRunner;
 	private long lastPassivePickupTick = -1L;
@@ -41,6 +50,22 @@ public final class CompanionBrain {
 
 	public GazeController gaze() {
 		return gaze;
+	}
+
+	public EpisodicMemory memory() {
+		return memory;
+	}
+
+	public WorldSituation situation() {
+		return situation;
+	}
+
+	public void updateSituation(WorldSituation updated) {
+		this.situation = Objects.requireNonNull(updated, "updated");
+	}
+
+	public void setUtilityDebugSummary(String summary) {
+		this.utilityDebugSummary = summary != null ? summary : "idle";
 	}
 
 	public SkillModifierQuery skillModifiers() {
@@ -113,19 +138,40 @@ public final class CompanionBrain {
 				.append(" | dt: ").append(dbg.lastDeltaTicks()).append("t")
 				.append(" | Gaze: ").append(gaze.debugSummary()).append('\n');
 		sb.append("  AStar: ").append(locomotion.debugSummary()).append('\n');
+		MindState mind = companion.mindState().snapshot();
+		sb.append("  Mind: mood=").append(String.format(Locale.ROOT, "%.2f", mind.mood()))
+				.append(" trust=").append(String.format(Locale.ROOT, "%.1f", mind.trust()))
+				.append(" energy=").append(String.format(Locale.ROOT, "%.2f", mind.energy()))
+				.append(" | Utility: ").append(utilityDebugSummary).append('\n');
+		sb.append("  Situation: owner=").append(situation.ownerActivity())
+				.append(" rain=").append(situation.raining())
+				.append(" night=").append(situation.nightTime())
+				.append(" light=").append(situation.blockLight())
+				.append(" roof=").append(situation.underRoof())
+				.append(" threat=").append(situation.hostileNearOwner())
+				.append(" | Memory(").append(memory.size()).append("): ")
+				.append(memory.compactSummary(3)).append('\n');
 		Map<Identifier, String> bb = runner.blackboard().snapshot(gameTime);
 		sb.append("  Blackboard (").append(bb.size()).append("): ").append(bb);
 	}
 
 	/**
-	 * Compact brain state summary ready for Stage 6 AI Dialogue context builders.
+	 * Compact cognitive state summary ready for Stage 6 AI Dialogue context builders.
 	 */
 	public String describeStateForDialogue() {
 		BtDebugger dbg = btRunner().debugger();
+		MindState mind = companion.mindState().snapshot();
 		String task = companion.taskQueue().activeTask().map(t -> t.taskId().toString()).orElse("none");
 		String request = companion.requestQueue().activeRequest()
 				.map(r -> r.instance().requestId().toString()).orElse("none");
-		return "branch=" + dbg.activeBranchId() + ", task=" + task + ", request=" + request
-				+ ", tactical=" + locomotion.lastTacticalNote() + ", bagItems=" + companion.inventory().countTotalItems();
+		return "branch=" + dbg.activeBranchId() + ", utility=" + utilityDebugSummary
+				+ ", task=" + task + ", request=" + request
+				+ ", mood=" + String.format(Locale.ROOT, "%.2f", mind.mood())
+				+ ", trust=" + String.format(Locale.ROOT, "%.1f", mind.trust())
+				+ ", ownerActivity=" + situation.ownerActivity()
+				+ ", raining=" + situation.raining() + ", night=" + situation.nightTime()
+				+ ", recentMemory=[" + memory.compactSummary(4) + "]"
+				+ ", tactical=" + locomotion.lastTacticalNote()
+				+ ", bagItems=" + companion.inventory().countTotalItems();
 	}
 }
