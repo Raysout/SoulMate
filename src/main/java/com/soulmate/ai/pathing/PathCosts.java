@@ -17,7 +17,7 @@ public final class PathCosts {
 	public static final double JUMP_GAP = 2.40;
 	public static final double JUMP_GAP_WIDE = 3.40;
 	public static final double ACTIVATE_DOOR = 2.60;
-	public static final double SWIM = 2.60;
+	public static final double SWIM = 1.95;
 	public static final double PLACE_BRIDGE = 7.50;
 	public static final double BREAK_WALK_BASE = 8.00;
 	public static final double PILLAR_UP = 9.00;

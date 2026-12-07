@@ -76,12 +76,15 @@ public final class CompanionBrain {
 		// 2. Deliberation layer (LOD-throttled Behavior Tree + budgeted Sensors)
 		btRunner().tick(companion.asView(), gameTime);
 
-		// 3. Motor layer (20 Hz smooth 3D A* steering & world actions)
+		// 3. Motor layer (20 Hz smooth 3D A* steering, swimming & world actions)
 		locomotion.tickSteering(level);
+		locomotion.swimController().tickPassive(level);
 
-		// 4. Priority-layered Gaze controller (20 Hz)
+		// 4. Priority-layered Gaze controller (20 Hz; yields body/head pitch while horizontally diving/swimming)
 		boolean moving = locomotion.isActive() || !companion.getNavigation().isDone();
-		gaze.tick(moving, gameTime);
+		if (!locomotion.swimController().isHorizontalSwimActive()) {
+			gaze.tick(moving, gameTime);
+		}
 	}
 
 	public void resetOnCancel(ServerLevel level) {

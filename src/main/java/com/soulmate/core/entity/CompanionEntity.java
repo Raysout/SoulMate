@@ -35,9 +35,11 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.control.LookControl;
@@ -63,6 +65,8 @@ public final class CompanionEntity extends PathfinderMob {
 	private static final String KEY_PROFILE = "Profile";
 	private static final String KEY_INVENTORY = "Inventory";
 	private static final int POSITION_SYNC_INTERVAL_TICKS = 40;
+	private static final EntityDimensions SWIMMING_DIMENSIONS =
+			EntityDimensions.scalable(0.6f, 0.6f).withEyeHeight(0.4f);
 
 	private UUID ownerUuid;
 	private int generationId = 1;
@@ -283,6 +287,30 @@ public final class CompanionEntity extends PathfinderMob {
 	@Override
 	public int getMaxHeadYRot() {
 		return 65;
+	}
+
+	@Override
+	public EntityDimensions getDefaultDimensions(Pose pose) {
+		return pose == Pose.SWIMMING ? SWIMMING_DIMENSIONS : super.getDefaultDimensions(pose);
+	}
+
+	@Override
+	public boolean isVisuallySwimming() {
+		return this.isSwimming() || this.hasPose(Pose.SWIMMING);
+	}
+
+	@Override
+	public void updateSwimming() {
+		// Swimming state is driven by CompanionSwimController on the server (without requiring vanilla sprint).
+		// On the client, leave synced FLAG_SWIMMING and DATA_POSE untouched so swimAmount animates smoothly.
+		if (!this.level().isClientSide() && (!this.isInWater() || this.isPassenger())) {
+			if (this.isSwimming()) {
+				this.setSwimming(false);
+			}
+			if (this.getPose() == Pose.SWIMMING) {
+				this.setPose(Pose.STANDING);
+			}
+		}
 	}
 
 	@Override

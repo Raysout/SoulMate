@@ -60,7 +60,20 @@ final class CompanionEntityView implements CompanionView {
 
 	@Override
 	public boolean isInImmediateDanger() {
-		return entity.isInLava() || entity.isOnFire() || entity.getAirSupply() < entity.getMaxAirSupply() / 3;
+		// Normal underwater breathing (<= 90 air) is handled smoothly by CompanionSwimController without cancelling tasks;
+		// only treat drowning as a Survival emergency if trapped below critical air (< 30 ticks / 1 bubble).
+		return entity.isInLava() || entity.isOnFire() || entity.getAirSupply() < 30;
+	}
+
+	@Override
+	public boolean isInWater() {
+		return entity.isInWater();
+	}
+
+	@Override
+	public boolean isOwnerInWater() {
+		ServerPlayer owner = resolveOwner();
+		return owner != null && owner.isInWater();
 	}
 
 	@Override
@@ -68,9 +81,8 @@ final class CompanionEntityView implements CompanionView {
 		if (entity.isInLava() || entity.isOnFire()) {
 			return teleportNearOwner();
 		}
-		if (entity.isInWater() && entity.getAirSupply() < entity.getMaxAirSupply() / 2) {
-			entity.getJumpControl().jump();
-			return true;
+		if (entity.isInWater() && entity.getAirSupply() < 30) {
+			return teleportNearOwner();
 		}
 		return false;
 	}

@@ -47,6 +47,14 @@ public interface CompanionView {
 
 	boolean isInImmediateDanger();
 
+	default boolean isInWater() {
+		return false;
+	}
+
+	default boolean isOwnerInWater() {
+		return false;
+	}
+
 	boolean escapeDanger();
 
 	boolean tryEatFood();

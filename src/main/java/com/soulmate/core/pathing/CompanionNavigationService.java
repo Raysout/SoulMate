@@ -24,6 +24,7 @@ public final class CompanionNavigationService {
 
 	private final CompanionEntity companion;
 	private final ScaffoldTracker scaffolds = new ScaffoldTracker();
+	private final CompanionSwimController swimController;
 	private final AStarPathExecutor executor;
 
 	private AStarPathfinder.Goal activeGoal;
@@ -40,7 +41,12 @@ public final class CompanionNavigationService {
 
 	public CompanionNavigationService(CompanionEntity companion) {
 		this.companion = companion;
-		this.executor = new AStarPathExecutor(companion, scaffolds);
+		this.swimController = new CompanionSwimController(companion);
+		this.executor = new AStarPathExecutor(companion, scaffolds, swimController);
+	}
+
+	public CompanionSwimController swimController() {
+		return swimController;
 	}
 
 	public ScaffoldTracker scaffolds() {
@@ -184,7 +190,7 @@ public final class CompanionNavigationService {
 			int dy = goal.targetY() - activeGoal.targetY();
 			int dz = goal.targetZ() - activeGoal.targetZ();
 			int driftSq = dx * dx + dy * dy + dz * dz;
-			int thresholdSq = executor.isBusyAction() ? 144 : 9;
+			int thresholdSq = (executor.isBusyAction() || swimController.isResurfacingForAir()) ? 144 : 9;
 			if (driftSq < thresholdSq) {
 				return activeJob != null ? PathStepStatus.PLANNING : PathStepStatus.MOVING;
 			}

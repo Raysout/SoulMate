@@ -45,6 +45,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
@@ -1071,6 +1072,125 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 				SoulMateMod.LOGGER.info(
 						"[ReflexGameTest] YieldToBuilderReflex verified: blockingAim=false, tactical={}",
 						companion.navigationService().lastTacticalNote());
+			});
+
+			// === SWIMMING TEST 10: Modern horizontal swimming (Pose.SWIMMING) + oxygen resurfacing + shore exit ===
+			int[] swimOrigin = new int[3];
+			boolean[] observedHorizontalSwim = new boolean[1];
+			boolean[] observedResurfacing = new boolean[1];
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				companion.navigationService().clear();
+				companion.setHealth(companion.getMaxHealth());
+				companion.setAirSupply(companion.getMaxAirSupply());
+				player.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+
+				int sx = pitOrigin[0] + 72;
+				int sz = pitOrigin[1] + 24;
+				int surfY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, sx, sz);
+				swimOrigin[0] = sx;
+				swimOrigin[1] = surfY;
+				swimOrigin[2] = sz;
+
+				// Build a 3-block-deep, 11-block-wide river (dx = 0..10) spanning dz = -10..10 with grass banks on both sides
+				// so swimming straight across is strictly shorter than walking around.
+				for (int dx = -4; dx <= 15; dx++) {
+					for (int dz = -10; dz <= 10; dz++) {
+						level.setBlockAndUpdate(new BlockPos(sx + dx, surfY - 5, sz + dz), Blocks.STONE.defaultBlockState());
+						for (int dy = 0; dy <= 4; dy++) {
+							level.setBlockAndUpdate(new BlockPos(sx + dx, surfY + dy, sz + dz), Blocks.AIR.defaultBlockState());
+						}
+						boolean inBasin = dx >= 0 && dx <= 10;
+						if (inBasin) {
+							level.setBlockAndUpdate(new BlockPos(sx + dx, surfY - 4, sz + dz), Blocks.SAND.defaultBlockState());
+							for (int wy = surfY - 3; wy <= surfY - 1; wy++) {
+								level.setBlockAndUpdate(new BlockPos(sx + dx, wy, sz + dz), Blocks.WATER.defaultBlockState());
+							}
+						} else {
+							for (int gy = surfY - 4; gy <= surfY - 2; gy++) {
+								level.setBlockAndUpdate(new BlockPos(sx + dx, gy, sz + dz), Blocks.DIRT.defaultBlockState());
+							}
+							level.setBlockAndUpdate(new BlockPos(sx + dx, surfY - 1, sz + dz), Blocks.GRASS_BLOCK.defaultBlockState());
+						}
+					}
+				}
+				companion.teleportTo(sx - 1.5, surfY + 0.05, sz + 0.5);
+				player.teleportTo(sx + 14.0, surfY + 0.1, sz + 0.5);
+			});
+
+			// Wait until companion dives into the river and enters modern Pose.SWIMMING
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				if (companion != null && companion.isInWater() && companion.isSwimming()
+						&& companion.getPose() == Pose.SWIMMING) {
+					observedHorizontalSwim[0] = true;
+					return true;
+				}
+				return false;
+			}, 120);
+
+			// Trigger low oxygen mid-swim and verify companion surfaces, refills air, and crosses to the far bank
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				assertTrue(observedHorizontalSwim[0], "Expected companion to enter Pose.SWIMMING in deep water");
+				companion.setAirSupply(60);
+			});
+
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				if (companion == null) {
+					return false;
+				}
+				if (companion.navigationService().swimController().isResurfacingForAir()) {
+					observedResurfacing[0] = true;
+				}
+				return observedResurfacing[0] && companion.getAirSupply() >= 280;
+			}, 140);
+
+			// Wait for companion to re-dive and climb cleanly onto the far grass bank
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null
+						&& companion.getBlockX() >= swimOrigin[0] + 10
+						&& !companion.isInWater()
+						&& companion.onGround()
+						&& companion.getPose() == Pose.STANDING;
+			}, 200);
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				assertTrue(observedHorizontalSwim[0], "Companion must swim horizontally with Pose.SWIMMING");
+				assertTrue(observedResurfacing[0], "Companion must resurface when oxygen drops below threshold");
+				assertTrue(companion.getHealth() >= companion.getMaxHealth(),
+						"Expected ZERO drowning damage, hp=" + companion.getHealth());
+				assertTrue(companion.getPose() == Pose.STANDING && !companion.isSwimming(),
+						"Expected companion to return cleanly to STANDING pose on far bank");
+				SoulMateMod.LOGGER.info(
+						"[SwimGameTest] Modern horizontal swimming + oxygen resurface + shore exit verified: x={}, y={}, hp={}/{}, air={}",
+						companion.getBlockX(), companion.getBlockY(),
+						companion.getHealth(), companion.getMaxHealth(), companion.getAirSupply());
 			});
 
 			// === STAGE 1 REGRESSION: FollowOwner + /companion recall ===

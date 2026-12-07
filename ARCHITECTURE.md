@@ -52,7 +52,7 @@ src/main/java/com/soulmate/
 │   ├── entity/                           // CompanionEntity (ТОНКАЯ сущность), CompanionEntityView, SoulMateEntities
 │   ├── state/                            // WorldCompanionManager (Player UUID -> CompanionRecord{UUID, GlobalPos, state})
 │   ├── component/                        // ProfileComponent, InventoryComponent, ItemPolicy, TaskQueueComponent, RequestQueueComponent
-│   ├── pathing/                          // CompanionNavigationService, AStarPathExecutor, Travel/DoorGate/TerrainActionStepHandler, ScaffoldTracker, PathDebugRenderer
+│   ├── pathing/                          // CompanionNavigationService, CompanionSwimController, AStarPathExecutor, Travel/DoorGate/TerrainActionStepHandler, ScaffoldTracker, PathDebugRenderer
 │   ├── world/                            // WorldPerceptionService, WorldInteractionService, ReflexPerceptionService
 │   └── util/                             // BudgetedBlockScanner, ServerTaskScheduler, SoulMateTags
 ├── ai/                                   // Мозг на Дереве Поведения + модульный 3D A* + тактики + рефлексы

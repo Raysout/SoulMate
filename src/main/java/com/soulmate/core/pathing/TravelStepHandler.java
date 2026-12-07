@@ -2,6 +2,7 @@ package com.soulmate.core.pathing;
 
 import com.soulmate.api.pathing.MoveStep;
 import com.soulmate.core.entity.CompanionEntity;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
@@ -22,11 +23,13 @@ final class TravelStepHandler {
 	private static final double STEP_UP_MAX_SPEED = 1.04;
 
 	private final CompanionEntity companion;
+	private final CompanionSwimController swimController;
 	private boolean jumpTriggered = false;
 	private double smoothedSpeed = 0.0;
 
-	TravelStepHandler(CompanionEntity companion) {
+	TravelStepHandler(CompanionEntity companion, CompanionSwimController swimController) {
 		this.companion = companion;
+		this.swimController = swimController;
 	}
 
 	void resetForStep() {
@@ -37,9 +40,10 @@ final class TravelStepHandler {
 		jumpTriggered = false;
 		smoothedSpeed = 0.0;
 		companion.setSprinting(false);
+		swimController.resetPathState();
 	}
 
-	void execute(MoveStep step, List<MoveStep> steps, int stepIndex, double moveSpeed) {
+	void execute(ServerLevel level, MoveStep step, List<MoveStep> steps, int stepIndex, double moveSpeed) {
 		double tx = step.x() + 0.5;
 		double ty = step.y();
 		double tz = step.z() + 0.5;
@@ -52,7 +56,7 @@ final class TravelStepHandler {
 			case WALK, DIAGONAL, DROP_DOWN -> executeFlatOrDrop(step, steps, stepIndex, tx, ty, tz, effectiveSpeed);
 			case STEP_UP -> steerStepUp(tx, ty, tz, Math.min(effectiveSpeed, STEP_UP_MAX_SPEED));
 			case JUMP_GAP -> executeJumpGap(tx, ty, tz, Math.min(moveSpeed, MAX_SPEED_MODIFIER));
-			case SWIM -> executeSwim(tx, ty, tz, effectiveSpeed);
+			case SWIM -> swimController.executeSwimStep(level, step, steps, stepIndex, effectiveSpeed);
 			case CLIMB -> {
 				double dx = tx - companion.getX();
 				double dz = tz - companion.getZ();
@@ -160,16 +164,6 @@ final class TravelStepHandler {
 					(dx / dist) * horizBoost,
 					Math.max(companion.getDeltaMovement().y, upBoost),
 					(dz / dist) * horizBoost);
-		}
-	}
-
-	private void executeSwim(double tx, double ty, double tz, double moveSpeed) {
-		companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
-		if (companion.isInWater() || (companion.onGround() && companion.getY() < ty - 0.1)) {
-			companion.getJumpControl().jump();
-		}
-		if (ty > companion.getY() + 0.20 && companion.getY() >= ty - 0.05) {
-			nudgeHorizontallyIfStalled(tx, tz, 0.09, 0.15);
 		}
 	}
 

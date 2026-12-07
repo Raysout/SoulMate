@@ -1,6 +1,7 @@
 package com.soulmate.client.render;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import com.soulmate.api.appearance.GenderProfile;
 import com.soulmate.client.compat.gender.WildfireGenderBridge;
 import com.soulmate.client.network.SoulMateClientNetworking;
@@ -17,6 +18,7 @@ import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 
@@ -71,7 +73,25 @@ public final class CompanionEntityRenderer
 		state.skinModelType = profile.skinRef().modelType();
 		state.femaleModel = gender.femaleModel();
 		state.wearingChestplate = !entity.getItemBySlot(EquipmentSlot.CHEST).isEmpty();
+		state.swimAmount = entity.getSwimAmount(partialTick);
+		state.isVisuallySwimming = entity.isVisuallySwimming();
+		state.isInWater = entity.isInWater();
 		WildfireGenderBridge.prepareRenderState(entity, state, partialTick);
+	}
+
+	@Override
+	protected void setupRotations(CompanionRenderState state, PoseStack poseStack, float bodyRot, float scale) {
+		if (state.swimAmount > 0.0f) {
+			super.setupRotations(state, poseStack, bodyRot, scale);
+			float targetPitch = state.isInWater ? -90.0f - state.xRot : -90.0f;
+			float pitch = Mth.lerp(state.swimAmount, 0.0f, targetPitch);
+			poseStack.rotateDegrees(Axis.XP, pitch);
+			if (state.isVisuallySwimming) {
+				poseStack.translate(0.0f, -1.0f, 0.3f);
+			}
+			return;
+		}
+		super.setupRotations(state, poseStack, bodyRot, scale);
 	}
 
 	@Override

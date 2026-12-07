@@ -6,6 +6,7 @@ import com.soulmate.api.pathing.MoveStep;
 import com.soulmate.api.pathing.MovementRule;
 import com.soulmate.api.pathing.PathCapabilities;
 import com.soulmate.api.pathing.PathResult;
+import com.soulmate.core.pathing.CompanionSwimController;
 import com.soulmate.registry.MovementRuleRegistry;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
@@ -529,6 +530,46 @@ class AStarPathfinderTest {
 		assertEquals(2, emitted.size());
 		assertEquals(MoveStep.Kind.WALK, emitted.get(0).kind());
 		assertEquals(MoveStep.Kind.JUMP_GAP, emitted.get(1).kind());
+	}
+
+	@Test
+	void swimsThrough3dDeepWaterRisesToSurfaceAndExitsOntoShore() {
+		// Deep 3-block water basin at x=2..6, y=1..3, z=1..5; companion starts underwater on riverbed at (2, 1, 3),
+		// solid shore banks at x=0..1 and x=7..8 (floor at y=3, standing air at y=4).
+		TestGridTerrain terrain = new TestGridTerrain(0, 10, 0, 8, 0, 7);
+		for (int x = 0; x < 10; x++) {
+			for (int z = 0; z < 7; z++) {
+				terrain.set(x, 0, z, CellType.SOLID);
+				if (x <= 1 || x >= 7) {
+					for (int y = 1; y <= 3; y++) {
+						terrain.set(x, y, z, CellType.SOLID);
+					}
+				} else {
+					for (int y = 1; y <= 3; y++) {
+						terrain.set(x, y, z, CellType.WATER);
+					}
+				}
+			}
+		}
+
+		PathResult res = AStarPathfinder.findPath(
+				terrain, new BlockPos3i(2, 1, 3), AStarPathfinder.Goal.exact(8, 4, 3), PathCapabilities.NON_DESTRUCTIVE);
+		assertTrue(res.isFound(), "Must swim up from riverbed, across deep lake, and exit onto shore");
+		assertTrue(res.steps().stream().anyMatch(s -> s.kind() == MoveStep.Kind.SWIM && s.y() > 1),
+				"Must emit vertical upward SWIM transitions from riverbed");
+		assertEquals(new BlockPos3i(8, 4, 3), new BlockPos3i(
+				res.steps().get(res.steps().size() - 1).x(),
+				res.steps().get(res.steps().size() - 1).y(),
+				res.steps().get(res.steps().size() - 1).z()));
+	}
+
+	@Test
+	void oxygenHysteresisResurfacesAtLowAirAndWaitsUntilRefilled() {
+		assertFalse(CompanionSwimController.nextResurfacingState(false, true, 240, 300));
+		assertTrue(CompanionSwimController.nextResurfacingState(false, true, 90, 300));
+		assertTrue(CompanionSwimController.nextResurfacingState(true, true, 180, 300));
+		assertFalse(CompanionSwimController.nextResurfacingState(true, true, 285, 300));
+		assertFalse(CompanionSwimController.nextResurfacingState(true, false, 60, 300));
 	}
 
 	private static void assertPathNeverTouchesHazard(TestGridTerrain terrain, PathResult res) {

@@ -57,8 +57,11 @@ public final class FollowOwnerNode implements BtNode {
 			return view.teleportNearOwner() ? BtStatus.SUCCESS : BtStatus.FAILURE;
 		}
 
-		double thresholdSq = view.isStandingOnOwnScaffold()
-				? 1.0
+		// Never stop floating in water or stranded on own scaffold while owner is standing on dry land
+		boolean shouldExitWaterOrScaffold = view.isStandingOnOwnScaffold()
+				|| (view.isInWater() && !view.isOwnerInWater());
+		double thresholdSq = shouldExitWaterOrScaffold
+				? 1.5 * 1.5
 				: (following ? STOP_FOLLOW_DIST_SQ : START_FOLLOW_DIST_SQ);
 		if (distSq > thresholdSq) {
 			// Brief natural reaction pause (~0.25s) before starting to follow from standstill (skipped on own scaffold or far away)

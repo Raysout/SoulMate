@@ -2,7 +2,9 @@ package com.soulmate.core.pathing;
 
 import com.soulmate.api.pathing.MoveStep;
 import com.soulmate.core.entity.CompanionEntity;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.FluidTags;
 
 import java.util.List;
 
@@ -23,18 +25,21 @@ public final class AStarPathExecutor {
 	private static final long MAX_STEP_STALL_TICKS = 35L;
 
 	private final CompanionEntity companion;
+	private final CompanionSwimController swimController;
 	private final TravelStepHandler travelHandler;
 	private final DoorGateStepHandler doorGateHandler;
 	private final TerrainActionStepHandler terrainHandler;
+	private final BlockPos.MutableBlockPos swimCheckCursor = new BlockPos.MutableBlockPos();
 
 	private List<MoveStep> steps = List.of();
 	private int stepIndex = 0;
 	private double moveSpeed = 1.06;
 	private long stepStartedTick = 0L;
 
-	public AStarPathExecutor(CompanionEntity companion, ScaffoldTracker scaffolds) {
+	public AStarPathExecutor(CompanionEntity companion, ScaffoldTracker scaffolds, CompanionSwimController swimController) {
 		this.companion = companion;
-		this.travelHandler = new TravelStepHandler(companion);
+		this.swimController = swimController;
+		this.travelHandler = new TravelStepHandler(companion, swimController);
 		this.doorGateHandler = new DoorGateStepHandler(companion);
 		this.terrainHandler = new TerrainActionStepHandler(companion, scaffolds, travelHandler);
 	}
@@ -128,6 +133,11 @@ public final class AStarPathExecutor {
 		}
 
 		MoveStep step = steps.get(stepIndex);
+		if (step.kind() == MoveStep.Kind.SWIM && swimController.isResurfacingForAir()) {
+			// Pause stall watchdog while safely resurfacing to replenish oxygen
+			stepStartedTick = now;
+			return dispatchStep(level, step, now);
+		}
 		long effectiveStart = Math.max(stepStartedTick, terrainHandler.lastBreakFinishedTick());
 		if (now - effectiveStart > MAX_STEP_STALL_TICKS
 				&& step.kind() != MoveStep.Kind.BREAK_WALK
@@ -162,14 +172,32 @@ public final class AStarPathExecutor {
 				|| step.kind() == MoveStep.Kind.PILLAR_UP
 				|| step.kind() == MoveStep.Kind.JUMP_GAP
 				|| step.kind() == MoveStep.Kind.BREAK_WALK;
-		boolean verticalArrived = upwardStep
-				? (companion.getY() >= ty - 0.18 && companion.getY() <= ty + 0.85)
-				: (Math.abs(dy) <= 0.65);
+		boolean isSwim = step.kind() == MoveStep.Kind.SWIM;
+		boolean isSwimShoreExit = isSwim
+				&& !level.getFluidState(swimCheckCursor.set(step.x(), step.y(), step.z())).is(FluidTags.WATER);
+		boolean verticalArrived;
+		if (isSwim) {
+			if (isSwimShoreExit) {
+				verticalArrived = companion.getY() >= ty - 0.18 && companion.getY() <= ty + 0.85;
+			} else if (companion.isInWater()) {
+				// Diving ~1 block below surface waypoints is intentional once already swimming in water
+				verticalArrived = Math.abs(dy) <= 1.45;
+			} else {
+				// Still stepping off dry land into water: must actually enter the water first!
+				verticalArrived = false;
+			}
+		} else if (upwardStep) {
+			verticalArrived = companion.getY() >= ty - 0.18 && companion.getY() <= ty + 0.85;
+		} else {
+			verticalArrived = Math.abs(dy) <= 0.65;
+		}
 		boolean landedOrNotRequired = !requireLanding || companion.onGround();
 
 		boolean flatOrDrop = isSimpleTravel(step.kind());
 		boolean nextIsSimple = stepIndex + 1 < steps.size() && isSimpleTravel(steps.get(stepIndex + 1).kind());
-		double effectiveArrivSq = (flatOrDrop && nextIsSimple) ? (0.62 * 0.62) : ARRIVAL_HORIZ_SQ;
+		double effectiveArrivSq = (isSwim && !isSwimShoreExit && companion.isInWater())
+				? (0.85 * 0.85)
+				: ((flatOrDrop && nextIsSimple) ? (0.62 * 0.62) : ARRIVAL_HORIZ_SQ);
 		boolean passedIntoNext = false;
 		if (flatOrDrop && nextIsSimple && !actionPending && !terrainHandler.isActivelyBreaking()) {
 			MoveStep next = steps.get(stepIndex + 1);
@@ -197,7 +225,7 @@ public final class AStarPathExecutor {
 	private ExecState dispatchStep(ServerLevel level, MoveStep step, long now) {
 		return switch (step.kind()) {
 			case WALK, DIAGONAL, DROP_DOWN, STEP_UP, JUMP_GAP, SWIM, CLIMB -> {
-				travelHandler.execute(step, steps, stepIndex, moveSpeed);
+				travelHandler.execute(level, step, steps, stepIndex, moveSpeed);
 				yield ExecState.EXECUTING;
 			}
 			case OPEN_DOOR, OPEN_GATE, ACTIVATE_DOOR -> {
