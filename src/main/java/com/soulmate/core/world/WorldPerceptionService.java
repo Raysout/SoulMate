@@ -135,10 +135,12 @@ public final class WorldPerceptionService {
 
 		List<Animal> animals = level.getEntitiesOfClass(Animal.class, box, a -> isSafeWildFoodAnimal(level, a));
 		animals.sort(Comparator.comparingDouble(entity::distanceToSqr));
-		for (int i = 0; i < Math.min(animals.size(), 6); i++) {
+		for (int i = 0; i < Math.min(animals.size(), 12); i++) {
 			Animal candidate = animals.get(i);
 			BlockPos pos = candidate.blockPosition();
-			if (isPathReachable(entity, level, pos, 9.0)) {
+			boolean closeVisible = entity.distanceToSqr(candidate) <= 144.0
+					&& hasLineOfSightToBlock(entity, level, pos, true);
+			if (closeVisible || isPathReachable(entity, level, pos, 9.0)) {
 				return Optional.of(new FoodTarget(
 						FoodTarget.Kind.WILD_ANIMAL, new BlockPos3i(pos.getX(), pos.getY(), pos.getZ()), candidate.getId()));
 			}

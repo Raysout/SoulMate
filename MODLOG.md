@@ -487,3 +487,13 @@
   - `WorldInteractionService.assistOwnerAgainstHostiles`: при шипении крипера (`getSwellDir() > 0 || isIgnited()`) мгновенно отбегает на `6.5` блоков назад (сбивая взрыв); при ударе по криперу даёт отбрасывание `knockback(0.65, ...)` и сразу отступает; автоматически экипирует лучшее оружие из рюкзака (`InventoryComponent.equipBestWeapon` + `ItemPolicy.weaponAttackDamage` через `Attributes.ATTACK_DAMAGE`) и использует Look-Before-Act.
   - `ChopWoodTask`: при уже собранной квоте брёвен (и не стоя на столбе) сразу переходит к `deliverDirectStep` (`ReturnToOwnerNode` → `DepositOrOfferItemsNode`) без паузы.
 - **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL`** (69 JUnit 5 тестов + полный живой прогон MC 26.3, 0 ошибок мода).
+
+### Хотфикс #21: Устранение дедлока доставки (`2.4`/`2.5`) и переработка охоты в `FindFoodTask`
+- **Причины (по видео пользователя с поиском еды):**
+  1. `CompanionEntityView.navigateToOwner` останавливал A* в `2.5` блоках от владельца, а `ReturnToOwnerNode` ждал `<= 2.4` блока — из-за этого в конце приказов Друг стоял прямо перед игроком 6–9 секунд до таймаута `teleportNearOwner()`.
+  2. В `FindFoodTask` животное искалось по статической точке `activeTarget.pos()`, после 1-го удара (5 HP из 10) лопатой раненая свинья убегала, а Друг тут же включал `collectingDrops` и сбрасывал цель; после 3 промахов задача сдавалась с половиной еды.
+- **Фикс:**
+  - `CompanionEntityView.navigateToOwner`: радиус остановки A* снижен до `2.0`; `ReturnToOwnerNode`: эффективный порог доставки `>= 2.8` + страховка `12` тиков на `<= 3.2`; `GiveRequestedItemNode`: Look-Before-Act + `CATCH_WAIT_TICKS = 6L`.
+  - `CompanionView.findLivingEntityPos` + `FindFoodTask`: живое преследование движущихся животных с добиванием раненой цели до смерти, сброс `startingEdibleCount` в `onStop()`, мгновенная проверка видимых животных в радиусе 12 блоков в `WorldPerceptionService.findSafeFoodTarget`.
+  - `WorldInteractionService.huntWildFoodTarget`: автоэкипировка лучшего оружия (`equipBestWeapon`), Look-Before-Act (`focusAndAim`), урон по `Attributes.ATTACK_DAMAGE` (`>= 5.0f`) и дальность удара `3.4` блока.
+- **Проверка:** живой прогон `runClientGameTest` пройден за рекордные **`2m 37s`** (0 ошибок мода) + `.\gradlew.bat build compileGametestJava --no-daemon` **`BUILD SUCCESSFUL`** (все **70 JUnit 5 тестов**).

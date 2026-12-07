@@ -3,6 +3,7 @@ package com.soulmate.ai.mind;
 import com.soulmate.SoulMateMod;
 import com.soulmate.ai.bt.engine.Blackboard;
 import com.soulmate.ai.bt.leaf.CollectDropsNode;
+import com.soulmate.ai.bt.leaf.ReturnToOwnerNode;
 import com.soulmate.ai.mind.impulse.ProtectOwnerImpulse;
 import com.soulmate.ai.sensor.SituationSensor;
 import com.soulmate.api.CompanionView;
@@ -242,6 +243,15 @@ public class CognitiveBrainTest {
 		assertTrue(ticks <= 14, "Expected prompt skip within ~10 ticks, took " + ticks);
 	}
 
+	@Test
+	void returnToOwnerNodeCompletesImmediatelyAtComfortableTossRangeInsteadOfDeadlocking() {
+		StubCompanionView view = new StubCompanionView();
+		view.fakeOwnerDistSq = 2.6 * 2.6; // previously deadlocked between A* 2.5 stop and ReturnToOwner 2.4!
+		ReturnToOwnerNode node = new ReturnToOwnerNode(2.4, 1.15, 180L);
+		Blackboard bb = new Blackboard();
+		assertEquals(BtStatus.SUCCESS, node.tick(new TestCtx(view, bb, 0L, 2L)));
+	}
+
 	private record TestCtx(CompanionView companion, BtBlackboard blackboard, long gameTime, long deltaTicks)
 			implements BtContext {
 	}
@@ -255,6 +265,7 @@ public class CognitiveBrainTest {
 		String lastNotification = "";
 		BlockPos3i fakeDrop = null;
 		PathStepStatus fakeStepStatus = PathStepStatus.MOVING;
+		double fakeOwnerDistSq = 4.0;
 
 		private final MindControl mindControl = new MindControl() {
 			@Override public WorldSituation situation() { return situation; }
@@ -289,7 +300,7 @@ public class CognitiveBrainTest {
 		@Override public double ownerY() { return 64; }
 		@Override public double ownerZ() { return 0; }
 		@Override public double ownerEyeY() { return 65.6; }
-		@Override public double distanceToOwnerSq() { return 4.0; }
+		@Override public double distanceToOwnerSq() { return fakeOwnerDistSq; }
 		@Override public boolean navigateToOwner(double speedModifier) { return true; }
 		@Override public PathStepStatus stepAStarToBlock(int x, int y, int z, double reach, double speed,
 				boolean los, boolean leaves, boolean modify) { return fakeStepStatus; }

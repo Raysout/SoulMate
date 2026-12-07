@@ -9,7 +9,7 @@ import com.soulmate.api.bt.BtStatus;
  * Atomic BT leaf that hands requested matching items from the companion's inventory to the owner.
  */
 public final class GiveRequestedItemNode implements BtNode {
-	private static final long CATCH_WAIT_TICKS = 16L;
+	private static final long CATCH_WAIT_TICKS = 6L;
 
 	private final String itemSpec;
 	private final int requestedCount;
@@ -33,9 +33,10 @@ public final class GiveRequestedItemNode implements BtNode {
 		}
 		long now = ctx.gameTime();
 		view.stopNavigation();
-		view.lookAt(view.ownerX(), view.ownerEyeY(), view.ownerZ());
-
 		if (!tossed) {
+			if (!view.focusWorldAction(view.ownerX(), view.ownerEyeY(), view.ownerZ())) {
+				return BtStatus.RUNNING;
+			}
 			tossedCount = view.transferMatchingItemsToOwner(itemSpec, requestedCount);
 			tossed = true;
 			tossedAtGameTime = now;

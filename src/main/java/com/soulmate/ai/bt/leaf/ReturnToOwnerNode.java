@@ -6,7 +6,10 @@ import com.soulmate.api.bt.BtNode;
 import com.soulmate.api.bt.BtStatus;
 
 public final class ReturnToOwnerNode implements BtNode {
-	private static final long REPATH_INTERVAL_TICKS = 12L;
+	private static final long REPATH_INTERVAL_TICKS = 10L;
+	private static final double MIN_DELIVERY_RADIUS = 2.8;
+	private static final double CLOSE_STALL_RADIUS_SQ = 3.2 * 3.2;
+	private static final long CLOSE_STALL_FINISH_TICKS = 12L;
 
 	private final double stopDistSq;
 	private final double speed;
@@ -14,9 +17,11 @@ public final class ReturnToOwnerNode implements BtNode {
 
 	private long startedAtGameTime = Long.MIN_VALUE;
 	private long lastRepathGameTime = Long.MIN_VALUE;
+	private long closeStallTicks = 0L;
 
 	public ReturnToOwnerNode(double stopDistance, double speed, long timeoutTicks) {
-		this.stopDistSq = stopDistance * stopDistance;
+		double effectiveStop = Math.max(stopDistance, MIN_DELIVERY_RADIUS);
+		this.stopDistSq = effectiveStop * effectiveStop;
 		this.speed = speed;
 		this.timeoutTicks = Math.max(40L, timeoutTicks);
 	}
@@ -28,10 +33,22 @@ public final class ReturnToOwnerNode implements BtNode {
 			reset();
 			return BtStatus.FAILURE;
 		}
-		if (!view.isStandingOnOwnScaffold() && view.distanceToOwnerSq() <= stopDistSq) {
+		double distSq = view.distanceToOwnerSq();
+		if (!view.isStandingOnOwnScaffold() && distSq <= stopDistSq) {
 			view.stopNavigation();
 			reset();
 			return BtStatus.SUCCESS;
+		}
+		// Never stand frozen right in front of the owner if A* already stopped within comfortable toss distance
+		if (!view.isStandingOnOwnScaffold() && distSq <= CLOSE_STALL_RADIUS_SQ && !view.isNavigating()) {
+			closeStallTicks += Math.max(1L, ctx.deltaTicks());
+			if (closeStallTicks >= CLOSE_STALL_FINISH_TICKS) {
+				view.stopNavigation();
+				reset();
+				return BtStatus.SUCCESS;
+			}
+		} else {
+			closeStallTicks = 0L;
 		}
 		long now = ctx.gameTime();
 		if (startedAtGameTime == Long.MIN_VALUE) {
@@ -52,6 +69,7 @@ public final class ReturnToOwnerNode implements BtNode {
 	private void reset() {
 		startedAtGameTime = Long.MIN_VALUE;
 		lastRepathGameTime = Long.MIN_VALUE;
+		closeStallTicks = 0L;
 	}
 
 	@Override

@@ -147,15 +147,22 @@ public final class WorldInteractionService {
 		if (!(target instanceof Animal animal) || !WorldPerceptionService.isSafeWildFoodAnimal(level, animal)) {
 			return false;
 		}
-		if (entity.distanceToSqr(animal) > 9.0) {
+		if (entity.distanceToSqr(animal) > 11.56) {
 			return false;
 		}
-		entity.brain().gaze().request(
-				GazeController.Priority.COMBAT,
-				animal.getX(), animal.getEyeY(), animal.getZ(), 10L, level.getGameTime());
+		entity.inventory().equipBestWeapon(entity);
+		long now = level.getGameTime();
+		if (!entity.brain().gaze().focusAndAim(animal.getX(), animal.getEyeY(), animal.getZ(), 8L, now)) {
+			return false;
+		}
 		entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
-		animal.hurtServer(level, level.damageSources().mobAttack(entity), 5.0f);
-		return true;
+		ItemStack weapon = entity.getMainHandItem();
+		float damage = Math.max(5.0f, ItemPolicy.weaponAttackDamage(weapon));
+		boolean hit = animal.hurtServer(level, level.damageSources().mobAttack(entity), damage);
+		if (hit && weapon.isDamageableItem()) {
+			weapon.hurtAndBreak(1, entity, EquipmentSlot.MAINHAND);
+		}
+		return hit;
 	}
 
 	public static boolean assistOwnerAgainstHostiles(

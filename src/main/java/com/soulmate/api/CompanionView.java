@@ -143,6 +143,13 @@ public interface CompanionView {
 
 	boolean huntWildFoodTarget(int entityId);
 
+	/**
+	 * Returns the live block position of an alive entity by ID, or empty if dead/gone.
+	 */
+	default Optional<BlockPos3i> findLivingEntityPos(int entityId) {
+		return Optional.empty();
+	}
+
 	// Inventory, tasks, voice & owner communication
 	int pickupNearbyItems(double radius);
 

@@ -154,7 +154,8 @@ final class CompanionEntityView implements CompanionView {
 		}
 		entity.clearLookTarget();
 		entity.getNavigation().stop();
-		PathStepStatus status = entity.navigationService().stepNavigateToOwner(level, owner, 2.5, speedModifier);
+		// Stop radius 2.0 stays strictly below ReturnToOwnerNode's 2.8 delivery radius so delivery never deadlocks
+		PathStepStatus status = entity.navigationService().stepNavigateToOwner(level, owner, 2.0, speedModifier);
 		return status != PathStepStatus.UNREACHABLE;
 	}
 
@@ -375,6 +376,18 @@ final class CompanionEntityView implements CompanionView {
 	public boolean huntWildFoodTarget(int entityId) {
 		return entity.level() instanceof ServerLevel level
 				&& WorldInteractionService.huntWildFoodTarget(entity, level, entityId);
+	}
+
+	@Override
+	public Optional<BlockPos3i> findLivingEntityPos(int entityId) {
+		if (!(entity.level() instanceof ServerLevel level)) {
+			return Optional.empty();
+		}
+		var target = level.getEntity(entityId);
+		if (target == null || !target.isAlive() || target.isRemoved()) {
+			return Optional.empty();
+		}
+		return Optional.of(new BlockPos3i(target.getBlockX(), target.getBlockY(), target.getBlockZ()));
 	}
 
 	@Override
