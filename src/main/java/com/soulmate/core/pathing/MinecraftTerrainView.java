@@ -8,6 +8,7 @@ import com.soulmate.api.pathing.TerrainView;
 import com.soulmate.core.component.InventoryComponent;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.world.WorldPerceptionService;
+import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
@@ -27,23 +28,29 @@ import net.minecraft.world.level.block.MagmaBlock;
 import net.minecraft.world.level.block.PowderSnowBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Optional;
 
 /**
  * Cached, zero-allocation-per-lookup {@link TerrainView} adapter over a real Minecraft {@link ServerLevel}.
  */
 public final class MinecraftTerrainView implements TerrainView {
+	private static final CellType[] CELL_TYPES = CellType.values();
+	private static final byte CACHE_MISS = -1;
+
 	private final CompanionEntity companion;
 	private final ServerLevel level;
 	private final ScaffoldTracker scaffolds;
 	private final long gameTime;
 	private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-	private final Map<Long, CellType> cache = new HashMap<>(512);
+	private final Long2ByteOpenHashMap cache = new Long2ByteOpenHashMap(512);
+
+	private int lastChunkX = Integer.MIN_VALUE;
+	private int lastChunkZ = Integer.MIN_VALUE;
+	private LevelChunk lastChunk = null;
 
 	public MinecraftTerrainView(CompanionEntity companion, ServerLevel level) {
 		this(companion, level, companion.navigationService().scaffolds());
@@ -54,6 +61,19 @@ public final class MinecraftTerrainView implements TerrainView {
 		this.level = level;
 		this.scaffolds = scaffolds;
 		this.gameTime = level.getGameTime();
+		this.cache.defaultReturnValue(CACHE_MISS);
+	}
+
+	private LevelChunk getLoadedChunk(int blockX, int blockZ) {
+		int cx = blockX >> 4;
+		int cz = blockZ >> 4;
+		if (cx == lastChunkX && cz == lastChunkZ) {
+			return lastChunk;
+		}
+		lastChunkX = cx;
+		lastChunkZ = cz;
+		lastChunk = level.getChunkSource().getChunkNow(cx, cz);
+		return lastChunk;
 	}
 
 	@Override
@@ -61,8 +81,7 @@ public final class MinecraftTerrainView implements TerrainView {
 		if (y < level.getMinY() || y >= level.getMaxY()) {
 			return false;
 		}
-		cursor.set(x, y, z);
-		return level.isLoaded(cursor);
+		return getLoadedChunk(x, z) != null;
 	}
 
 	@Override
@@ -71,16 +90,17 @@ public final class MinecraftTerrainView implements TerrainView {
 			return CellType.HAZARD;
 		}
 		long key = AStarPathfinder.packPos(x, y, z);
-		CellType cached = cache.get(key);
-		if (cached != null) {
-			return cached;
+		byte cached = cache.get(key);
+		if (cached != CACHE_MISS) {
+			return CELL_TYPES[cached];
 		}
-		cursor.set(x, y, z);
-		if (!level.isLoaded(cursor)) {
+		LevelChunk chunk = getLoadedChunk(x, z);
+		if (chunk == null) {
 			return CellType.SOLID;
 		}
-		CellType classified = classify(level.getBlockState(cursor), cursor);
-		cache.put(key, classified);
+		cursor.set(x, y, z);
+		CellType classified = classify(chunk.getBlockState(cursor), cursor);
+		cache.put(key, (byte) classified.ordinal());
 		return classified;
 	}
 
@@ -128,11 +148,12 @@ public final class MinecraftTerrainView implements TerrainView {
 		if (y < level.getMinY() || y >= level.getMaxY()) {
 			return Double.POSITIVE_INFINITY;
 		}
-		cursor.set(x, y, z);
-		if (!level.isLoaded(cursor)) {
+		LevelChunk chunk = getLoadedChunk(x, z);
+		if (chunk == null) {
 			return Double.POSITIVE_INFINITY;
 		}
-		BlockState state = level.getBlockState(cursor);
+		cursor.set(x, y, z);
+		BlockState state = chunk.getBlockState(cursor);
 		if (state.isAir()) {
 			return 0.0;
 		}

@@ -30,7 +30,8 @@ public final class CompanionSwimController {
 	private static final double SWIM_MAX_HORIZ_SPEED = 0.25;
 	private static final double SWIM_VERT_SPEED = 0.15;
 	private static final double SURFACE_RISE_SPEED = 0.17;
-	private static final double SHORE_EXIT_RISE_SPEED = 0.28;
+	private static final double SHORE_EXIT_LAUNCH_VY = 0.36;
+	private static final double SHORE_EXIT_AIR_ASSIST_VY = 0.28;
 	private static final float MAX_SWIM_TURN_DEG = 18.0f;
 
 	private final CompanionEntity companion;
@@ -96,11 +97,21 @@ public final class CompanionSwimController {
 		double tx = step.x() + 0.5;
 		double ty = step.y();
 		double tz = step.z() + 0.5;
+		double dx = tx - companion.getX();
+		double dz = tz - companion.getZ();
+		double horizDist = Math.hypot(dx, dz);
+		boolean destInWater = isWaterAt(level, step.x(), step.y(), step.z());
 
-		// Not in water yet (stepping off bank into water): walk smoothly into the water
+		// Not in water right now: could be either stepping off land into water OR mid-air clearing the top lip of a shore bank!
 		if (!companion.isInWater()) {
 			setHorizontalSwim(level, false);
-			companion.getMoveControl().setWantedPosition(tx, ty, tz, Math.min(moveSpeed, 1.02));
+			if (!destInWater && !companion.onGround() && horizDist <= 1.65) {
+				// Crucial: water surface is y+0.888 while bank top is y+1.0. During the last ~0.12 blocks of a shore hop,
+				// isInWater() flips false mid-air — keep propelling upward/forward until feet land cleanly on top of the bank!
+				steerShoreExitMidAir(tx, ty, tz, dx, dz, horizDist, moveSpeed);
+			} else {
+				companion.getMoveControl().setWantedPosition(tx, ty, tz, Math.min(moveSpeed, 1.02));
+			}
 			return;
 		}
 
@@ -113,12 +124,8 @@ public final class CompanionSwimController {
 		}
 
 		// 2. Shore exit: destination block is dry land above water surface
-		boolean destInWater = isWaterAt(level, step.x(), step.y(), step.z());
 		boolean isShoreExit = !destInWater && step.y() > measuredSurfaceY;
-		double dx = tx - companion.getX();
-		double dz = tz - companion.getZ();
-		double horizDist = Math.hypot(dx, dz);
-		if (isShoreExit && horizDist <= 1.55) {
+		if (isShoreExit && horizDist <= 1.65) {
 			steerShoreExit(level, tx, ty, tz, dx, dz, horizDist, moveSpeed);
 			return;
 		}
@@ -213,9 +220,28 @@ public final class CompanionSwimController {
 		Vec3 vel = companion.getDeltaMovement();
 		double nx = horizDist > 0.05 ? dx / horizDist : 0.0;
 		double nz = horizDist > 0.05 ? dz / horizDist : 0.0;
-		double vy = companion.getY() < ty - 0.02 ? Math.max(vel.y, SHORE_EXIT_RISE_SPEED) : vel.y;
-		double vx = companion.getY() >= ty - 0.14 ? nx * 0.18 : Mth.lerp(0.35, vel.x, nx * 0.15);
-		double vz = companion.getY() >= ty - 0.14 ? nz * 0.18 : Mth.lerp(0.35, vel.z, nz * 0.15);
+		// Strong enough upward hop (0.36) to clear the 0.12-block lip above water surface (y+0.888 -> y+1.0)
+		double vy = companion.getY() < ty + 0.05 ? Math.max(vel.y, SHORE_EXIT_LAUNCH_VY) : vel.y;
+		double vx = companion.getY() >= ty - 0.12 ? nx * 0.20 : Mth.lerp(0.40, vel.x, nx * 0.16);
+		double vz = companion.getY() >= ty - 0.12 ? nz * 0.20 : Mth.lerp(0.40, vel.z, nz * 0.16);
+		companion.setDeltaMovement(vx, vy, vz);
+		steerYawAndPitch(dx, ty - companion.getY(), dz, horizDist);
+	}
+
+	private void steerShoreExitMidAir(
+			double tx, double ty, double tz,
+			double dx, double dz, double horizDist,
+			double moveSpeed) {
+		companion.getMoveControl().setWantedPosition(tx, ty, tz, Math.min(moveSpeed, 1.04));
+		Vec3 vel = companion.getDeltaMovement();
+		double nx = horizDist > 0.05 ? dx / horizDist : 0.0;
+		double nz = horizDist > 0.05 ? dz / horizDist : 0.0;
+		double vy = vel.y;
+		if (companion.getY() < ty - 0.02 && (companion.horizontalCollision || vel.y < 0.08)) {
+			vy = Math.max(vel.y, SHORE_EXIT_AIR_ASSIST_VY);
+		}
+		double vx = companion.getY() >= ty - 0.08 ? nx * 0.20 : Mth.lerp(0.40, vel.x, nx * 0.15);
+		double vz = companion.getY() >= ty - 0.08 ? nz * 0.20 : Mth.lerp(0.40, vel.z, nz * 0.15);
 		companion.setDeltaMovement(vx, vy, vz);
 		steerYawAndPitch(dx, ty - companion.getY(), dz, horizDist);
 	}

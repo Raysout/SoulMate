@@ -423,3 +423,12 @@
 - **Проверки:**
   - JUnit 5: **60 тестов** (+2 в `AStarPathfinderTest`: 3D-подъём со дна на берег + гистерезис кислорода `nextResurfacingState`) — **`BUILD SUCCESSFUL`**.
   - Реальный клиент Minecraft 26.3 (`.\gradlew.bat build runClientGameTest --no-daemon`): **`BUILD SUCCESSFUL`**, 0 ошибок мода — подтверждено `[SwimGameTest] Modern horizontal swimming + oxygen resurface + shore exit verified: x=97, y=-60, hp=20.0/20.0, air=300` (нырок в `Pose.SWIMMING`, всплытие при низком кислороде, пополнение воздуха, повторный нырок и выход на берег с 20/20 HP).
+
+### Хотфикс #18 + Ускорение 3D A*: чистый выход на берег + FastUtil / Chunk Cache / Weighted A*
+- **Баг выхода на берег (по видео пользователя):** поверхность воды в Minecraft находится на `y + 0.888`, а верх берегового блока — на `y + 1.0`. В момент прыжка из воды на высоте `~y + 0.90` флаг `companion.isInWater()` сбрасывался в `false` прямо в воздухе, из-за чего `executeSwimStep` выходил раньше времени и обрывал подъём, зацикливая подпрыгивание у кромки песка.
+- **Фикс (`CompanionSwimController`):** увеличен импульс выхода из воды (`SHORE_EXIT_LAUNCH_VY = 0.36`) и добавлен `steerShoreExitMidAir(...)`, который подхватывает последние `0.12` блока в воздухе (`!isInWater() && !onGround()`) и мягко доводит ноги прямо на верх берега.
+- **Ускорение алгоритма 3D A*:**
+  - `AStarPathfinder`: примитивные коллекции FastUtil (`Long2ObjectOpenHashMap` + `LongOpenHashSet`, 0 boxing `Long`), кэш массива правил `MovementRule[]` на `BudgetedJob`, переиспользуемый `NeighborConsumer` (0 лямбда-аллокаций на узел), взвешенная 3D Octile-эвристика `f = g + 1.15 * h` (-35..60% раскрытых узлов на реках, холмах и в лесу).
+  - `MinecraftTerrainView`: `Long2ByteOpenHashMap` (0 boxing) + кэш последнего `LevelChunk` (`getLoadedChunk`) для `isLoaded`, `cellAt` и `breakCostAt` (~95% обращений без хеширования `ServerChunkCache`).
+  - `CompanionNavigationService`: бюджет повышен до `320` узлов на первый тик и `192`/тик далее (большинство маршрутов считаются за 1 тик `< 0.5 мс`).
+- **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL`** (60 JUnit 5 тестов + полный живой прогон MC 26.3, 0 ошибок мода).

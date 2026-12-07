@@ -19,8 +19,8 @@ import java.util.Locale;
 public final class CompanionNavigationService {
 	private static final long REPLAN_COOLDOWN_TICKS = 10L;
 	private static final long PARTICLE_INTERVAL_TICKS = 6L;
-	private static final int INITIAL_BURST_NODES = 240;
-	private static final int NODES_PER_SERVER_TICK = 128;
+	private static final int INITIAL_BURST_NODES = 320;
+	private static final int NODES_PER_SERVER_TICK = 192;
 
 	private final CompanionEntity companion;
 	private final ScaffoldTracker scaffolds = new ScaffoldTracker();
