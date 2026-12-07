@@ -7,6 +7,7 @@ import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.bt.BudgetedScanCursor;
 import com.soulmate.api.bt.FoodTarget;
 import com.soulmate.api.event.SoulMateEvents;
+import com.soulmate.api.mind.CompanionEmote;
 import com.soulmate.api.mind.EpisodicMemoryView;
 import com.soulmate.api.mind.MemoryEvent;
 import com.soulmate.api.mind.MemoryEventType;
@@ -634,6 +635,13 @@ final class CompanionEntityView implements CompanionView {
 					entity.setPose(crouching ? Pose.CROUCHING : Pose.STANDING);
 				}
 			}
+
+			@Override
+			public void emitEmote(CompanionEmote emote) {
+				if (entity.level() instanceof ServerLevel level) {
+					entity.brain().bodyLanguage().triggerEmote(emote, level);
+				}
+			}
 		};
 	}
 
@@ -677,6 +685,11 @@ final class CompanionEntityView implements CompanionView {
 			@Override
 			public void reportUtilityDebug(String summary) {
 				entity.brain().setUtilityDebugSummary(summary);
+			}
+
+			@Override
+			public void consumeOwnerCrouchGreeting() {
+				entity.brain().bodyLanguage().consumeOwnerCrouchGreeting();
 			}
 		};
 	}

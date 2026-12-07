@@ -13,6 +13,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -111,6 +112,27 @@ public final class InventoryComponent {
 			return true;
 		}
 		return false;
+	}
+
+	public boolean equipTorchIfPresent(CompanionEntity companion) {
+		ItemStack current = companion.getMainHandItem();
+		if (isTorch(current)) {
+			return true;
+		}
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack candidate = slots.get(i);
+			if (isTorch(candidate)) {
+				slots.set(i, current.copy());
+				companion.setItemSlot(EquipmentSlot.MAINHAND, candidate);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean isTorch(ItemStack stack) {
+		return stack != null && !stack.isEmpty()
+				&& (stack.is(Items.TORCH) || stack.is(Items.SOUL_TORCH) || stack.is(Items.LANTERN) || stack.is(Items.SOUL_LANTERN));
 	}
 
 	public boolean tryConsumeBestFood(CompanionEntity companion) {

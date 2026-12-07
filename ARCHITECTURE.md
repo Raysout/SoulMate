@@ -39,7 +39,7 @@ src/main/java/com/soulmate/
 │   ├── SoulMateRegistries.java           // Публичный фасад регистрации для ядра и сторонних аддонов
 │   ├── event/                            // SoulMateEvents (спавн, до/после задачи, XP, до/после ответа ИИ)
 │   ├── bt/                               // BtNode, BtStatus, BtContext, MemoryKey<T>, BehaviorBranch, CompanionSensor
-│   ├── mind/                             // WorldSituation, OwnerActivity, MindState, MemoryEvent, EpisodicMemoryView, ImpulseScore, UtilityImpulse
+│   ├── mind/                             // WorldSituation, OwnerActivity, PointOfInterest, CompanionEmote, MindState, MemoryEvent, EpisodicMemoryView, ImpulseScore, UtilityImpulse
 │   ├── view/                             // Читабельные доменные суб-фасады CompanionView: Body/Motor/World/Bag/Social/Mind/OrderControl
 │   ├── pathing/                          // MoveStep, MovementRule (pluggable A* rules), PathCapabilities, TerrainView
 │   ├── tactical/                         // TacticalAdvisor, TacticalContext, TacticalPlan (BtNode), CompanionReflex
@@ -50,7 +50,7 @@ src/main/java/com/soulmate/
 │   ├── dialogue/                         // DialogueProvider, DialogueContext, DialogueResponse, ActionIntent
 │   └── appearance/                       // GenderProfile, VoicePack, SkinSource
 ├── core/                                 // Ядро и персистентность
-│   ├── brain/                            // CompanionBrain (единый когнитивный оркестратор v2), GazeController (стек приоритетов взгляда + Look-Before-Act)
+│   ├── brain/                            // CompanionBrain (5-слойный когнитивный оркестратор v2), BodyLanguageController (20 Hz язык тела), GazeController (Look-Before-Act)
 │   ├── entity/                           // CompanionEntity (ТОНКАЯ сущность), CompanionEntityView, SoulMateEntities
 │   ├── state/                            // WorldCompanionManager (Player UUID -> CompanionRecord{UUID, GlobalPos, profile, mindState})
 │   ├── component/                        // ProfileComponent, MindStateComponent, InventoryComponent, ItemPolicy, TaskQueueComponent, RequestQueueComponent
@@ -58,7 +58,7 @@ src/main/java/com/soulmate/
 │   ├── world/                            // WorldPerceptionService, WorldInteractionService, ReflexPerceptionService, WorldSituationSampler
 │   └── util/                             // BudgetedBlockScanner, ServerTaskScheduler, SoulMateTags
 ├── ai/                                   // Гибридный Когнитивный Мозг v2: BT + Utility AI + 3D A* + тактики + рефлексы
-│   ├── mind/                             // Pure-Java когнитивное ядро: EpisodicMemory, UtilityDirector, UtilityBranchNode + impulse/ (ProtectOwner, Follow, AmbientIdle)
+│   ├── mind/                             // Pure-Java когнитивное ядро: EpisodicMemory, UtilityDirector, UtilityBranchNode + impulse/ (7 UtilityImpulse)
 │   ├── pathing/                          // AStarPathfinder (NodeMinHeap + 1.5ms budget), TerrainAnalyzer, PathCosts + rules/ (5 MovementRule)
 │   ├── tactical/                         // GatherScaffoldBlocksAdvisor, GatherScaffoldActionNode
 │   ├── reflex/                           // ExtinguishFireReflex, YieldToBuilderReflex, EscapeEnclosureReflex
@@ -215,7 +215,11 @@ src/client/java/com/soulmate/client/      // Строго клиентский �
   - `soulmate:active_task` (приоритет `300`, `ActiveTaskBranchNode`)
   - `soulmate:utility_autonomy` (приоритет `400`, `UtilityBranchNode` → `UtilityDirector`)
 - **Реестр `UtilityImpulseRegistry` (подключаемые автономные привычки и реакции без правки ядра):**
-  - `soulmate:protect_owner` (`ProtectOwnerImpulse`, строгий защитный радиус `≤ 8` блоков вокруг владельца)
+  - `soulmate:protect_owner` (`ProtectOwnerImpulse`, строгий защитный радиус `≤ 8` блоков, отскок от шипящего крипера и кайтинг)
+  - `soulmate:social_greeting` (`SocialGreetingImpulse`, ответ на двойной `Shift-Shift` владельца + эмоции + рост доверия)
+  - `soulmate:care_for_owner` (`CareForOwnerImpulse`, проактивно делится едой с раненым/голодным владельцем)
+  - `soulmate:shelter_from_rain` (`ShelterImpulse`, укрывается под ближайшей крышей в дождь, не отставая от владельца)
+  - `soulmate:curiosity` (`CuriosityImpulse`, спокойный интерес к костру/верстаку/сундуку/кровати/цветку с длинным кулдауном)
   - `soulmate:follow_owner` (`CompanionFollowImpulse`)
   - `soulmate:ambient_idle` (`AmbientIdleImpulse`)
 - **Реестр `SensorRegistry`:** `soulmate:owner_sensor` (интервал `4` тика, `OwnerSensor`), `soulmate:situation_sensor` (интервал `10` тиков, `SituationSensor` → `WorldSituation` + `EpisodicMemory`).

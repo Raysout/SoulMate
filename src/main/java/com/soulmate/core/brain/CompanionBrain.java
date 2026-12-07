@@ -13,6 +13,7 @@ import com.soulmate.core.world.WorldInteractionService;
 import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Locale;
 import java.util.Map;
@@ -31,6 +32,7 @@ public final class CompanionBrain {
 	private final CompanionEntity companion;
 	private final CompanionNavigationService locomotion;
 	private final GazeController gaze;
+	private final BodyLanguageController bodyLanguage;
 	private final EpisodicMemory memory = new EpisodicMemory();
 	private WorldSituation situation = WorldSituation.EMPTY;
 	private String utilityDebugSummary = "idle";
@@ -42,6 +44,7 @@ public final class CompanionBrain {
 		this.companion = companion;
 		this.locomotion = new CompanionNavigationService(companion);
 		this.gaze = new GazeController(companion);
+		this.bodyLanguage = new BodyLanguageController(companion);
 	}
 
 	public CompanionNavigationService locomotion() {
@@ -50,6 +53,10 @@ public final class CompanionBrain {
 
 	public GazeController gaze() {
 		return gaze;
+	}
+
+	public BodyLanguageController bodyLanguage() {
+		return bodyLanguage;
 	}
 
 	public EpisodicMemory memory() {
@@ -105,7 +112,13 @@ public final class CompanionBrain {
 		locomotion.tickSteering(level);
 		locomotion.swimController().tickPassive(level);
 
-		// 4. Priority-layered Gaze controller (20 Hz; yields body/head pitch while horizontally diving/swimming)
+		// 4. Body language & expression layer (20 Hz: emotes, owner Shift-Shift detection, contextual torch)
+		ServerPlayer owner = companion.ownerUuid() != null
+				? level.getServer().getPlayerList().getPlayer(companion.ownerUuid())
+				: null;
+		bodyLanguage.tick(level, owner, gameTime);
+
+		// 5. Priority-layered Gaze controller (20 Hz; yields body/head pitch while horizontally diving/swimming)
 		boolean moving = locomotion.isActive() || !companion.getNavigation().isDone();
 		if (!locomotion.swimController().isHorizontalSwimActive()) {
 			gaze.tick(moving, gameTime);
@@ -115,6 +128,7 @@ public final class CompanionBrain {
 	public void resetOnCancel(ServerLevel level) {
 		locomotion.clear();
 		gaze.clearAll();
+		bodyLanguage.clear();
 		if (btRunner != null) {
 			btRunner.stopAll(companion.asView(), level.getGameTime());
 		}

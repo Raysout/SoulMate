@@ -42,6 +42,9 @@ public final class SituationSensor implements CompanionSensor {
 		if (!previous.raining() && current.raining()) {
 			mind.recordMemory(MemoryEvent.of(MemoryEventType.WEATHER_CHANGED, "rain_started", now, 4));
 		}
+		if (current.raining() && !previous.underRoof() && current.underRoof()) {
+			mind.recordMemory(MemoryEvent.of(MemoryEventType.SHELTERED_FROM_RAIN, "under_roof", now, 4));
+		}
 		if (!previous.nightTime() && current.nightTime()) {
 			mind.recordMemory(MemoryEvent.of(MemoryEventType.NIGHT_FELL, "night_started", now, 4));
 		}

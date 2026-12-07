@@ -35,6 +35,10 @@ public interface MindControl {
 		// Optional debug telemetry sink
 	}
 
+	default void consumeOwnerCrouchGreeting() {
+		// Consumes a pending owner Shift-Shift greeting once handled by an impulse
+	}
+
 	MindControl NOOP = new MindControl() {
 		private final EpisodicMemoryView emptyMemory = new EpisodicMemoryView() {
 			@Override

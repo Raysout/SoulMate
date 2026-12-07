@@ -5,6 +5,7 @@ import com.soulmate.SoulMateMod;
 import com.soulmate.api.appearance.SkinModelType;
 import com.soulmate.api.appearance.SkinRef;
 import com.soulmate.api.appearance.VoiceEvent;
+import com.soulmate.api.mind.MemoryEventType;
 import com.soulmate.client.screen.CompanionMenuScreen;
 import com.soulmate.client.screen.OnboardingScreen;
 import com.soulmate.core.audio.CompanionVoiceService;
@@ -1215,14 +1216,127 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
 				assertTrue(companion.distanceToSqr(player) < initialDistSq, "Expected companion to follow owner");
 				assertTrue(executeCommand(server, player, "companion recall") == 1, "/companion recall failed");
+			});
+
+			// === BRAIN V2 PHASE D LIVE TESTS: CareForOwner + SocialGreeting (Shift-Shift) + ShelterFromRain ===
+			// 1. CareForOwnerImpulse: injured owner receives food proactively from companion's bag
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				int cx = player.getBlockX();
+				int cz = player.getBlockZ();
+				int surfY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, cx, cz);
+				for (int dx = -6; dx <= 6; dx++) {
+					for (int dz = -6; dz <= 6; dz++) {
+						level.setBlockAndUpdate(new BlockPos(cx + dx, surfY - 1, cz + dz), Blocks.GRASS_BLOCK.defaultBlockState());
+						for (int dy = 0; dy <= 5; dy++) {
+							level.setBlockAndUpdate(new BlockPos(cx + dx, surfY + dy, cz + dz), Blocks.AIR.defaultBlockState());
+						}
+					}
+				}
+				player.teleportTo(cx + 0.5, surfY + 0.1, cz + 0.5);
+				player.setHealth(8.0f); // 40% HP -> triggers CareForOwnerImpulse
+				companion.inventory().loadFromList(List.of());
+				companion.inventory().addItem(new ItemStack(Items.COOKED_BEEF, 2));
+				companion.navigationService().clear();
+				companion.teleportTo(cx + 4.5, surfY + 0.1, cz + 0.5);
+			});
+
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null
+						&& companion.brain().memory().latestOfType(MemoryEventType.CARED_FOR_OWNER).isPresent();
+			}, 160);
+
+			// 2. SocialGreetingImpulse: real client Shift-Shift tap -> double-crouch reply + GREETED_OWNER + trust growth
+			float[] trustBeforeGreet = new float[1];
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				player.setHealth(player.getMaxHealth());
+				companion.teleportTo(player.getX() + 2.5, player.getY(), player.getZ());
+				trustBeforeGreet[0] = companion.mindState().snapshot().trust();
+			});
+			context.waitTicks(4);
+			context.runOnClient(mc -> mc.options.keyShift.setDown(true));
+			context.waitTicks(4);
+			context.runOnClient(mc -> mc.options.keyShift.setDown(false));
+			context.waitTicks(4);
+			context.runOnClient(mc -> mc.options.keyShift.setDown(true));
+			context.waitTicks(4);
+			context.runOnClient(mc -> mc.options.keyShift.setDown(false));
+
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null
+						&& companion.brain().memory().latestOfType(MemoryEventType.GREETED_OWNER).isPresent();
+			}, 100);
+
+			// 3. ShelterImpulse: rain starts with roof overhang nearby -> companion steps under shelter autonomously
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				assertTrue(companion.mindState().snapshot().trust() > trustBeforeGreet[0],
+						"Expected Shift-Shift greeting to increase companion trust");
+
+				int rx = player.getBlockX() + 4;
+				int rz = player.getBlockZ();
+				int surfY = player.getBlockY();
+				for (int dx = -1; dx <= 1; dx++) {
+					for (int dz = -1; dz <= 1; dz++) {
+						level.setBlockAndUpdate(new BlockPos(rx + dx, surfY + 3, rz + dz), Blocks.OAK_PLANKS.defaultBlockState());
+					}
+				}
+				companion.teleportTo(player.getX() + 1.0, surfY + 0.1, player.getZ());
+				var weather = level.getWeatherData();
+				weather.setClearWeatherTime(0);
+				weather.setRainTime(600);
+				weather.setRaining(true);
+				level.setRainLevel(1.0f);
+			});
+
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null
+						&& companion.brain().memory().latestOfType(MemoryEventType.SHELTERED_FROM_RAIN).isPresent();
+			}, 160);
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				var weather = player.level().getWeatherData();
+				weather.setRaining(false);
+				weather.setClearWeatherTime(600);
+				player.level().setRainLevel(0.0f);
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
 				assertTrue(companion.brain().situation().updatedGameTime() >= 0L,
 						"SituationSensor must populate WorldSituation");
 				assertTrue(companion.brain().memory().size() > 0,
 						"EpisodicMemory must record completed tasks/events");
 				trustBeforeReload[0] = companion.mindState().snapshot().trust();
 				assertTrue(trustBeforeReload[0] > 25.0f,
-						"MindState trust should grow after completed orders, got " + trustBeforeReload[0]);
-				SoulMateMod.LOGGER.info("[BrainV2GameTest] Live Brain v2 verified: {}",
+						"MindState trust should grow after completed orders and interactions, got " + trustBeforeReload[0]);
+				SoulMateMod.LOGGER.info("[BrainV2GameTest] Live Brain v2 (Care + Shift-Greet + RainShelter) verified: {}",
 						companion.brain().describeStateForDialogue());
 			});
 		}

@@ -31,5 +31,6 @@
   "subtitles.soulmate.voice.decline": "Companion declines",
   "subtitles.soulmate.voice.hurt": "Companion hurt",
   "message.soulmate.order_started": "On it! Starting: %s",
-  "message.soulmate.order_cancelled": "Order cancelled."
+  "message.soulmate.order_cancelled": "Order cancelled.",
+  "message.soulmate.care_food": "Here, have a bite to recover!"
 }

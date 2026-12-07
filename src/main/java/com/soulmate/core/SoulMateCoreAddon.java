@@ -7,8 +7,12 @@ import com.soulmate.ai.bt.leaf.ReflexBranchNode;
 import com.soulmate.ai.bt.leaf.SurvivalNode;
 import com.soulmate.ai.mind.UtilityBranchNode;
 import com.soulmate.ai.mind.impulse.AmbientIdleImpulse;
+import com.soulmate.ai.mind.impulse.CareForOwnerImpulse;
 import com.soulmate.ai.mind.impulse.CompanionFollowImpulse;
+import com.soulmate.ai.mind.impulse.CuriosityImpulse;
 import com.soulmate.ai.mind.impulse.ProtectOwnerImpulse;
+import com.soulmate.ai.mind.impulse.ShelterImpulse;
+import com.soulmate.ai.mind.impulse.SocialGreetingImpulse;
 import com.soulmate.ai.pathing.rules.DoorAndGateRule;
 import com.soulmate.ai.pathing.rules.FluidAndClimbRule;
 import com.soulmate.ai.pathing.rules.TerrainModifyRule;
@@ -75,6 +79,10 @@ public final class SoulMateCoreAddon implements SoulMateAddon {
 
 		// Core autonomous utility impulses (add new habits, reactions, or social behaviors here without editing the core)
 		registries.registerUtilityImpulse(new ProtectOwnerImpulse());
+		registries.registerUtilityImpulse(new SocialGreetingImpulse());
+		registries.registerUtilityImpulse(new CareForOwnerImpulse());
+		registries.registerUtilityImpulse(new ShelterImpulse());
+		registries.registerUtilityImpulse(new CuriosityImpulse());
 		registries.registerUtilityImpulse(new CompanionFollowImpulse());
 		registries.registerUtilityImpulse(new AmbientIdleImpulse());
 

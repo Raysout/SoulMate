@@ -4,7 +4,11 @@ import com.soulmate.SoulMateMod;
 import com.soulmate.ai.bt.engine.Blackboard;
 import com.soulmate.ai.bt.leaf.CollectDropsNode;
 import com.soulmate.ai.bt.leaf.ReturnToOwnerNode;
+import com.soulmate.ai.mind.impulse.CareForOwnerImpulse;
+import com.soulmate.ai.mind.impulse.CuriosityImpulse;
 import com.soulmate.ai.mind.impulse.ProtectOwnerImpulse;
+import com.soulmate.ai.mind.impulse.ShelterImpulse;
+import com.soulmate.ai.mind.impulse.SocialGreetingImpulse;
 import com.soulmate.ai.sensor.SituationSensor;
 import com.soulmate.api.CompanionView;
 import com.soulmate.api.appearance.VoiceEvent;
@@ -21,12 +25,14 @@ import com.soulmate.api.mind.MemoryEvent;
 import com.soulmate.api.mind.MemoryEventType;
 import com.soulmate.api.mind.MindState;
 import com.soulmate.api.mind.OwnerActivity;
+import com.soulmate.api.mind.PointOfInterest;
 import com.soulmate.api.mind.UtilityImpulse;
 import com.soulmate.api.mind.WorldSituation;
 import com.soulmate.api.pathing.PathStepStatus;
 import com.soulmate.api.request.ActiveRequest;
 import com.soulmate.api.task.TaskInstance;
 import com.soulmate.api.view.MindControl;
+import com.soulmate.core.brain.BodyLanguageController;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
@@ -252,6 +258,103 @@ public class CognitiveBrainTest {
 		assertEquals(BtStatus.SUCCESS, node.tick(new TestCtx(view, bb, 0L, 2L)));
 	}
 
+	@Test
+	void crouchGreetingDetectorRecognizesDoubleShiftTapAndConsumesCleanly() {
+		BodyLanguageController.CrouchGreetingDetector detector = new BodyLanguageController.CrouchGreetingDetector();
+		// Single crouch press does NOT trigger greeting
+		detector.sample(true, true, 10L);
+		detector.sample(true, false, 14L);
+		assertFalse(detector.hasPendingGreeting(15L));
+
+		// Second press within 40 ticks triggers pending greeting
+		detector.sample(true, true, 22L);
+		assertTrue(detector.hasPendingGreeting(22L));
+		assertTrue(detector.hasPendingGreeting(50L));
+		assertFalse(detector.hasPendingGreeting(65L));
+
+		// Consume clears immediately
+		detector.sample(true, false, 70L);
+		detector.sample(true, true, 75L);
+		detector.sample(true, false, 78L);
+		detector.sample(true, true, 85L);
+		assertTrue(detector.hasPendingGreeting(86L));
+		detector.consume();
+		assertFalse(detector.hasPendingGreeting(86L));
+
+		// WorldSituation convenience helpers work for hungry / POI / shelter
+		WorldSituation rich = new WorldSituation(
+				true, 9.0, 0.9f, true, true, OwnerActivity.CROUCHING,
+				true, false, 4, false, false, Double.MAX_VALUE,
+				Optional.of(new PointOfInterest(PointOfInterest.Kind.CAMPFIRE, new BlockPos3i(2, 64, 2))),
+				Optional.of(new BlockPos3i(4, 64, 0)),
+				100L);
+		assertTrue(rich.ownerNeedsFood());
+		assertTrue(rich.isDark());
+		assertTrue(rich.nearbyPoi().isPresent());
+		assertTrue(rich.nearbyShelter().isPresent());
+	}
+
+	@Test
+	void phaseCLivingImpulsesEvaluateAndExecuteCleanly() {
+		StubCompanionView view = new StubCompanionView();
+		Blackboard bb = new Blackboard();
+		TestCtx ctx = new TestCtx(view, bb, 100L, 4L);
+
+		// 1. SocialGreetingImpulse responds to Shift-Shift greeting and records memory + trust
+		SocialGreetingImpulse greeting = new SocialGreetingImpulse();
+		WorldSituation greetSit = new WorldSituation(
+				true, 9.0, 1.0f, false, true, OwnerActivity.CROUCHING,
+				false, false, 15, false, false, Double.MAX_VALUE,
+				Optional.empty(), Optional.empty(), 100L);
+		view.mind().updateSituation(greetSit);
+		assertTrue(greeting.evaluate(ctx, greetSit, MindState.DEFAULT, view.mind().memory()).score() >= 0.80);
+		BtNode greetNode = greeting.createNode(ctx);
+		assertEquals(BtStatus.RUNNING, greetNode.tick(ctx));
+		assertTrue(view.mind().memory().latestOfType(MemoryEventType.GREETED_OWNER).isPresent());
+		assertTrue(view.mind().state().trust() > MindState.DEFAULT.trust());
+
+		// 2. CareForOwnerImpulse shares 1 food when owner is hurt and bag has food
+		CareForOwnerImpulse care = new CareForOwnerImpulse();
+		WorldSituation hurtOwner = new WorldSituation(
+				true, 4.0, 0.4f, true, false, OwnerActivity.LOW_HEALTH,
+				false, false, 15, false, false, Double.MAX_VALUE,
+				Optional.empty(), Optional.empty(), 120L);
+		assertFalse(care.evaluate(ctx, hurtOwner, MindState.DEFAULT, view.mind().memory()).isEligible());
+		view.fakeEdibleCount = 3;
+		assertTrue(care.evaluate(ctx, hurtOwner, MindState.DEFAULT, view.mind().memory()).score() >= 0.80);
+		view.fakeOwnerDistSq = 4.0;
+		BtNode careNode = care.createNode(ctx);
+		assertEquals(BtStatus.SUCCESS, careNode.tick(new TestCtx(view, bb, 120L, 4L)));
+		assertEquals("message.soulmate.care_food", view.lastNotification);
+		assertTrue(view.mind().memory().latestOfType(MemoryEventType.CARED_FOR_OWNER).isPresent());
+
+		// 3. ShelterImpulse activates when raining & exposed with nearby roof, and completes upon reaching shelter
+		ShelterImpulse shelter = new ShelterImpulse();
+		WorldSituation rainSit = new WorldSituation(
+				true, 9.0, 1.0f, false, false, OwnerActivity.IDLE,
+				true, false, 10, false, false, Double.MAX_VALUE,
+				Optional.empty(), Optional.of(new BlockPos3i(0, 64, 0)), 140L);
+		view.mind().updateSituation(rainSit);
+		assertTrue(shelter.evaluate(ctx, rainSit, MindState.DEFAULT, view.mind().memory()).score() >= 0.55);
+		BtNode shelterNode = shelter.createNode(ctx);
+		assertEquals(BtStatus.SUCCESS, shelterNode.tick(new TestCtx(view, bb, 140L, 4L)));
+		assertTrue(view.mind().memory().latestOfType(MemoryEventType.SHELTERED_FROM_RAIN).isPresent());
+
+		// 4. CuriosityImpulse activates gently when calm near a POI, never during rain or combat
+		CuriosityImpulse curiosity = new CuriosityImpulse();
+		WorldSituation poiSit = new WorldSituation(
+				true, 9.0, 1.0f, false, false, OwnerActivity.IDLE,
+				false, false, 15, false, false, Double.MAX_VALUE,
+				Optional.of(new PointOfInterest(PointOfInterest.Kind.CAMPFIRE, new BlockPos3i(1, 64, 0))),
+				Optional.empty(), 160L);
+		view.mind().updateSituation(poiSit);
+		assertTrue(curiosity.evaluate(ctx, poiSit, MindState.DEFAULT, view.mind().memory()).score() >= 0.40);
+		assertFalse(curiosity.evaluate(ctx, rainSit, MindState.DEFAULT, view.mind().memory()).isEligible());
+		BtNode curNode = curiosity.createNode(ctx);
+		assertEquals(BtStatus.RUNNING, curNode.tick(new TestCtx(view, bb, 160L, 4L)));
+		assertEquals(BtStatus.SUCCESS, curNode.tick(new TestCtx(view, bb, 200L, 4L)));
+	}
+
 	private record TestCtx(CompanionView companion, BtBlackboard blackboard, long gameTime, long deltaTicks)
 			implements BtContext {
 	}
@@ -266,6 +369,7 @@ public class CognitiveBrainTest {
 		BlockPos3i fakeDrop = null;
 		PathStepStatus fakeStepStatus = PathStepStatus.MOVING;
 		double fakeOwnerDistSq = 4.0;
+		int fakeEdibleCount = 0;
 
 		private final MindControl mindControl = new MindControl() {
 			@Override public WorldSituation situation() { return situation; }
@@ -333,9 +437,13 @@ public class CognitiveBrainTest {
 		@Override public Map<String, Integer> snapshotInventoryCounts() { return Map.of(); }
 		@Override public int offerGainedItemsToOwner(Map<String, Integer> b, String s) { return 0; }
 		@Override public int inventoryItemCount() { return 0; }
-		@Override public int edibleItemCount() { return 0; }
-		@Override public int countMatchingItems(String s) { return 0; }
-		@Override public int transferMatchingItemsToOwner(String s, int m) { return 0; }
+		@Override public int edibleItemCount() { return fakeEdibleCount; }
+		@Override public int countMatchingItems(String s) { return fakeEdibleCount; }
+		@Override public int transferMatchingItemsToOwner(String s, int m) {
+			int give = Math.min(fakeEdibleCount, m);
+			fakeEdibleCount -= give;
+			return give;
+		}
 		@Override public boolean assistOwnerAgainstHostiles(double radius) { return hostileEngaged; }
 		@Override public Optional<TaskInstance> activeTask() { return Optional.empty(); }
 		@Override public boolean enqueueOrder(Identifier id, Map<String, String> p) { return false; }

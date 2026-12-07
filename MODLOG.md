@@ -497,3 +497,18 @@
   - `CompanionView.findLivingEntityPos` + `FindFoodTask`: живое преследование движущихся животных с добиванием раненой цели до смерти, сброс `startingEdibleCount` в `onStop()`, мгновенная проверка видимых животных в радиусе 12 блоков в `WorldPerceptionService.findSafeFoodTarget`.
   - `WorldInteractionService.huntWildFoodTarget`: автоэкипировка лучшего оружия (`equipBestWeapon`), Look-Before-Act (`focusAndAim`), урон по `Attributes.ATTACK_DAMAGE` (`>= 5.0f`) и дальность удара `3.4` блока.
 - **Проверка:** живой прогон `runClientGameTest` пройден за рекордные **`2m 37s`** (0 ошибок мода) + `.\gradlew.bat build compileGametestJava --no-daemon` **`BUILD SUCCESSFUL`** (все **70 JUnit 5 тестов**).
+
+### Завершение Мозга v2 — Фазы B, C и D (Язык тела, POI/укрытия, 4 живых импульса и полная живая верификация)
+- **Фаза B (Восприятие + Язык тела):**
+  - Добавлены `PointOfInterest` (`CAMPFIRE`, `WORKSTATION`, `BED`, `FLOWER`, `CHEST`, `SHELTER`) и `CompanionEmote` (`GREET_CROUCH`, `WAVE`, `HAPPY_HEART`, `ALERT`, `RELIEF`), расширены `WorldSituation` и `BodyControl.emitEmote(...)`.
+  - Реализован `BodyLanguageController` (`20 Hz`): двойное приседание-приветствие + частицы эмоций, точный `20 Hz` детектор двойного `Shift-Shift` владельца (`CrouchGreetingDetector`), спокойная экипировка факела/фонаря в темноте (`InventoryComponent.equipTorchIfPresent`).
+  - `WorldSituationSampler`: синхронная O(1) проверка физической крыши по `Heightmap.Types.MOTION_BLOCKING` (`isUnderPhysicalRoof`), раздельный статус дождя (`level.isRaining()`) и крыши (`underRoof`), поиск ближайших POI и сухих укрытий.
+- **Фаза C (Живые автономные `UtilityImpulse`, 1 класс = 1 привычка):**
+  - `SocialGreetingImpulse`: отвечает на `Shift-Shift` владельца двойным приседанием, взмахом, сердечками, голосом `GREETING`, ростом `trust (+1.5)` и `mood (+0.10)`.
+  - `CareForOwnerImpulse`: сам подходит к раненому/голодному владельцу, кидает 1 порцию еды по Look-Before-Act с локализованным `message.soulmate.care_food` (`ru_ru.json` / `en_us.json`).
+  - `ShelterImpulse`: в дождь забегает под ближайшую крышу рядом с владельцем (цель на уровне глаз `shelterPos.y() + 1`, мягко уступает `CompanionFollowImpulse`, если игрок уходит дальше).
+  - `CuriosityImpulse`: в спокойное время рядом с базой кратко осматривает ближайший POI (`cooldown = 400` тиков).
+  - Все 4 импульса зарегистрированы через `SoulMateCoreAddon` без правок ядра.
+- **Фаза D (Верификация в живом MC 26.3):**
+  - JUnit 5: **72 теста** (+2 блока тестов в `CognitiveBrainTest` для Фаз B и C) — **`BUILD SUCCESSFUL`**.
+  - Живой `.\gradlew.bat build runClientGameTest --no-daemon`: **`BUILD SUCCESSFUL` за `2m 23s`** (0 ошибок мода) — подтверждены `CareForOwnerImpulse` (`[Luna] Here, have a bite to recover!`), реальное клиентское `Shift-Shift` приветствие (`GREETED_OWNER`, рост `trust` до `35.5`), укрытие от дождя (`SHELTERED_FROM_RAIN`) и сохранение `trust=35.5` через перезаход в мир.
