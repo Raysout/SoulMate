@@ -6,6 +6,8 @@ import com.soulmate.api.appearance.SkinSource;
 import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.api.bt.CompanionSensor;
+import com.soulmate.api.mind.CompanionMechanic;
+import com.soulmate.api.mind.ReactionRule;
 import com.soulmate.api.mind.UtilityImpulse;
 import com.soulmate.api.pathing.MovementRule;
 import com.soulmate.api.request.CompanionRequestHandler;
@@ -27,6 +29,8 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 	private final ReflexRegistry reflexes = new ReflexRegistry();
 	private final MovementRuleRegistry movementRules = new MovementRuleRegistry();
 	private final UtilityImpulseRegistry utilityImpulses = new UtilityImpulseRegistry();
+	private final ReactionRuleRegistry reactionRules = new ReactionRuleRegistry();
+	private final CompanionMechanicRegistry mechanics = new CompanionMechanicRegistry();
 
 	public static SoulMateRegistriesImpl instance() {
 		return INSTANCE;
@@ -87,6 +91,16 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 		utilityImpulses.register(impulse);
 	}
 
+	@Override
+	public void registerReactionRule(ReactionRule rule) {
+		reactionRules.register(rule);
+	}
+
+	@Override
+	public void registerMechanic(CompanionMechanic mechanic) {
+		mechanics.register(mechanic);
+	}
+
 	public BehaviorBranchRegistry behaviorBranches() {
 		return behaviorBranches;
 	}
@@ -129,5 +143,13 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 
 	public UtilityImpulseRegistry utilityImpulses() {
 		return utilityImpulses;
+	}
+
+	public ReactionRuleRegistry reactionRules() {
+		return reactionRules;
+	}
+
+	public CompanionMechanicRegistry mechanics() {
+		return mechanics;
 	}
 }

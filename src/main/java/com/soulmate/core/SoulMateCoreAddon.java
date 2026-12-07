@@ -10,9 +10,11 @@ import com.soulmate.ai.mind.impulse.AmbientIdleImpulse;
 import com.soulmate.ai.mind.impulse.CareForOwnerImpulse;
 import com.soulmate.ai.mind.impulse.CompanionFollowImpulse;
 import com.soulmate.ai.mind.impulse.CuriosityImpulse;
+import com.soulmate.ai.mind.impulse.EatWhenHungryImpulse;
 import com.soulmate.ai.mind.impulse.ProtectOwnerImpulse;
 import com.soulmate.ai.mind.impulse.ShelterImpulse;
 import com.soulmate.ai.mind.impulse.SocialGreetingImpulse;
+import com.soulmate.ai.mind.impulse.StayNearAnchorImpulse;
 import com.soulmate.ai.pathing.rules.DoorAndGateRule;
 import com.soulmate.ai.pathing.rules.FluidAndClimbRule;
 import com.soulmate.ai.pathing.rules.TerrainModifyRule;
@@ -33,6 +35,8 @@ import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.core.audio.SoulMateSounds;
 import com.soulmate.core.component.ProfileComponent;
+import com.soulmate.core.mechanics.AutoArmorMechanic;
+import com.soulmate.core.mechanics.HungerMechanic;
 import com.soulmate.feature.requests.AskForHelpRequest;
 import com.soulmate.feature.requests.AskForItemRequest;
 import com.soulmate.feature.requests.AskToGatherRequest;
@@ -79,12 +83,18 @@ public final class SoulMateCoreAddon implements SoulMateAddon {
 
 		// Core autonomous utility impulses (add new habits, reactions, or social behaviors here without editing the core)
 		registries.registerUtilityImpulse(new ProtectOwnerImpulse());
+		registries.registerUtilityImpulse(new EatWhenHungryImpulse());
 		registries.registerUtilityImpulse(new SocialGreetingImpulse());
 		registries.registerUtilityImpulse(new CareForOwnerImpulse());
 		registries.registerUtilityImpulse(new ShelterImpulse());
 		registries.registerUtilityImpulse(new CuriosityImpulse());
 		registries.registerUtilityImpulse(new CompanionFollowImpulse());
+		registries.registerUtilityImpulse(new StayNearAnchorImpulse());
 		registries.registerUtilityImpulse(new AmbientIdleImpulse());
+
+		// Core pluggable periodic mechanics (hunger/regen, auto-armor)
+		registries.registerMechanic(new HungerMechanic());
+		registries.registerMechanic(new AutoArmorMechanic());
 
 		// Reference orders (single source of truth for BT, UI, Skills, and AI Tool Schema)
 		registries.registerTask(ChopWoodTask.definition());

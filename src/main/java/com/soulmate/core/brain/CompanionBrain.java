@@ -3,8 +3,14 @@ package com.soulmate.core.brain;
 import com.soulmate.ai.bt.RootCompanionTreeFactory;
 import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
 import com.soulmate.ai.bt.engine.BtDebugger;
+import com.soulmate.ai.mind.BrainEventBus;
 import com.soulmate.ai.mind.EpisodicMemory;
+import com.soulmate.ai.mind.SpatialMemory;
+import com.soulmate.api.mind.BrainEvent;
+import com.soulmate.api.mind.CompanionMechanic;
+import com.soulmate.api.mind.CompanionVitals;
 import com.soulmate.api.mind.MindState;
+import com.soulmate.api.mind.PersonalityProfile;
 import com.soulmate.api.mind.WorldSituation;
 import com.soulmate.api.skill.SkillModifierQuery;
 import com.soulmate.core.entity.CompanionEntity;
@@ -15,6 +21,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -34,10 +42,15 @@ public final class CompanionBrain {
 	private final GazeController gaze;
 	private final BodyLanguageController bodyLanguage;
 	private final EpisodicMemory memory = new EpisodicMemory();
+	private final SpatialMemory spatialMemory = new SpatialMemory();
+	private PersonalityProfile personality = PersonalityProfile.BALANCED;
+	private BrainEventBus eventBus;
 	private WorldSituation situation = WorldSituation.EMPTY;
 	private String utilityDebugSummary = "idle";
 	private SkillModifierQuery skillModifiers = SkillModifierQuery.IDENTITY;
 	private BehaviorTreeRunner btRunner;
+	private List<CompanionMechanic> mechanics;
+	private final Map<Identifier, Long> mechanicLastTick = new HashMap<>();
 	private long lastPassivePickupTick = -1L;
 
 	public CompanionBrain(CompanionEntity companion) {
@@ -61,6 +74,29 @@ public final class CompanionBrain {
 
 	public EpisodicMemory memory() {
 		return memory;
+	}
+
+	public SpatialMemory spatialMemory() {
+		return spatialMemory;
+	}
+
+	public PersonalityProfile personality() {
+		return personality;
+	}
+
+	public void setPersonality(PersonalityProfile profile) {
+		this.personality = profile != null ? profile : PersonalityProfile.BALANCED;
+	}
+
+	public BrainEventBus eventBus() {
+		if (eventBus == null) {
+			eventBus = new BrainEventBus(SoulMateRegistriesImpl.instance().reactionRules().all());
+		}
+		return eventBus;
+	}
+
+	public boolean publishEvent(BrainEvent event) {
+		return event != null && eventBus().dispatch(companion.asView(), situation, event);
 	}
 
 	public WorldSituation situation() {
@@ -123,6 +159,24 @@ public final class CompanionBrain {
 		if (!locomotion.swimController().isHorizontalSwimActive()) {
 			gaze.tick(moving, gameTime);
 		}
+
+		// 6. Pluggable periodic mechanics (hunger/regen, auto-armor, addon vitals)
+		tickMechanics(gameTime);
+	}
+
+	private void tickMechanics(long gameTime) {
+		if (mechanics == null) {
+			mechanics = SoulMateRegistriesImpl.instance().mechanics().all();
+		}
+		for (int i = 0; i < mechanics.size(); i++) {
+			CompanionMechanic mechanic = mechanics.get(i);
+			int interval = Math.max(1, mechanic.intervalTicks());
+			long last = mechanicLastTick.getOrDefault(mechanic.id(), Long.MIN_VALUE);
+			if (last == Long.MIN_VALUE || gameTime - last >= interval) {
+				mechanicLastTick.put(mechanic.id(), gameTime);
+				mechanic.tick(companion.asView(), gameTime);
+			}
+		}
 	}
 
 	public void resetOnCancel(ServerLevel level) {
@@ -153,9 +207,12 @@ public final class CompanionBrain {
 				.append(" | Gaze: ").append(gaze.debugSummary()).append('\n');
 		sb.append("  AStar: ").append(locomotion.debugSummary()).append('\n');
 		MindState mind = companion.mindState().snapshot();
+		CompanionVitals vitals = companion.vitals().snapshot();
 		sb.append("  Mind: mood=").append(String.format(Locale.ROOT, "%.2f", mind.mood()))
 				.append(" trust=").append(String.format(Locale.ROOT, "%.1f", mind.trust()))
 				.append(" energy=").append(String.format(Locale.ROOT, "%.2f", mind.energy()))
+				.append(" food=").append(vitals.foodLevel()).append("/20")
+				.append(" stance=").append(companion.stance())
 				.append(" | Utility: ").append(utilityDebugSummary).append('\n');
 		sb.append("  Situation: owner=").append(situation.ownerActivity())
 				.append(" rain=").append(situation.raining())
@@ -165,6 +222,10 @@ public final class CompanionBrain {
 				.append(" threat=").append(situation.hostileNearOwner())
 				.append(" | Memory(").append(memory.size()).append("): ")
 				.append(memory.compactSummary(3)).append('\n');
+		sb.append("  Expr: ").append(bodyLanguage.expressionState())
+				.append(" | Home: ").append(spatialMemory.homeAnchor().map(Object::toString).orElse("none"))
+				.append(" | OwnerAfk: ").append(bodyLanguage.ownerTracker().afkTicks()).append("t (")
+				.append(bodyLanguage.ownerTracker().heldCategory()).append(")\n");
 		Map<Identifier, String> bb = runner.blackboard().snapshot(gameTime);
 		sb.append("  Blackboard (").append(bb.size()).append("): ").append(bb);
 	}
@@ -182,8 +243,13 @@ public final class CompanionBrain {
 				+ ", task=" + task + ", request=" + request
 				+ ", mood=" + String.format(Locale.ROOT, "%.2f", mind.mood())
 				+ ", trust=" + String.format(Locale.ROOT, "%.1f", mind.trust())
+				+ ", food=" + companion.vitals().snapshot().foodLevel() + "/20"
+				+ ", stance=" + companion.stance().serializedName()
 				+ ", ownerActivity=" + situation.ownerActivity()
 				+ ", raining=" + situation.raining() + ", night=" + situation.nightTime()
+				+ ", expr=" + bodyLanguage.expressionState().posture() + "/" + bodyLanguage.expressionState().mood()
+				+ ", home=" + spatialMemory.homeAnchor().map(Object::toString).orElse("none")
+				+ ", ownerAfk=" + bodyLanguage.ownerTracker().afkTicks()
 				+ ", recentMemory=[" + memory.compactSummary(4) + "]"
 				+ ", tactical=" + locomotion.lastTacticalNote()
 				+ ", bagItems=" + companion.inventory().countTotalItems();

@@ -7,11 +7,21 @@ import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.bt.BudgetedScanCursor;
 import com.soulmate.api.bt.FoodTarget;
 import com.soulmate.api.event.SoulMateEvents;
+import com.soulmate.api.mind.BrainEvent;
 import com.soulmate.api.mind.CompanionEmote;
+import com.soulmate.api.mind.CompanionStance;
+import com.soulmate.api.mind.CompanionVitals;
 import com.soulmate.api.mind.EpisodicMemoryView;
+import com.soulmate.api.mind.ExpressionMood;
+import com.soulmate.api.mind.ExpressionState;
+import com.soulmate.api.mind.Gesture;
 import com.soulmate.api.mind.MemoryEvent;
 import com.soulmate.api.mind.MemoryEventType;
 import com.soulmate.api.mind.MindState;
+import com.soulmate.api.mind.OwnerHeldCategory;
+import com.soulmate.api.mind.PersonalityProfile;
+import com.soulmate.api.mind.Posture;
+import com.soulmate.api.mind.SpatialMemoryView;
 import com.soulmate.api.mind.WorldSituation;
 import com.soulmate.api.pathing.PathStepStatus;
 import com.soulmate.api.request.ActiveRequest;
@@ -68,7 +78,7 @@ final class CompanionEntityView implements CompanionView {
 		this.bodyControl = createBodyControl();
 		this.motorControl = CompanionView.super.motor();
 		this.worldControl = CompanionView.super.world();
-		this.bagControl = CompanionView.super.bag();
+		this.bagControl = createBagControl();
 		this.socialControl = CompanionView.super.social();
 		this.mindControl = createMindControl();
 		this.orderControl = CompanionView.super.orders();
@@ -111,6 +121,12 @@ final class CompanionEntityView implements CompanionView {
 	public boolean isOwnerInWater() {
 		ServerPlayer owner = resolveOwner();
 		return owner != null && owner.isInWater();
+	}
+
+	@Override
+	public boolean isOwnerRunning() {
+		ServerPlayer owner = resolveOwner();
+		return owner != null && (owner.isSprinting() || owner.getDeltaMovement().horizontalDistanceSqr() > 0.04);
 	}
 
 	@Override
@@ -642,6 +658,68 @@ final class CompanionEntityView implements CompanionView {
 					entity.brain().bodyLanguage().triggerEmote(emote, level);
 				}
 			}
+
+			@Override
+			public void setPosture(Posture posture) {
+				entity.brain().bodyLanguage().setPosture(posture);
+			}
+
+			@Override
+			public void playGesture(Gesture gesture, int durationTicks) {
+				entity.brain().bodyLanguage().playGesture(gesture, durationTicks);
+			}
+
+			@Override
+			public void setExpressionMood(ExpressionMood mood) {
+				entity.brain().bodyLanguage().setExpressionMood(mood);
+			}
+
+			@Override
+			public ExpressionState expressionState() {
+				return entity.brain().bodyLanguage().expressionState();
+			}
+
+			@Override
+			public CompanionVitals vitals() {
+				return entity.vitals().snapshot();
+			}
+
+			@Override
+			public void addExhaustion(float amount) {
+				entity.vitals().addExhaustion(amount);
+			}
+
+			@Override
+			public void restoreFood(int nutrition, float saturation) {
+				entity.vitals().consumeFood(nutrition, saturation);
+			}
+
+			@Override
+			public void heal(float amount) {
+				if (amount > 0.0f && entity.isAlive()) {
+					entity.heal(amount);
+				}
+			}
+
+			@Override
+			public double horizontalSpeed() {
+				return entity.getDeltaMovement().horizontalDistance();
+			}
+		};
+	}
+
+	private BagControl createBagControl() {
+		BagControl base = CompanionView.super.bag();
+		return new BagControl() {
+			@Override public boolean equipBestToolFor(int x, int y, int z) { return base.equipBestToolFor(x, y, z); }
+			@Override public int pickupNearbyItems(double radius) { return base.pickupNearbyItems(radius); }
+			@Override public int offerCollectedItemsToOwner(int maxStacks) { return base.offerCollectedItemsToOwner(maxStacks); }
+			@Override public int transferMatchingItemsToOwner(String spec, int maxCount) { return base.transferMatchingItemsToOwner(spec, maxCount); }
+			@Override public int itemCount() { return base.itemCount(); }
+			@Override public int edibleCount() { return base.edibleCount(); }
+			@Override public int placeableBlockCount() { return base.placeableBlockCount(); }
+			@Override public boolean tryEatFood() { return base.tryEatFood(); }
+			@Override public boolean equipBestArmor() { return entity.inventory().equipBestArmor(entity); }
 		};
 	}
 
@@ -690,6 +768,49 @@ final class CompanionEntityView implements CompanionView {
 			@Override
 			public void consumeOwnerCrouchGreeting() {
 				entity.brain().bodyLanguage().consumeOwnerCrouchGreeting();
+			}
+
+			@Override
+			public SpatialMemoryView spatialMemory() {
+				return entity.brain().spatialMemory();
+			}
+
+			@Override
+			public PersonalityProfile personality() {
+				return entity.brain().personality();
+			}
+
+			@Override
+			public long ownerAfkTicks() {
+				return entity.brain().bodyLanguage().ownerTracker().afkTicks();
+			}
+
+			@Override
+			public OwnerHeldCategory ownerHeldCategory() {
+				return entity.brain().bodyLanguage().ownerTracker().heldCategory();
+			}
+
+			@Override
+			public void publishEvent(BrainEvent event) {
+				entity.brain().publishEvent(event);
+			}
+
+			@Override
+			public CompanionStance stance() {
+				return entity.stance();
+			}
+
+			@Override
+			public Optional<BlockPos3i> stayAnchor() {
+				return entity.stayAnchor();
+			}
+
+			@Override
+			public void setStance(CompanionStance next) {
+				BlockPos3i anchor = next == CompanionStance.STAY
+						? new BlockPos3i(entity.getBlockX(), entity.getBlockY(), entity.getBlockZ())
+						: null;
+				entity.applyStance(next, anchor);
 			}
 		};
 	}

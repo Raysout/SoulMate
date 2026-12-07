@@ -2,9 +2,12 @@ package com.soulmate.core.state;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import com.soulmate.api.mind.CompanionStance;
+import com.soulmate.api.mind.CompanionVitals;
 import com.soulmate.api.mind.MindState;
 import com.soulmate.core.component.MindStateComponent;
 import com.soulmate.core.component.ProfileComponent;
+import com.soulmate.core.component.VitalsComponent;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.UUIDUtil;
 
@@ -19,7 +22,9 @@ public record CompanionRecord(
 		String state,
 		long respawnAtGameTime,
 		ProfileComponent profile,
-		MindState mindState) {
+		MindState mindState,
+		CompanionVitals vitals,
+		CompanionStance stance) {
 
 	public static final String STATE_ALIVE = "ALIVE";
 	public static final String STATE_RESPAWNING = "RESPAWNING";
@@ -34,7 +39,11 @@ public record CompanionRecord(
 			ProfileComponent.CODEC.optionalFieldOf("profile", ProfileComponent.DEFAULT_UNCONFIGURED)
 					.forGetter(CompanionRecord::profile),
 			MindStateComponent.CODEC.optionalFieldOf("mind_state", MindState.DEFAULT)
-					.forGetter(CompanionRecord::mindState)
+					.forGetter(CompanionRecord::mindState),
+			VitalsComponent.CODEC.optionalFieldOf("vitals", CompanionVitals.DEFAULT)
+					.forGetter(CompanionRecord::vitals),
+			CompanionStance.CODEC.optionalFieldOf("stance", CompanionStance.FOLLOW)
+					.forGetter(CompanionRecord::stance)
 	).apply(instance, CompanionRecord::new));
 
 	public boolean isRespawning() {
@@ -43,17 +52,28 @@ public record CompanionRecord(
 
 	public CompanionRecord withLastPos(GlobalPos pos) {
 		return new CompanionRecord(
-				playerUuid, companionUuid, generationId, Optional.of(pos), state, respawnAtGameTime, profile, mindState);
+				playerUuid, companionUuid, generationId, Optional.of(pos), state, respawnAtGameTime, profile, mindState, vitals, stance);
 	}
 
 	public CompanionRecord withProfile(ProfileComponent updatedProfile) {
 		return new CompanionRecord(
-				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime, updatedProfile, mindState);
+				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime, updatedProfile, mindState, vitals, stance);
 	}
 
 	public CompanionRecord withMindState(MindState updatedMind) {
 		return new CompanionRecord(
-				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime, profile, updatedMind);
+				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime, profile, updatedMind, vitals, stance);
+	}
+
+	public CompanionRecord withVitals(CompanionVitals updatedVitals) {
+		return new CompanionRecord(
+				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime, profile, mindState, updatedVitals, stance);
+	}
+
+	public CompanionRecord withStance(CompanionStance updatedStance) {
+		return new CompanionRecord(
+				playerUuid, companionUuid, generationId, lastPos, state, respawnAtGameTime, profile, mindState, vitals,
+				updatedStance != null ? updatedStance : CompanionStance.FOLLOW);
 	}
 
 	public CompanionRecord asRespawning(long respawnAtGameTime) {
@@ -65,6 +85,8 @@ public record CompanionRecord(
 				STATE_RESPAWNING,
 				respawnAtGameTime,
 				profile,
-				mindState);
+				mindState,
+				CompanionVitals.DEFAULT,
+				stance);
 	}
 }

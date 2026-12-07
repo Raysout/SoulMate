@@ -184,16 +184,16 @@ public final class CompanionNavigationService {
 		this.trackingOwner = true;
 		this.activeSpeed = speed;
 		this.executor.setMoveSpeed(speed);
-		BlockPos3i ownerFloor = projectOwnerFloor(level, owner);
+		BlockPos3i ownerFloor = projectOwnerLeadTarget(level, owner);
 		AStarPathfinder.Goal goal = AStarPathfinder.Goal.near(
 				ownerFloor.x(), ownerFloor.y(), ownerFloor.z(), stopDistance);
-		// Replan only when owner moved significantly, and avoid cancelling an active break/pillar/mid-air jump
+		// Replan promptly when owner moves >= 2 blocks, while avoiding cancelling active breaks/pillars/jumps
 		if (activeGoal != null && (executor.hasActivePath() || activeJob != null)) {
 			int dx = goal.targetX() - activeGoal.targetX();
 			int dy = goal.targetY() - activeGoal.targetY();
 			int dz = goal.targetZ() - activeGoal.targetZ();
 			int driftSq = dx * dx + dy * dy + dz * dz;
-			int thresholdSq = (executor.isBusyAction() || swimController.isResurfacingForAir()) ? 144 : 9;
+			int thresholdSq = (executor.isBusyAction() || swimController.isResurfacingForAir()) ? 144 : 4;
 			if (driftSq < thresholdSq) {
 				return activeJob != null ? PathStepStatus.PLANNING : PathStepStatus.MOVING;
 			}
@@ -307,6 +307,47 @@ public final class CompanionNavigationService {
 		return PathCapabilities.FULL_DEFAULT
 				.withBreakBlocks(allowModifyTerrain)
 				.withPlaceBlocks(placeable);
+	}
+
+	/**
+	 * Predictive lead pursuit: when the owner is running and > 5 blocks away, aims 1.8 blocks ahead of their
+	 * velocity vector (if safely standable) so the companion intercepts cleanly instead of chasing stale footsteps.
+	 */
+	private BlockPos3i projectOwnerLeadTarget(ServerLevel level, ServerPlayer owner) {
+		BlockPos3i base = projectOwnerFloor(level, owner);
+		if (companion.distanceToSqr(owner) <= 25.0) {
+			return base;
+		}
+		var vel = owner.getDeltaMovement();
+		double vh = Math.hypot(vel.x, vel.z);
+		if (vh < 0.14 && !owner.isSprinting()) {
+			return base;
+		}
+		double leadDist = 1.8;
+		int lx;
+		int lz;
+		if (vh >= 0.08) {
+			lx = net.minecraft.util.Mth.floor(owner.getX() + (vel.x / vh) * leadDist);
+			lz = net.minecraft.util.Mth.floor(owner.getZ() + (vel.z / vh) * leadDist);
+		} else {
+			double yawRad = Math.toRadians(owner.getYRot());
+			lx = net.minecraft.util.Mth.floor(owner.getX() - Math.sin(yawRad) * leadDist);
+			lz = net.minecraft.util.Mth.floor(owner.getZ() + Math.cos(yawRad) * leadDist);
+		}
+		if (lx == base.x() && lz == base.z()) {
+			return base;
+		}
+		net.minecraft.core.BlockPos.MutableBlockPos p = new net.minecraft.core.BlockPos.MutableBlockPos();
+		for (int dy = 1; dy >= -1; dy--) {
+			int ly = base.y() + dy;
+			if (level.getBlockState(p.set(lx, ly, lz)).getCollisionShape(level, p).isEmpty()
+					&& level.getBlockState(p.set(lx, ly + 1, lz)).getCollisionShape(level, p).isEmpty()
+					&& level.getFluidState(p.set(lx, ly, lz)).isEmpty()
+					&& !level.getBlockState(p.set(lx, ly - 1, lz)).getCollisionShape(level, p).isEmpty()) {
+				return new BlockPos3i(lx, ly, lz);
+			}
+		}
+		return base;
 	}
 
 	private static BlockPos3i projectOwnerFloor(ServerLevel level, ServerPlayer owner) {

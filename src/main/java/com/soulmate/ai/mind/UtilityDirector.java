@@ -3,9 +3,12 @@ package com.soulmate.ai.mind;
 import com.soulmate.api.bt.BtContext;
 import com.soulmate.api.bt.BtNode;
 import com.soulmate.api.bt.BtStatus;
+import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.api.mind.EpisodicMemoryView;
+import com.soulmate.api.mind.ImpulseCategory;
 import com.soulmate.api.mind.ImpulseScore;
 import com.soulmate.api.mind.MindState;
+import com.soulmate.api.mind.PersonalityProfile;
 import com.soulmate.api.mind.UtilityImpulse;
 import com.soulmate.api.mind.WorldSituation;
 import net.minecraft.resources.Identifier;
@@ -47,11 +50,15 @@ public final class UtilityDirector {
 			MindState mind,
 			EpisodicMemoryView memory) {
 		long now = ctx.gameTime();
+		PersonalityProfile personality = ctx.companion().mind().personality();
+		CompanionStance stance = ctx.companion().mind().stance();
 
 		UtilityImpulse bestCandidate = null;
 		ImpulseScore bestScore = ImpulseScore.NONE;
+		double bestModulated = 0.0;
 		double bestEffective = 0.0;
 		ImpulseScore activeRawScore = ImpulseScore.NONE;
+		double activeModulated = 0.0;
 		List<ScoredCandidate> snapshot = new ArrayList<>(impulses.size());
 
 		for (UtilityImpulse impulse : impulses) {
@@ -63,15 +70,28 @@ public final class UtilityDirector {
 			if (evaluated == null || !evaluated.isEligible()) {
 				continue;
 			}
+			double multiplier = personality != null ? personality.multiplierFor(impulse.category(), mind) : 1.0;
+			double stanceBonus = (stance == CompanionStance.ASSIST
+					&& (impulse.category() == ImpulseCategory.EXPLORATION
+							|| impulse.category() == ImpulseCategory.COMBAT
+							|| impulse.category() == ImpulseCategory.PLAYFUL))
+					? 0.10
+					: 0.0;
+			double modulated = Math.max(0.0, Math.min(1.0, evaluated.score() * multiplier + stanceBonus));
+			if (modulated <= 0.0) {
+				continue;
+			}
 			if (isCurrent) {
 				activeRawScore = evaluated;
+				activeModulated = modulated;
 			}
 			double effective = isCurrent
-					? Math.min(1.0 + HYSTERESIS_BONUS, evaluated.score() + HYSTERESIS_BONUS)
-					: evaluated.score();
-			snapshot.add(new ScoredCandidate(impulse.id(), evaluated.score(), evaluated.reason()));
+					? Math.min(1.0 + HYSTERESIS_BONUS, modulated + HYSTERESIS_BONUS)
+					: modulated;
+			snapshot.add(new ScoredCandidate(impulse.id(), modulated, evaluated.reason()));
 			if (effective > bestEffective) {
 				bestEffective = effective;
+				bestModulated = modulated;
 				bestCandidate = impulse;
 				bestScore = evaluated;
 			}
@@ -80,8 +100,8 @@ public final class UtilityDirector {
 		// Respect minimum commit time unless the active impulse dropped to 0 or an urgent impulse demands preemption
 		if (activeImpulse != null && bestCandidate != activeImpulse && activeRawScore.isEligible()) {
 			boolean commitWindowOpen = (now - activeStartedTick) < activeMinCommitTicks;
-			boolean urgentPreempt = bestScore.score() >= URGENT_PREEMPT_SCORE
-					&& bestScore.score() >= activeRawScore.score() + URGENT_PREEMPT_MARGIN;
+			boolean urgentPreempt = bestModulated >= URGENT_PREEMPT_SCORE
+					&& bestModulated >= activeModulated + URGENT_PREEMPT_MARGIN;
 			if (commitWindowOpen && !urgentPreempt) {
 				bestCandidate = activeImpulse;
 				bestScore = activeRawScore;

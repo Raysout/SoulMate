@@ -19,4 +19,8 @@ public interface BagControl {
 	int placeableBlockCount();
 
 	boolean tryEatFood();
+
+	default boolean equipBestArmor() {
+		return false;
+	}
 }

@@ -5,6 +5,8 @@ import com.soulmate.SoulMateMod;
 import com.soulmate.api.appearance.SkinModelType;
 import com.soulmate.api.appearance.SkinRef;
 import com.soulmate.api.appearance.VoiceEvent;
+import com.soulmate.api.mind.CompanionStance;
+import com.soulmate.api.mind.CompanionVitals;
 import com.soulmate.api.mind.MemoryEventType;
 import com.soulmate.client.screen.CompanionMenuScreen;
 import com.soulmate.client.screen.OnboardingScreen;
@@ -28,6 +30,7 @@ import com.soulmate.network.CancelTaskC2SPayload;
 import com.soulmate.network.IssueTaskC2SPayload;
 import com.soulmate.network.OpenInventoryC2SPayload;
 import com.soulmate.network.SaveProfileC2SPayload;
+import com.soulmate.network.SetStanceC2SPayload;
 import com.soulmate.network.SoulMateNetworking;
 import com.soulmate.network.SubmitRequestC2SPayload;
 import com.soulmate.network.UploadSkinC2SPayload;
@@ -79,6 +82,7 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 	public void runTest(ClientGameTestContext context) {
 		UUID spawnedCompanionUuid;
 		float[] trustBeforeReload = new float[1];
+		int[] foodBeforeReload = new int[1];
 		TestWorldSave savedWorld;
 		Identifier customVoiceId = installTemporaryCustomVoicePack();
 
@@ -1338,6 +1342,93 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 						"MindState trust should grow after completed orders and interactions, got " + trustBeforeReload[0]);
 				SoulMateMod.LOGGER.info("[BrainV2GameTest] Live Brain v2 (Care + Shift-Greet + RainShelter) verified: {}",
 						companion.brain().describeStateForDialogue());
+
+				// === BRAIN V2.1 LIVE CHECKS: Hunger + EatWhenHungry, AutoArmor, SpatialMemory, Stance ===
+				// 1. Hunger + EatWhenHungryImpulse + AutoArmorMechanic + SpatialMemory home anchor
+				companion.vitals().apply(new CompanionVitals(10, 0.0f, 0.0f));
+				companion.inventory().addItem(new ItemStack(Items.COOKED_BEEF, 2));
+				companion.inventory().addItem(new ItemStack(Items.DIAMOND_CHESTPLATE, 1));
+				BlockPos benchPos = companion.blockPosition().offset(2, 0, 0);
+				player.level().setBlockAndUpdate(benchPos, Blocks.CRAFTING_TABLE.defaultBlockState());
+			});
+
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null
+						&& companion.vitals().snapshot().foodLevel() >= 16
+						&& companion.getItemBySlot(EquipmentSlot.CHEST).is(Items.DIAMOND_CHESTPLATE)
+						&& companion.brain().spatialMemory().homeAnchor().isPresent();
+			}, 120);
+
+			// 2. CompanionStance.STAY refuses follow/teleport when player moves 35 blocks away, then FOLLOW catches up
+			double[] stayCoords = new double[2];
+			context.runOnClient(mc -> ClientPlayNetworking.send(new SetStanceC2SPayload(
+					SoulMateNetworking.PROTOCOL_VERSION, CompanionStance.STAY.serializedName())));
+
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null && companion.stance() == CompanionStance.STAY;
+			}, 40);
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				stayCoords[0] = companion.getX();
+				stayCoords[1] = companion.getZ();
+				// Move player 35 blocks away (well past the 28-block FOLLOW teleport threshold)
+				player.teleportTo(companion.getX() + 35.0, player.getY(), companion.getZ());
+			});
+
+			context.waitTicks(45);
+
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				double driftSq = Math.pow(companion.getX() - stayCoords[0], 2) + Math.pow(companion.getZ() - stayCoords[1], 2);
+				assertTrue(driftSq <= 16.0, "Companion in STAY stance must NOT follow or teleport away, driftSq=" + driftSq);
+				assertTrue(companion.distanceTo(player) >= 28.0, "Companion in STAY must stay far behind moved owner");
+			});
+
+			// Switch back to FOLLOW -> companion must resume moving/catching up toward player
+			context.runOnClient(mc -> ClientPlayNetworking.send(new SetStanceC2SPayload(
+					SoulMateNetworking.PROTOCOL_VERSION, CompanionStance.FOLLOW.serializedName())));
+
+			singleplayer.getServer().waitFor(server -> {
+				ServerPlayer player = firstPlayer(server);
+				if (player == null) {
+					return false;
+				}
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElse(null);
+				return companion != null
+						&& companion.stance() == CompanionStance.FOLLOW
+						&& companion.distanceTo(player) < 25.0;
+			}, 100);
+
+			// Verify /companion stance assist command and snapshot vitals + trust for world reload persistence
+			singleplayer.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				executeCommand(server, player, "companion stance assist");
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				assertTrue(companion.stance() == CompanionStance.ASSIST, "Expected ASSIST stance via command");
+				assertTrue(companion.expressionState() != null, "ExpressionState must be synced");
+				trustBeforeReload[0] = companion.mindState().snapshot().trust();
+				foodBeforeReload[0] = companion.vitals().snapshot().foodLevel();
+				SoulMateMod.LOGGER.info("[BrainV2_1GameTest] Live Hunger+AutoArmor+SpatialMemory+Stance verified: {}",
+						companion.brain().describeStateForDialogue());
 			});
 		}
 
@@ -1362,11 +1453,21 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 				assertTrue(Math.abs(companion.mindState().snapshot().trust() - trustBeforeReload[0]) < 0.01f,
 						"MindState trust must persist across world reload: expected="
 								+ trustBeforeReload[0] + ", got=" + companion.mindState().snapshot().trust());
+				assertTrue(companion.vitals().snapshot().foodLevel() == foodBeforeReload[0],
+						"Vitals foodLevel must persist across world reload: expected="
+								+ foodBeforeReload[0] + ", got=" + companion.vitals().snapshot().foodLevel());
+				assertTrue(companion.stance() == CompanionStance.ASSIST,
+						"CompanionStance ASSIST must persist across world reload, got " + companion.stance());
+				assertTrue(companion.getItemBySlot(EquipmentSlot.CHEST).is(Items.DIAMOND_CHESTPLATE),
+						"Auto-equipped diamond chestplate must persist across world reload");
 
 				SoulMateMod.LOGGER.info(
-						"[Stage3GameTest] Full Stage 1-3 + Brain v2 reload persistence verified: uuid={}, name='{}', trust={}, count={}",
+						"[Stage3GameTest] Full Stage 1-3 + Brain v2.1 reload persistence verified: uuid={}, name='{}', trust={}, food={}/20, stance={}, count={}",
 						companion.getUUID(), companion.profile().name(),
-						companion.mindState().snapshot().trust(), allCompanions.size());
+						companion.mindState().snapshot().trust(),
+						companion.vitals().snapshot().foodLevel(),
+						companion.stance(),
+						allCompanions.size());
 			});
 		}
 	}

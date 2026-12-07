@@ -5,6 +5,7 @@ import com.soulmate.api.bt.BtContext;
 import com.soulmate.api.bt.BtNode;
 import com.soulmate.api.bt.BtStatus;
 import com.soulmate.api.mind.EpisodicMemoryView;
+import com.soulmate.api.mind.ImpulseCategory;
 import com.soulmate.api.mind.ImpulseScore;
 import com.soulmate.api.mind.MemoryEvent;
 import com.soulmate.api.mind.MemoryEventType;
@@ -26,6 +27,11 @@ public final class ProtectOwnerImpulse implements UtilityImpulse {
 	@Override
 	public Identifier id() {
 		return ID;
+	}
+
+	@Override
+	public ImpulseCategory category() {
+		return ImpulseCategory.COMBAT;
 	}
 
 	@Override
@@ -53,13 +59,30 @@ public final class ProtectOwnerImpulse implements UtilityImpulse {
 	}
 
 	private static final class ProtectOwnerNode implements BtNode {
+		private static final float DISENGAGE_HP_RATIO = 0.40f;
+		private static final long DISENGAGE_HEAL_COOLDOWN = 40L;
 		private boolean recordedDefense = false;
+		private long lastDisengageHealTick = Long.MIN_VALUE;
 
 		@Override
 		public BtStatus tick(BtContext ctx) {
+			var body = ctx.companion().body();
+			var bag = ctx.companion().bag();
 			var social = ctx.companion().social();
 			if (!social.isOwnerOnline() || !social.isOwnerInSameDimension()) {
 				return BtStatus.FAILURE;
+			}
+			// Tactical disengage & heal: at < 40% HP with food in bag, briefly pull back and eat before re-engaging
+			long now = ctx.gameTime();
+			if (body.health() < body.maxHealth() * DISENGAGE_HP_RATIO
+					&& bag.edibleCount() > 0
+					&& (lastDisengageHealTick == Long.MIN_VALUE || now - lastDisengageHealTick >= DISENGAGE_HEAL_COOLDOWN)) {
+				ctx.companion().motor().navigateToOwner(1.22);
+				if (bag.tryEatFood()) {
+					lastDisengageHealTick = now;
+					ctx.companion().recordTacticalNote("combat_disengage_heal");
+					return BtStatus.RUNNING;
+				}
 			}
 			// Never wander far from the owner while defending
 			if (social.distanceToOwnerSq() > MAX_ENGAGE_OWNER_DIST_SQ) {

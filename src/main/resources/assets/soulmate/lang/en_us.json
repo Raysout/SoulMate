@@ -32,5 +32,10 @@
   "subtitles.soulmate.voice.hurt": "Companion hurt",
   "message.soulmate.order_started": "On it! Starting: %s",
   "message.soulmate.order_cancelled": "Order cancelled.",
-  "message.soulmate.care_food": "Here, have a bite to recover!"
+  "message.soulmate.care_food": "Here, have a bite to recover!",
+  "message.soulmate.stance_changed": "Mode set to: %s",
+  "screen.soulmate.menu.stance": "Mode: %s",
+  "stance.soulmate.follow": "Follow",
+  "stance.soulmate.stay": "Stay",
+  "stance.soulmate.assist": "Assist"
 }

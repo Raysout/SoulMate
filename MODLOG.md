@@ -524,3 +524,29 @@
 - **Причина (по видео пользователя `00:25–00:26`):** после прыжка с разбега (`JUMP_GAP`) Друг перелетал центр целевой клетки на `~0.55` блока и приземлялся уже ближе к следующему шагу, но `AStarPathExecutor` требовал `<= 0.45` до пройденной клетки и не разрешал `passedIntoNext` для `JUMP_GAP` / `STEP_UP`, заставляя его развернуться на 180° назад, коснуться `0.45` и развернуться обратно.
 - **Фикс (`AStarPathExecutor`):** разрешён `passedIntoNext` после приземления (`onGround()`) для `JUMP_GAP` / `STEP_UP` (радиус `1.50` для `JUMP_GAP` / `DROP_DOWN`) и расширен радиус приземления `JUMP_GAP` до `0.72` (`STEP_UP` до `0.62`), когда следующий шаг — обычная ходьба.
 - **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL` за `2m 41s`** (72 JUnit 5 теста + полный живой прогон MC 26.3, 0 ошибок мода).
+
+---
+
+## 2026-12-07 — Мозг v2.1 (Фазы 1–5): Темп-матчинг + String-Pulling, Когнитивное ядро v2.1, Голод, Автоброня, Тактический отход и Режимы (`FOLLOW`/`STAY`/`ASSIST`)
+
+Реализован и поэтапно проверен весь план `BRAIN_V2_1_DESIGN.md`:
+- **Фаза 1 (Движение без отставания и сглаживание маршрута):**
+  - `FollowOwnerNode` + `CompanionFollowImpulse`: синхронизация темпа (`computePaceMatchedSpeed`: спокойный шаг при ходьбе, до `1.29` / `~5.83 бл/с` при спринте владельца с порогом старта `3.5` блока без стартовой паузы и перестроением раз в `6` тиков).
+  - `CompanionNavigationService`: упреждение цели `projectOwnerLeadTarget` на `1.8` блока по вектору бега игрока (при безопасной проходимой клетке) и снижение порога дрейфа до `4` блоков².
+  - `TravelStepHandler` + `AStarPathExecutor`: плоский LOS String-Pulling (`findFlatStringPullIndex` до 4 шагов вперёд с запасом ширины тела `0.28` блока), потолок `MAX_SPEED_MODIFIER = 1.30` при сохранении плавного `STEP_UP_MAX_SPEED = 1.04`.
+- **Фаза 2 (Расширяемое когнитивное ядро v2.1):**
+  - 3-канальное семантическое состояние тела `ExpressionState` (`Posture` + `Gesture` + `ExpressionMood`, битовая упаковка в один `EntityDataAccessor<Integer>` в `CompanionEntity` без лишних пакетов — готовый мост для будущего 3D-движка анимаций Этапа 7).
+  - Fluent DSL `PatternBuilder` для многошаговых сценариев с Look-Before-Act, таймаутами и авто-сбросом `Posture.NEUTRAL` в `onStop()`.
+  - Шина микро-реакций `BrainEventBus` + `ReactionRuleRegistry` с глобальным и по-правиловым анти-спамом.
+  - 20 Hz `OwnerBehaviorTracker` (`afkTicks`, `heldCategory`, `repeatedJumpCount`), категории `ImpulseCategory` + `PersonalityProfile` в `UtilityDirector`, пространственная память базы `SpatialMemory` (`BED > WORKSTATION > CHEST > CAMPFIRE`).
+- **Фаза 3 (Механики, Голод, Автоброня, Боевой отход):**
+  - Реестр периодических механик `CompanionMechanicRegistry` + `SoulMateRegistries.registerMechanic(...)`.
+  - `VitalsComponent` (`foodLevel 0..20`, `saturation`, `exhaustion`, сохраняется в NBT и `CompanionRecord`) + `HungerMechanic` (расход от бега/работы, регенерация HP при `>= 18`, `ExpressionMood.HUNGRY` при `<= 6`) + `EatWhenHungryImpulse` (питание из рюкзака при `<= 14`) + критический приоритет в `SurvivalNode` при `<= 4`.
+  - `AutoArmorMechanic` + `ItemPolicy.armorSlotFor/scoreArmor` + `InventoryComponent.equipBestArmor`: автоматическая экипировка лучшей брони из рюкзака в `HEAD/CHEST/LEGS/FEET` с возвратом старой брони в сумку.
+  - Тактический отход и отхил в `ProtectOwnerImpulse`: при HP `< 40%` и наличии еды отступает к владельцу, ест и возвращается в бой.
+- **Фаза 4 (Режимы `CompanionStance`: `FOLLOW` / `STAY` / `ASSIST`):**
+  - `CompanionStance` с сохранением в NBT сущности и `CompanionRecord`, `StayNearAnchorImpulse` (удерживает в радиусе 8 блоков от точки ожидания; в `STAY` Друг не следует и не телепортируется даже при смене измерения), буст `+0.10` к проактивным импульсам в `ASSIST`.
+  - Пакет `SetStanceC2SPayload`, обновлённый `OpenCompanionMenuS2CPayload` (передаёт `stance` и `foodLevel`), кнопка переключения режима и строка `Food: X/20` в `CompanionMenuScreen`, команда `/companion stance <follow|stay|assist>`, локализация `ru_ru.json` / `en_us.json`.
+- **Фаза 5 (Полная живая верификация в MC 26.3):**
+  - **JUnit 5:** **77 тестов** — **`BUILD SUCCESSFUL`**.
+  - **Реальный клиент (`.\gradlew.bat build runClientGameTest --no-daemon`):** **`BUILD SUCCESSFUL` за `2m 43s`** (0 ошибок мода) — подтверждены голод + `EatWhenHungryImpulse` (`10 -> 18/20`), `AutoArmorMechanic` (надел `DIAMOND_CHESTPLATE`), `SpatialMemory` (запомнил `CRAFTING_TABLE`), `CompanionStance.STAY` (остался на якоре при уходе игрока на 35 блоков) → `FOLLOW` (догнал игрока) → `/companion stance assist`, а также полная сохранность `trust=35.5`, `food=18/20`, `stance=ASSIST` и алмазной брони после перезахода в мир.

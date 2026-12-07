@@ -1,6 +1,10 @@
 package com.soulmate.core.brain;
 
 import com.soulmate.api.mind.CompanionEmote;
+import com.soulmate.api.mind.ExpressionMood;
+import com.soulmate.api.mind.ExpressionState;
+import com.soulmate.api.mind.Gesture;
+import com.soulmate.api.mind.Posture;
 import com.soulmate.core.entity.CompanionEntity;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
@@ -20,9 +24,14 @@ public final class BodyLanguageController {
 
 	private final CompanionEntity companion;
 	private final CrouchGreetingDetector ownerCrouchDetector = new CrouchGreetingDetector();
+	private final OwnerBehaviorTracker ownerTracker = new OwnerBehaviorTracker();
 
 	private int greetSequenceTicksRemaining = 0;
 	private long lastTorchCheckTick = -1L;
+	private Posture posture = Posture.NEUTRAL;
+	private Gesture gesture = Gesture.NONE;
+	private int gestureTicksRemaining = 0;
+	private ExpressionMood expressionMood = ExpressionMood.CALM;
 
 	public BodyLanguageController(CompanionEntity companion) {
 		this.companion = companion;
@@ -32,9 +41,10 @@ public final class BodyLanguageController {
 	 * Lightweight 20 Hz tick called from {@link CompanionBrain#tick(ServerLevel)}.
 	 */
 	public void tick(ServerLevel level, ServerPlayer owner, long gameTime) {
-		// 1. Observe fast owner Shift-Shift greetings at full 20 Hz so short taps are never missed
-		boolean ownerNear = owner != null && owner.level() == level && owner.isAlive()
-				&& companion.distanceToSqr(owner) <= GREET_DETECT_DIST_SQ;
+		// 1. Observe fast owner Shift-Shift greetings and temporal owner behavior at full 20 Hz
+		boolean ownerPresent = owner != null && owner.level() == level && owner.isAlive();
+		ownerTracker.tick(owner, ownerPresent, gameTime);
+		boolean ownerNear = ownerPresent && companion.distanceToSqr(owner) <= GREET_DETECT_DIST_SQ;
 		boolean ownerCrouching = ownerNear && (owner.isShiftKeyDown() || owner.isCrouching());
 		ownerCrouchDetector.sample(ownerNear, ownerCrouching, gameTime);
 
@@ -49,7 +59,16 @@ public final class BodyLanguageController {
 			}
 		}
 
-		// 3. Calm contextual torch holding in dark areas when idle (never interrupts active orders/requests/combat)
+		// 3. Decay timed upper-body semantic gestures back to NONE and sync 3-channel ExpressionState to clients
+		if (gestureTicksRemaining > 0) {
+			gestureTicksRemaining--;
+			if (gestureTicksRemaining == 0) {
+				gesture = Gesture.NONE;
+			}
+		}
+		companion.setExpressionState(expressionState());
+
+		// 4. Calm contextual torch holding in dark areas when idle (never interrupts active orders/requests/combat)
 		if (lastTorchCheckTick < 0L || gameTime - lastTorchCheckTick >= TORCH_CHECK_INTERVAL_TICKS) {
 			lastTorchCheckTick = gameTime;
 			boolean busy = companion.taskQueue().activeTask().isPresent()
@@ -68,13 +87,63 @@ public final class BodyLanguageController {
 		switch (emote) {
 			case GREET_CROUCH -> {
 				greetSequenceTicksRemaining = 16;
+				playGesture(Gesture.WAVE, 16);
 				spawnParticles(level, ParticleTypes.HEART, 3, 0.35);
 			}
-			case WAVE -> companion.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
-			case HAPPY_HEART -> spawnParticles(level, ParticleTypes.HEART, 4, 0.40);
-			case ALERT -> spawnParticles(level, ParticleTypes.CRIT, 3, 0.25);
-			case RELIEF -> spawnParticles(level, ParticleTypes.HAPPY_VILLAGER, 3, 0.35);
+			case WAVE -> playGesture(Gesture.WAVE, 12);
+			case HAPPY_HEART -> {
+				setExpressionMood(ExpressionMood.HAPPY);
+				spawnParticles(level, ParticleTypes.HEART, 4, 0.40);
+			}
+			case ALERT -> {
+				setExpressionMood(ExpressionMood.WORRIED);
+				spawnParticles(level, ParticleTypes.CRIT, 3, 0.25);
+			}
+			case RELIEF -> {
+				setExpressionMood(ExpressionMood.CALM);
+				spawnParticles(level, ParticleTypes.HAPPY_VILLAGER, 3, 0.35);
+			}
 		}
+	}
+
+	public void setPosture(Posture next) {
+		Posture resolved = next != null ? next : Posture.NEUTRAL;
+		if (this.posture == resolved) {
+			return;
+		}
+		boolean wasCuriousCrouch = this.posture == Posture.CURIOUS_CROUCH;
+		this.posture = resolved;
+		if (greetSequenceTicksRemaining == 0) {
+			if (resolved == Posture.CURIOUS_CROUCH) {
+				applyCrouchPose(true);
+			} else if (wasCuriousCrouch) {
+				applyCrouchPose(false);
+			}
+		}
+		companion.setExpressionState(expressionState());
+	}
+
+	public void playGesture(Gesture next, int durationTicks) {
+		Gesture resolved = next != null ? next : Gesture.NONE;
+		this.gesture = resolved;
+		this.gestureTicksRemaining = resolved == Gesture.NONE ? 0 : Math.max(1, durationTicks);
+		if (resolved == Gesture.WAVE || resolved == Gesture.POKE_AFK || resolved == Gesture.CELEBRATE) {
+			companion.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
+		}
+		companion.setExpressionState(expressionState());
+	}
+
+	public void setExpressionMood(ExpressionMood next) {
+		this.expressionMood = next != null ? next : ExpressionMood.CALM;
+		companion.setExpressionState(expressionState());
+	}
+
+	public ExpressionState expressionState() {
+		return new ExpressionState(posture, gesture, expressionMood);
+	}
+
+	public OwnerBehaviorTracker ownerTracker() {
+		return ownerTracker;
 	}
 
 	public boolean hasPendingOwnerCrouchGreeting(long gameTime) {
@@ -86,11 +155,17 @@ public final class BodyLanguageController {
 	}
 
 	public void clear() {
-		if (greetSequenceTicksRemaining > 0) {
+		if (greetSequenceTicksRemaining > 0 || posture == Posture.CURIOUS_CROUCH) {
 			greetSequenceTicksRemaining = 0;
 			applyCrouchPose(false);
 		}
+		posture = Posture.NEUTRAL;
+		gesture = Gesture.NONE;
+		gestureTicksRemaining = 0;
+		expressionMood = ExpressionMood.CALM;
+		companion.setExpressionState(ExpressionState.DEFAULT);
 		ownerCrouchDetector.reset();
+		ownerTracker.reset();
 	}
 
 	private void applyCrouchPose(boolean crouching) {

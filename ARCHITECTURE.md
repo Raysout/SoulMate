@@ -39,7 +39,7 @@ src/main/java/com/soulmate/
 │   ├── SoulMateRegistries.java           // Публичный фасад регистрации для ядра и сторонних аддонов
 │   ├── event/                            // SoulMateEvents (спавн, до/после задачи, XP, до/после ответа ИИ)
 │   ├── bt/                               // BtNode, BtStatus, BtContext, MemoryKey<T>, BehaviorBranch, CompanionSensor
-│   ├── mind/                             // WorldSituation, OwnerActivity, PointOfInterest, CompanionEmote, MindState, MemoryEvent, EpisodicMemoryView, ImpulseScore, UtilityImpulse
+│   ├── mind/                             // WorldSituation, OwnerActivity, PointOfInterest, CompanionEmote, ExpressionState (Posture/Gesture/ExpressionMood), MindState, CompanionVitals, CompanionStance, CompanionMechanic, BrainEvent, ReactionRule, PersonalityProfile, ImpulseCategory, SpatialMemoryView, OwnerHeldCategory, MemoryEvent, EpisodicMemoryView, ImpulseScore, UtilityImpulse
 │   ├── view/                             // Читабельные доменные суб-фасады CompanionView: Body/Motor/World/Bag/Social/Mind/OrderControl
 │   ├── pathing/                          // MoveStep, MovementRule (pluggable A* rules), PathCapabilities, TerrainView
 │   ├── tactical/                         // TacticalAdvisor, TacticalContext, TacticalPlan (BtNode), CompanionReflex
@@ -50,15 +50,16 @@ src/main/java/com/soulmate/
 │   ├── dialogue/                         // DialogueProvider, DialogueContext, DialogueResponse, ActionIntent
 │   └── appearance/                       // GenderProfile, VoicePack, SkinSource
 ├── core/                                 // Ядро и персистентность
-│   ├── brain/                            // CompanionBrain (5-слойный когнитивный оркестратор v2), BodyLanguageController (20 Hz язык тела), GazeController (Look-Before-Act)
-│   ├── entity/                           // CompanionEntity (ТОНКАЯ сущность), CompanionEntityView, SoulMateEntities
-│   ├── state/                            // WorldCompanionManager (Player UUID -> CompanionRecord{UUID, GlobalPos, profile, mindState})
-│   ├── component/                        // ProfileComponent, MindStateComponent, InventoryComponent, ItemPolicy, TaskQueueComponent, RequestQueueComponent
+│   ├── brain/                            // CompanionBrain (6-слойный когнитивный оркестратор v2.1), BodyLanguageController (20 Hz язык тела + ExpressionState), OwnerBehaviorTracker (20 Hz AFK/предмет/прыжки), GazeController (Look-Before-Act)
+│   ├── entity/                           // CompanionEntity (ТОНКАЯ сущность + SynchedEntityData ExpressionState + Stance), CompanionEntityView, SoulMateEntities
+│   ├── state/                            // WorldCompanionManager (Player UUID -> CompanionRecord{UUID, GlobalPos, profile, mindState, vitals, stance})
+│   ├── component/                        // ProfileComponent, MindStateComponent, VitalsComponent, InventoryComponent, ItemPolicy, TaskQueueComponent, RequestQueueComponent
+│   ├── mechanics/                        // Pluggable CompanionMechanic модули: HungerMechanic, AutoArmorMechanic
 │   ├── pathing/                          // CompanionNavigationService, CompanionSwimController, AStarPathExecutor, Travel/DoorGate/TerrainActionStepHandler, ScaffoldTracker, PathDebugRenderer
 │   ├── world/                            // WorldPerceptionService, WorldInteractionService, ReflexPerceptionService, WorldSituationSampler
 │   └── util/                             // BudgetedBlockScanner, ServerTaskScheduler, SoulMateTags
-├── ai/                                   // Гибридный Когнитивный Мозг v2: BT + Utility AI + 3D A* + тактики + рефлексы
-│   ├── mind/                             // Pure-Java когнитивное ядро: EpisodicMemory, UtilityDirector, UtilityBranchNode + impulse/ (7 UtilityImpulse)
+├── ai/                                   // Гибридный Когнитивный Мозг v2.1: BT + Utility AI + 3D A* (LOS String-Pulling) + тактики + рефлексы
+│   ├── mind/                             // Pure-Java когнитивное ядро: EpisodicMemory, SpatialMemory, BrainEventBus, UtilityDirector (+ Personality/Stance), UtilityBranchNode, pattern/PatternBuilder + impulse/ (9 UtilityImpulse)
 │   ├── pathing/                          // AStarPathfinder (NodeMinHeap + 1.5ms budget), TerrainAnalyzer, PathCosts + rules/ (5 MovementRule)
 │   ├── tactical/                         // GatherScaffoldBlocksAdvisor, GatherScaffoldActionNode
 │   ├── reflex/                           // ExtinguishFireReflex, YieldToBuilderReflex, EscapeEnclosureReflex
@@ -77,6 +78,8 @@ src/main/java/com/soulmate/
 │   ├── TacticalAdvisorRegistry.java      // Приоритетный реестр тактических советников (возвращают исполняемый BtNode)
 │   ├── ReflexRegistry.java               // Приоритетный реестр проактивных рефлексов (ReflexBranchNode, priority 80)
 │   ├── UtilityImpulseRegistry.java       // Реестр автономных Utility-импульсов (UtilityBranchNode, priority 400)
+│   ├── ReactionRuleRegistry.java         // Реестр не прерывающих микро-реакций (BrainEventBus)
+│   ├── CompanionMechanicRegistry.java    // Реестр периодических механик (HungerMechanic, AutoArmorMechanic, аддоны)
 │   ├── MovementRuleRegistry.java         // Приоритетный реестр правил 3D A* (zero-allocation array cache)
 │   ├── SkillRegistry.java                // Data-driven реестр навыков (data/<namespace>/soulmate/skills/) + SkillEffect
 │   ├── GenderProfileRegistry.java        // Реестр полов и привязанных VoicePack

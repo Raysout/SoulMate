@@ -1,7 +1,7 @@
 # STATUS — Текущий статус разработки SoulMate
 
 **Последнее обновление:** 2026-12-07  
-**Текущий этап:** Этап 4 + **Мозг v2 (Фазы A–D)** завершены → продолжаем развитие «Мозга» / переход на **Этап 5**
+**Текущий этап:** Этап 4 + **Мозг v2.1 (Фазы 1–5)** полностью завершены и проверены → готов переход на **Этап 5 (Ветка навыков)**
 
 ---
 
@@ -13,15 +13,21 @@
 | **1** | Ядро BT + Thin Entity + Персистентность | **Завершён** | Да (`runClientGameTest` + JUnit 5) |
 | **2** | Онбординг, Профиль, Пол, Свои голоса, Скины, FGM 5.0.0+ | **Завершён** | Да (`runClientGameTest` + скриншоты + реальный FGM JAR) |
 | **3** | Система приказов (`CompanionTaskRegistry`) + 3 действия | **Завершён** | Да (`runClientGameTest` + скриншот UI) |
-| **4** | Функция «Попросить» + Ядровый 3D A* + Плавание + **Мозг v2** | **Завершён** | Да (`runClientGameTest` `2m 41s` + **72 JUnit 5**) |
+| **4** | Функция «Попросить» + Ядровый 3D A* + Плавание + **Мозг v2 / v2.1** | **Завершён** | Да (`runClientGameTest` `2m 43s` + **77 JUnit 5**) |
 | **5** | Ветка навыков (`SkillRegistry`, data-driven) | Не начат | — |
 | **6** | Чат + легковесный ИИ + `IntentBridge` | Не начат | — |
 | **7** | Встроенный движок плавных анимаций (Clean-Room), оптимизация, финализация | Запланирован | Записано в `ROADMAP.md` |
 
 ---
 
-## Что реально проверено на Этапе 4 (+ Core 3D A* Navigation)
-- **JUnit 5 (`.\gradlew.bat build`):** **45 тестов** (22 новых в `AStarPathfinderTest` на ASCII 3D-картах на все типы препятствий + 23 теста Этапов 0–4), 0 ошибок.
+## Что реально проверено на Этапе 4 + Мозге v2 / v2.1
+- **JUnit 5 (`.\gradlew.bat build`):** **77 тестов** (`AStarPathfinderTest`, `CognitiveBrainTest`, `BehaviorTreeEngineTest`, `Stage2AppearanceTest`, `Stage3OrdersTest`, `Stage4RequestsTest`, `SoulMateSmokeTest`), 0 ошибок.
+- **Мозг v2.1 (Фазы 1–5) в живом клиенте Minecraft 26.3 (`.\gradlew.bat runClientGameTest`, `2m 43s`):**
+  - Движение: темп-матчинг под спринт игрока (~5.83 бл/с), упреждение цели 1.8 блока, плоский LOS String-Pulling, плавные прыжки без закручиваний.
+  - Когнитивное ядро: `ExpressionState` (3 канала в `SynchedEntityData`), `PatternBuilder`, `BrainEventBus` + `ReactionRuleRegistry`, `OwnerBehaviorTracker`, `PersonalityProfile`, `SpatialMemory` (запомнил `CRAFTING_TABLE` как якорь базы).
+  - Механики: `CompanionMechanicRegistry`, `HungerMechanic` + `EatWhenHungryImpulse` (голод `10 → 18/20`), `AutoArmorMechanic` (сам надел `DIAMOND_CHESTPLATE` из рюкзака), тактический отход и отхил при `< 40%` HP.
+  - Режимы: `CompanionStance` (`FOLLOW` / `STAY` / `ASSIST`), кнопка в `CompanionMenuScreen` + строка `Food: X/20`, `/companion stance`, проверен `STAY` (не телепортировался при уходе игрока на 35 блоков) → `FOLLOW` → `ASSIST`.
+  - Полная персистентность при перезаходе в мир: `uuid`, `name='Luna'`, `trust=35.5`, `food=18/20`, `stance=ASSIST`, надетая броня, `count=1`, 0 ошибок мода.
 - **Ядровый 3D-алгоритм A* (`com.soulmate.ai.pathing` + `com.soulmate.core.pathing`):**
   - Стал основной навигационной системой во всех BT-узлах (`MoveToPosNode`, `FollowOwnerNode`, `ReturnToOwnerNode`, `FindFoodTask`).
   - В реальном клиенте проверены полосы препятствий: загон с закрытой калиткой (`open → pass → close behind`, `melons=2, gateClosed=true`), бедроковая комната с железной дверью и рычагом (`lever → iron door → mine emerald_block → deliver`), а также `/companion pathdebug` и метрики `AStar:` в `/companion debug`.

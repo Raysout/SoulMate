@@ -1,5 +1,6 @@
 package com.soulmate.ai.pathing;
 
+import com.soulmate.ai.bt.leaf.FollowOwnerNode;
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.pathing.CellType;
 import com.soulmate.api.pathing.MoveStep;
@@ -8,9 +9,12 @@ import com.soulmate.api.pathing.PathCapabilities;
 import com.soulmate.api.pathing.PathResult;
 import com.soulmate.core.brain.GazeController;
 import com.soulmate.core.pathing.CompanionSwimController;
+import com.soulmate.core.pathing.TravelStepHandler;
 import com.soulmate.registry.MovementRuleRegistry;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -602,6 +606,42 @@ class AStarPathfinderTest {
 		PathResult done = job.step(2000, 50_000_000L);
 		assertTrue(done.isFound(), "Resumed indexed-heap job must finish cleanly around wall");
 		assertTrue(done.steps().stream().anyMatch(s -> s.z() >= 17), "Must route cleanly around wall");
+	}
+
+	@Test
+	void paceMatchedSpeedKeepsUpWithSprintingOwnerYetStaysCalmWhenWalking() {
+		double closeWalk = FollowOwnerNode.computePaceMatchedSpeed(3.2, false);
+		double midWalk = FollowOwnerNode.computePaceMatchedSpeed(8.0, false);
+		double sprintCatchup = FollowOwnerNode.computePaceMatchedSpeed(7.5, true);
+		double farSprint = FollowOwnerNode.computePaceMatchedSpeed(14.0, true);
+
+		assertTrue(closeWalk <= 0.96, "Walking close to owner should stay calm: " + closeWalk);
+		assertTrue(midWalk > closeWalk && midWalk <= 1.16, "Walking at mid range stays brisk but non-sprint: " + midWalk);
+		assertTrue(sprintCatchup >= 1.24, "Sprinting owner should trigger catch-up speed: " + sprintCatchup);
+		assertTrue(farSprint >= 1.28 && farSprint <= 1.30, "Far sprinting catch-up caps cleanly: " + farSprint);
+	}
+
+	@Test
+	void flatStringPullingCutsOpenCornersYetRespectsObstacleWalls() {
+		TestGridTerrain open = TestGridTerrain.flatFloor(8, 8);
+		List<MoveStep> lPath = List.of(
+				MoveStep.simple(1, 1, 1, MoveStep.Kind.WALK),
+				MoveStep.simple(2, 1, 1, MoveStep.Kind.WALK),
+				MoveStep.simple(3, 1, 1, MoveStep.Kind.WALK),
+				MoveStep.simple(3, 1, 2, MoveStep.Kind.WALK),
+				MoveStep.simple(3, 1, 3, MoveStep.Kind.WALK));
+		java.util.function.BiPredicate<Integer, Integer> walkable = (bx, bz) ->
+				open.cellAt(bx, 1, bz) == CellType.AIR
+						&& open.cellAt(bx, 2, bz) == CellType.AIR
+						&& open.cellAt(bx, 0, bz) == CellType.SOLID;
+		int pulled = TravelStepHandler.findFlatStringPullIndex(lPath, 0, 0.5, 0.5, 1, walkable);
+		assertTrue(pulled >= 3, "Open flat ground should string-pull diagonally past corner, got index " + pulled);
+
+		// Place a solid pillar right on the diagonal chord at (2, 1..2, 2) -> must NOT cut through it!
+		open.set(2, 1, 2, CellType.SOLID);
+		open.set(2, 2, 2, CellType.SOLID);
+		int blocked = TravelStepHandler.findFlatStringPullIndex(lPath, 0, 0.5, 0.5, 1, walkable);
+		assertTrue(blocked <= 2, "Obstacle on chord must prevent cutting through solid wall, got index " + blocked);
 	}
 
 	private static void assertPathNeverTouchesHazard(TestGridTerrain terrain, PathResult res) {

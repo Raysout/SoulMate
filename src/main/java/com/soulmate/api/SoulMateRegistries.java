@@ -5,6 +5,8 @@ import com.soulmate.api.appearance.SkinSource;
 import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.api.bt.CompanionSensor;
+import com.soulmate.api.mind.CompanionMechanic;
+import com.soulmate.api.mind.ReactionRule;
 import com.soulmate.api.mind.UtilityImpulse;
 import com.soulmate.api.pathing.MovementRule;
 import com.soulmate.api.request.CompanionRequestHandler;
@@ -37,4 +39,8 @@ public interface SoulMateRegistries {
 	void registerMovementRule(MovementRule rule);
 
 	void registerUtilityImpulse(UtilityImpulse impulse);
+
+	void registerReactionRule(ReactionRule rule);
+
+	void registerMechanic(CompanionMechanic mechanic);
 }

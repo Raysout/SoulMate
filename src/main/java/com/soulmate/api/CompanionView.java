@@ -63,6 +63,10 @@ public interface CompanionView {
 		return false;
 	}
 
+	default boolean isOwnerRunning() {
+		return false;
+	}
+
 	boolean escapeDanger();
 
 	boolean tryEatFood();

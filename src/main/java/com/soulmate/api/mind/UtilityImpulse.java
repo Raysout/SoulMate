@@ -14,6 +14,10 @@ import net.minecraft.resources.Identifier;
 public interface UtilityImpulse {
 	Identifier id();
 
+	default ImpulseCategory category() {
+		return ImpulseCategory.EXPLORATION;
+	}
+
 	ImpulseScore evaluate(
 			BtContext ctx,
 			WorldSituation situation,

@@ -14,6 +14,7 @@ import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.equipment.Equippable;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -114,6 +115,42 @@ public final class InventoryComponent {
 		return false;
 	}
 
+	public boolean equipBestArmor(CompanionEntity companion) {
+		boolean equippedAny = false;
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack candidate = slots.get(i);
+			Optional<EquipmentSlot> slotOpt = ItemPolicy.armorSlotFor(candidate);
+			if (slotOpt.isEmpty()) {
+				continue;
+			}
+			EquipmentSlot slot = slotOpt.get();
+			ItemStack current = companion.getItemBySlot(slot);
+			float currentScore = ItemPolicy.scoreArmor(current, slot);
+			float candidateScore = ItemPolicy.scoreArmor(candidate, slot);
+			if (candidateScore > currentScore + 0.01f) {
+				ItemStack toEquip = candidate.copyWithCount(1);
+				candidate.shrink(1);
+				if (candidate.isEmpty()) {
+					slots.set(i, current.copy());
+				} else if (!current.isEmpty()) {
+					ItemStack leftover = addItem(current.copy());
+					if (!leftover.isEmpty()) {
+						// No space to store replaced armor: restore candidate and skip swap cleanly
+						candidate.grow(1);
+						continue;
+					}
+				}
+				companion.setItemSlot(slot, toEquip);
+				Equippable equippable = toEquip.get(DataComponents.EQUIPPABLE);
+				if (equippable != null) {
+					companion.level().playSound(null, companion, equippable.equipSound().value(), SoundSource.NEUTRAL, 0.65f, 1.0f);
+				}
+				equippedAny = true;
+			}
+		}
+		return equippedAny;
+	}
+
 	public boolean equipTorchIfPresent(CompanionEntity companion) {
 		ItemStack current = companion.getMainHandItem();
 		if (isTorch(current)) {
@@ -154,10 +191,13 @@ public final class InventoryComponent {
 			return false;
 		}
 		ItemStack foodStack = slots.get(bestSlot);
+		FoodProperties foodProps = foodStack.get(DataComponents.FOOD);
+		float saturationGain = foodProps != null ? foodProps.saturation() : bestNutrition * 0.6f;
 		foodStack.shrink(1);
 		if (foodStack.isEmpty()) {
 			slots.set(bestSlot, ItemStack.EMPTY);
 		}
+		companion.vitals().consumeFood(bestNutrition, saturationGain);
 		companion.heal(Math.max(2.0f, bestNutrition * 0.75f));
 		companion.level().playSound(null, companion, SoundEvents.GENERIC_EAT.value(), SoundSource.NEUTRAL, 0.8f, 1.0f);
 		return true;

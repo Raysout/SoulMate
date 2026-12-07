@@ -1,5 +1,6 @@
 package com.soulmate.client.screen;
 
+import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.api.request.CompanionRequestHandler;
 import com.soulmate.api.task.CompanionTaskDefinition;
 import com.soulmate.api.task.TaskParamSpec;
@@ -7,6 +8,7 @@ import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.network.CancelTaskC2SPayload;
 import com.soulmate.network.IssueTaskC2SPayload;
 import com.soulmate.network.OpenInventoryC2SPayload;
+import com.soulmate.network.SetStanceC2SPayload;
 import com.soulmate.network.SoulMateNetworking;
 import com.soulmate.network.SubmitRequestC2SPayload;
 import com.soulmate.registry.SoulMateRegistriesImpl;
@@ -40,6 +42,8 @@ public final class CompanionMenuScreen extends Screen {
 	private final ProfileComponent profile;
 	private final String activeSummary;
 	private final int inventoryItemCount;
+	private CompanionStance currentStance;
+	private final int foodLevel;
 	private final List<CompanionTaskDefinition> tasks;
 	private final List<CompanionRequestHandler> requests;
 
@@ -51,10 +55,21 @@ public final class CompanionMenuScreen extends Screen {
 	private final List<Integer> paramLabelY = new ArrayList<>();
 
 	public CompanionMenuScreen(ProfileComponent profile, String activeSummary, int inventoryItemCount) {
+		this(profile, activeSummary, inventoryItemCount, CompanionStance.FOLLOW, 20);
+	}
+
+	public CompanionMenuScreen(
+			ProfileComponent profile,
+			String activeSummary,
+			int inventoryItemCount,
+			CompanionStance currentStance,
+			int foodLevel) {
 		super(Component.literal(profile.name() + " — Companion Menu"));
 		this.profile = profile;
 		this.activeSummary = activeSummary != null ? activeSummary : "Idle";
 		this.inventoryItemCount = inventoryItemCount;
+		this.currentStance = currentStance != null ? currentStance : CompanionStance.FOLLOW;
+		this.foodLevel = Math.max(0, Math.min(20, foodLevel));
 		this.tasks = SoulMateRegistriesImpl.instance().tasks().all();
 		this.requests = SoulMateRegistriesImpl.instance().requests().all();
 	}
@@ -76,17 +91,22 @@ public final class CompanionMenuScreen extends Screen {
 		int leftX = (this.width - totalW) / 2;
 		int topY = Math.max(58, (this.height - 210) / 2);
 
-		// Top tab switcher
+		// Top tab switcher + live stance mode toggle (108 + 4 + 108 + 4 + 116 = 340px)
 		int tabY = topY - 26;
 		addRenderableWidget(Button.builder(
 						Component.literal((activeTab == Tab.ORDERS ? "[Orders]" : "Orders")),
 						btn -> selectTab(Tab.ORDERS))
-				.bounds(leftX, tabY, 166, 20)
+				.bounds(leftX, tabY, 108, 20)
 				.build());
 		addRenderableWidget(Button.builder(
 						Component.literal((activeTab == Tab.ASK ? "[Ask]" : "Ask")),
 						btn -> selectTab(Tab.ASK))
-				.bounds(leftX + 174, tabY, 166, 20)
+				.bounds(leftX + 112, tabY, 108, 20)
+				.build());
+		addRenderableWidget(Button.builder(
+						Component.translatable("screen.soulmate.menu.stance", Component.translatable(currentStance.translationKey())),
+						btn -> cycleStance())
+				.bounds(leftX + 224, tabY, 116, 20)
 				.build());
 
 		int listW = 136;
@@ -223,6 +243,15 @@ public final class CompanionMenuScreen extends Screen {
 		}
 	}
 
+	private void cycleStance() {
+		currentStance = currentStance.next();
+		if (ClientPlayNetworking.canSend(SetStanceC2SPayload.TYPE)) {
+			ClientPlayNetworking.send(new SetStanceC2SPayload(
+					SoulMateNetworking.PROTOCOL_VERSION, currentStance.serializedName()));
+		}
+		rebuildWidgets();
+	}
+
 	private void cancelOrder() {
 		if (ClientPlayNetworking.canSend(CancelTaskC2SPayload.TYPE)) {
 			ClientPlayNetworking.send(new CancelTaskC2SPayload(SoulMateNetworking.PROTOCOL_VERSION));
@@ -246,7 +275,9 @@ public final class CompanionMenuScreen extends Screen {
 		int detailX = leftX + 150;
 
 		graphics.centeredText(this.font, this.title, this.width / 2, topY - 52, 0xFFFFFFFF);
-		String statusLine = "Status: " + activeSummary + "  |  Bag: " + inventoryItemCount + " item(s)";
+		String statusLine = "Status: " + activeSummary
+				+ "  |  Bag: " + inventoryItemCount
+				+ "  |  Food: " + foodLevel + "/20";
 		graphics.centeredText(this.font, statusLine, this.width / 2, topY - 40, 0xFFBBBBBB);
 
 		String selTitle = "";

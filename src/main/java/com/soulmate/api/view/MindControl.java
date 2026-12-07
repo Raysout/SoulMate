@@ -1,12 +1,20 @@
 package com.soulmate.api.view;
 
+import com.soulmate.api.bt.BlockPos3i;
+import com.soulmate.api.mind.BrainEvent;
+import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.api.mind.EpisodicMemoryView;
 import com.soulmate.api.mind.MemoryEvent;
 import com.soulmate.api.mind.MemoryEventType;
 import com.soulmate.api.mind.MindState;
+import com.soulmate.api.mind.OwnerHeldCategory;
+import com.soulmate.api.mind.PersonalityProfile;
+import com.soulmate.api.mind.PointOfInterest;
+import com.soulmate.api.mind.SpatialMemoryView;
 import com.soulmate.api.mind.WorldSituation;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -38,6 +46,45 @@ public interface MindControl {
 	default void consumeOwnerCrouchGreeting() {
 		// Consumes a pending owner Shift-Shift greeting once handled by an impulse
 	}
+
+	default SpatialMemoryView spatialMemory() {
+		return NOOP_SPATIAL;
+	}
+
+	default PersonalityProfile personality() {
+		return PersonalityProfile.BALANCED;
+	}
+
+	default long ownerAfkTicks() {
+		return 0L;
+	}
+
+	default OwnerHeldCategory ownerHeldCategory() {
+		return OwnerHeldCategory.NONE;
+	}
+
+	default void publishEvent(BrainEvent event) {
+		// Optional micro-reaction bus sink
+	}
+
+	default CompanionStance stance() {
+		return CompanionStance.FOLLOW;
+	}
+
+	default Optional<BlockPos3i> stayAnchor() {
+		return Optional.empty();
+	}
+
+	default void setStance(CompanionStance stance) {
+		// Optional behavioral stance mutator
+	}
+
+	SpatialMemoryView NOOP_SPATIAL = new SpatialMemoryView() {
+		@Override public void rememberAnchor(PointOfInterest.Kind kind, BlockPos3i pos, long gameTime) { }
+		@Override public Optional<BlockPos3i> homeAnchor() { return Optional.empty(); }
+		@Override public Optional<BlockPos3i> anchorOf(PointOfInterest.Kind kind) { return Optional.empty(); }
+		@Override public Map<PointOfInterest.Kind, BlockPos3i> snapshotAnchors() { return Map.of(); }
+	};
 
 	MindControl NOOP = new MindControl() {
 		private final EpisodicMemoryView emptyMemory = new EpisodicMemoryView() {

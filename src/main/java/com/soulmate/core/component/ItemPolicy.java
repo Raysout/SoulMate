@@ -14,6 +14,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
+import net.minecraft.world.item.equipment.Equippable;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
@@ -21,6 +22,7 @@ import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.Locale;
+import java.util.Optional;
 
 /**
  * Pure item classification, tool scoring, disposable scaffold block policy, and item-spec matching.
@@ -47,6 +49,35 @@ public final class ItemPolicy {
 		}
 		ItemAttributeModifiers modifiers = stack.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
 		return (float) Math.max(1.0, modifiers.compute(Attributes.ATTACK_DAMAGE, 1.0, EquipmentSlot.MAINHAND));
+	}
+
+	public static Optional<EquipmentSlot> armorSlotFor(ItemStack stack) {
+		if (stack == null || stack.isEmpty()) {
+			return Optional.empty();
+		}
+		Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
+		if (equippable == null) {
+			return Optional.empty();
+		}
+		EquipmentSlot slot = equippable.slot();
+		return switch (slot) {
+			case HEAD, CHEST, LEGS, FEET -> Optional.of(slot);
+			default -> Optional.empty();
+		};
+	}
+
+	public static float scoreArmor(ItemStack stack, EquipmentSlot slot) {
+		if (stack == null || stack.isEmpty() || slot == null) {
+			return 0.0f;
+		}
+		if (armorSlotFor(stack).map(s -> s != slot).orElse(true)) {
+			return 0.0f;
+		}
+		ItemAttributeModifiers modifiers = stack.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
+		double armor = modifiers.compute(Attributes.ARMOR, 0.0, slot);
+		double toughness = modifiers.compute(Attributes.ARMOR_TOUGHNESS, 0.0, slot);
+		double enchantBonus = stack.isEnchanted() ? 1.5 : 0.0;
+		return (float) Math.max(0.0, armor * 4.0 + toughness * 2.0 + enchantBonus);
 	}
 
 	public static boolean isEdible(ItemStack stack) {

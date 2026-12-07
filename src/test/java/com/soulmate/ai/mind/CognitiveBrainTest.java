@@ -5,10 +5,14 @@ import com.soulmate.ai.bt.engine.Blackboard;
 import com.soulmate.ai.bt.leaf.CollectDropsNode;
 import com.soulmate.ai.bt.leaf.ReturnToOwnerNode;
 import com.soulmate.ai.mind.impulse.CareForOwnerImpulse;
+import com.soulmate.ai.mind.impulse.CompanionFollowImpulse;
 import com.soulmate.ai.mind.impulse.CuriosityImpulse;
+import com.soulmate.ai.mind.impulse.EatWhenHungryImpulse;
 import com.soulmate.ai.mind.impulse.ProtectOwnerImpulse;
 import com.soulmate.ai.mind.impulse.ShelterImpulse;
 import com.soulmate.ai.mind.impulse.SocialGreetingImpulse;
+import com.soulmate.ai.mind.impulse.StayNearAnchorImpulse;
+import com.soulmate.ai.mind.pattern.PatternBuilder;
 import com.soulmate.ai.sensor.SituationSensor;
 import com.soulmate.api.CompanionView;
 import com.soulmate.api.appearance.VoiceEvent;
@@ -19,20 +23,33 @@ import com.soulmate.api.bt.BtNode;
 import com.soulmate.api.bt.BtStatus;
 import com.soulmate.api.bt.BudgetedScanCursor;
 import com.soulmate.api.bt.FoodTarget;
+import com.soulmate.api.mind.BrainEvent;
+import com.soulmate.api.mind.CompanionStance;
+import com.soulmate.api.mind.CompanionVitals;
 import com.soulmate.api.mind.EpisodicMemoryView;
+import com.soulmate.api.mind.ExpressionMood;
+import com.soulmate.api.mind.ExpressionState;
+import com.soulmate.api.mind.Gesture;
+import com.soulmate.api.mind.ImpulseCategory;
 import com.soulmate.api.mind.ImpulseScore;
 import com.soulmate.api.mind.MemoryEvent;
 import com.soulmate.api.mind.MemoryEventType;
 import com.soulmate.api.mind.MindState;
 import com.soulmate.api.mind.OwnerActivity;
+import com.soulmate.api.mind.PersonalityProfile;
 import com.soulmate.api.mind.PointOfInterest;
+import com.soulmate.api.mind.Posture;
+import com.soulmate.api.mind.ReactionRule;
 import com.soulmate.api.mind.UtilityImpulse;
 import com.soulmate.api.mind.WorldSituation;
 import com.soulmate.api.pathing.PathStepStatus;
 import com.soulmate.api.request.ActiveRequest;
 import com.soulmate.api.task.TaskInstance;
+import com.soulmate.api.view.BodyControl;
 import com.soulmate.api.view.MindControl;
 import com.soulmate.core.brain.BodyLanguageController;
+import com.soulmate.core.brain.OwnerBehaviorTracker;
+import com.soulmate.core.mechanics.HungerMechanic;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
@@ -355,6 +372,198 @@ public class CognitiveBrainTest {
 		assertEquals(BtStatus.SUCCESS, curNode.tick(new TestCtx(view, bb, 200L, 4L)));
 	}
 
+	@Test
+	void phase2ExpressionPatternBusPersonalitySpatialAndOwnerTrackerWorkCleanly() {
+		// 1. ExpressionState bit-packing round-trip across every channel
+		ExpressionState expr = new ExpressionState(Posture.CURIOUS_CROUCH, Gesture.INSPECT, ExpressionMood.HAPPY);
+		assertEquals(expr, ExpressionState.unpack(expr.pack()));
+
+		// 2. PatternBuilder multi-step sequence + clean posture/gesture reset onStop
+		StubCompanionView view = new StubCompanionView();
+		Blackboard bb = new Blackboard();
+		AtomicInteger customActionCount = new AtomicInteger(0);
+		BtNode pattern = PatternBuilder.create()
+				.posture(Posture.CURIOUS_CROUCH)
+				.faceOwner()
+				.waitTicks(10)
+				.gesture(Gesture.WAVE, 12)
+				.action(c -> customActionCount.incrementAndGet())
+				.build();
+		assertEquals(BtStatus.RUNNING, pattern.tick(new TestCtx(view, bb, 0L, 4L)));
+		assertEquals(Posture.CURIOUS_CROUCH, view.lastPosture);
+		assertEquals(BtStatus.SUCCESS, pattern.tick(new TestCtx(view, bb, 12L, 4L)));
+		assertEquals(Gesture.WAVE, view.lastGesture);
+		assertEquals(1, customActionCount.get());
+		pattern.onStop(new TestCtx(view, bb, 14L, 4L));
+		assertEquals(Posture.NEUTRAL, view.lastPosture);
+
+		// 3. BrainEventBus respects global + per-rule anti-spam cooldowns
+		AtomicInteger reactions = new AtomicInteger(0);
+		ReactionRule rainRule = new ReactionRule() {
+			@Override public Identifier id() { return SoulMateMod.id("test_rain_react"); }
+			@Override public long cooldownTicks() { return 100L; }
+			@Override public boolean matches(BrainEvent event, WorldSituation situation) {
+				return event.type() == MemoryEventType.WEATHER_CHANGED;
+			}
+			@Override public void react(CompanionView v, BrainEvent event) { reactions.incrementAndGet(); }
+		};
+		BrainEventBus bus = new BrainEventBus(List.of(rainRule), 40L);
+		assertTrue(bus.dispatch(view, WorldSituation.EMPTY, BrainEvent.of(MemoryEventType.WEATHER_CHANGED, "rain", 10L)));
+		assertFalse(bus.dispatch(view, WorldSituation.EMPTY, BrainEvent.of(MemoryEventType.WEATHER_CHANGED, "rain", 30L)));
+		assertFalse(bus.dispatch(view, WorldSituation.EMPTY, BrainEvent.of(MemoryEventType.WEATHER_CHANGED, "rain", 80L)));
+		assertTrue(bus.dispatch(view, WorldSituation.EMPTY, BrainEvent.of(MemoryEventType.WEATHER_CHANGED, "rain", 120L)));
+		assertEquals(2, reactions.get());
+
+		// 4. PersonalityProfile modulates UtilityDirector scores by ImpulseCategory
+		UtilityImpulse explore = new UtilityImpulse() {
+			@Override public Identifier id() { return SoulMateMod.id("test_explore"); }
+			@Override public ImpulseCategory category() { return ImpulseCategory.EXPLORATION; }
+			@Override public ImpulseScore evaluate(BtContext ctx, WorldSituation s, MindState m, EpisodicMemoryView mem) {
+				return ImpulseScore.of(0.50, 4, 0, "explore");
+			}
+			@Override public BtNode createNode(BtContext ctx) { return c -> BtStatus.RUNNING; }
+		};
+		UtilityImpulse comfort = new UtilityImpulse() {
+			@Override public Identifier id() { return SoulMateMod.id("test_comfort"); }
+			@Override public ImpulseCategory category() { return ImpulseCategory.COMFORT; }
+			@Override public ImpulseScore evaluate(BtContext ctx, WorldSituation s, MindState m, EpisodicMemoryView mem) {
+				return ImpulseScore.of(0.55, 4, 0, "comfort");
+			}
+			@Override public BtNode createNode(BtContext ctx) { return c -> BtStatus.RUNNING; }
+		};
+		// High curiosity boosts explore (0.50 * 1.5 -> 0.75) over comfort (0.55 * 0.5 -> 0.275)
+		view.personality = new PersonalityProfile(1.5f, 1.0f, 1.0f, 1.0f, 0.5f);
+		UtilityDirector persDir = new UtilityDirector(List.of(explore, comfort));
+		persDir.tick(new TestCtx(view, bb, 0L, 4L), WorldSituation.EMPTY, MindState.DEFAULT, view.mind().memory());
+		assertEquals(explore.id(), persDir.activeImpulseId());
+
+		// 5. SpatialMemory prioritizes BED > WORKSTATION > CHEST > CAMPFIRE and ignores ephemeral flowers
+		SpatialMemory spatial = new SpatialMemory();
+		spatial.rememberAnchor(PointOfInterest.Kind.FLOWER, new BlockPos3i(1, 64, 1), 10L);
+		assertTrue(spatial.homeAnchor().isEmpty());
+		spatial.rememberAnchor(PointOfInterest.Kind.CAMPFIRE, new BlockPos3i(2, 64, 2), 20L);
+		assertEquals(new BlockPos3i(2, 64, 2), spatial.homeAnchor().orElseThrow());
+		spatial.rememberAnchor(PointOfInterest.Kind.WORKSTATION, new BlockPos3i(5, 64, 5), 30L);
+		assertEquals(new BlockPos3i(5, 64, 5), spatial.homeAnchor().orElseThrow());
+		spatial.rememberAnchor(PointOfInterest.Kind.BED, new BlockPos3i(9, 64, 9), 40L);
+		assertEquals(new BlockPos3i(9, 64, 9), spatial.homeAnchor().orElseThrow());
+
+		// 6. OwnerBehaviorTracker.PureTracker measures AFK duration and resets on movement, plus detects jump bursts
+		OwnerBehaviorTracker.PureTracker tracker = new OwnerBehaviorTracker.PureTracker();
+		tracker.sample(true, 10.0, 64.0, 10.0, 0.0f, 0.0f, true, 100L);
+		tracker.sample(true, 10.0, 64.0, 10.0, 0.0f, 0.0f, true, 300L);
+		assertEquals(200L, tracker.afkTicks());
+		// First jump resets AFK and increments repeatedJumpCount
+		tracker.sample(true, 10.0, 64.42, 10.0, 0.0f, 0.0f, false, 305L);
+		assertEquals(0L, tracker.afkTicks());
+		assertEquals(1, tracker.repeatedJumpCount());
+		tracker.sample(true, 10.0, 64.0, 10.0, 0.0f, 0.0f, true, 315L);
+		tracker.sample(true, 10.0, 64.42, 10.0, 0.0f, 0.0f, false, 325L);
+		assertEquals(2, tracker.repeatedJumpCount());
+	}
+
+	@Test
+	void phase3VitalsHungerMechanicEatImpulseAndCombatDisengageWorkCleanly() {
+		// 1. CompanionVitals exhaustion -> drains saturation first, then foodLevel, clamped cleanly
+		CompanionVitals full = CompanionVitals.DEFAULT; // 20 food, 5.0 sat
+		CompanionVitals drainedSat = full.withExhaustion(20.0f); // 5 * 4.0 -> 0 sat, 20 food
+		assertEquals(20, drainedSat.foodLevel());
+		assertEquals(0.0f, drainedSat.saturation(), 1e-4f);
+		CompanionVitals drainedFood = drainedSat.withExhaustion(24.0f); // 6 * 4.0 -> 14 food
+		assertEquals(14, drainedFood.foodLevel());
+		assertTrue(drainedFood.isHungry());
+		CompanionVitals fed = drainedFood.withConsumedFood(8, 12.8f);
+		assertEquals(20, fed.foodLevel());
+		assertTrue(fed.canRegenerateHealth());
+
+		// 2. HungerMechanic heals at high food and sets ExpressionMood.HUNGRY at <= 6 food
+		StubCompanionView view = new StubCompanionView();
+		view.fakeHealth = 15.0f;
+		view.vitals = new CompanionVitals(20, 4.0f, 0.0f);
+		HungerMechanic hunger = new HungerMechanic();
+		hunger.tick(view, 40L);
+		assertTrue(view.fakeHealth > 15.0f, "High food should trigger natural HP regeneration");
+
+		view.vitals = new CompanionVitals(5, 0.0f, 0.0f);
+		hunger.tick(view, 50L);
+		assertEquals(ExpressionMood.HUNGRY, view.lastMood);
+
+		// 3. EatWhenHungryImpulse scores high when hungry with food in bag and restores mood + food
+		EatWhenHungryImpulse eatImpulse = new EatWhenHungryImpulse();
+		Blackboard bb = new Blackboard();
+		TestCtx ctx = new TestCtx(view, bb, 60L, 4L);
+		assertFalse(eatImpulse.evaluate(ctx, WorldSituation.EMPTY, MindState.DEFAULT, view.mind().memory()).isEligible());
+		view.fakeEdibleCount = 2;
+		assertTrue(eatImpulse.evaluate(ctx, WorldSituation.EMPTY, MindState.DEFAULT, view.mind().memory()).score() >= 0.85);
+		assertEquals(BtStatus.SUCCESS, eatImpulse.createNode(ctx).tick(ctx));
+		assertEquals(1, view.fakeEdibleCount);
+		assertTrue(view.vitals.foodLevel() > 5);
+		assertEquals(ExpressionMood.CALM, view.lastMood);
+
+		// 4. ProtectOwnerImpulse disengages & eats when companion HP < 40% with food available
+		view.fakeHealth = 6.0f; // 30% of 20 HP
+		view.fakeEdibleCount = 1;
+		view.hostileEngaged = true;
+		ProtectOwnerImpulse protect = new ProtectOwnerImpulse();
+		BtNode protectNode = protect.createNode(ctx);
+		assertEquals(BtStatus.RUNNING, protectNode.tick(new TestCtx(view, bb, 100L, 4L)));
+		assertEquals(0, view.fakeEdibleCount, "Low-HP companion should disengage and consume food");
+		assertTrue(view.fakeHealth > 6.0f, "Disengage eat should heal companion");
+		assertEquals("combat_disengage_heal", view.lastTacticalNote);
+	}
+
+	@Test
+	void phase4CompanionStanceControlsFollowStayAnchorAndAssistBoost() {
+		// 1. Enum cycling & safe name parsing
+		assertEquals(CompanionStance.STAY, CompanionStance.FOLLOW.next());
+		assertEquals(CompanionStance.ASSIST, CompanionStance.STAY.next());
+		assertEquals(CompanionStance.FOLLOW, CompanionStance.ASSIST.next());
+		assertEquals(CompanionStance.STAY, CompanionStance.fromName("stay"));
+		assertEquals(CompanionStance.ASSIST, CompanionStance.fromName("ASSIST"));
+		assertEquals(CompanionStance.FOLLOW, CompanionStance.fromName("unknown"));
+
+		// 2. STAY suppresses CompanionFollowImpulse even when owner is 35 blocks away
+		StubCompanionView view = new StubCompanionView();
+		view.fakeOwnerDistSq = 35.0 * 35.0;
+		Blackboard bb = new Blackboard();
+		TestCtx ctx = new TestCtx(view, bb, 10L, 4L);
+		CompanionFollowImpulse follow = new CompanionFollowImpulse();
+		assertTrue(follow.evaluate(ctx, WorldSituation.EMPTY, MindState.DEFAULT, view.mind().memory()).isEligible());
+
+		view.stance = CompanionStance.STAY;
+		view.stayAnchor = new BlockPos3i(20, 64, 0);
+		assertFalse(follow.evaluate(ctx, WorldSituation.EMPTY, MindState.DEFAULT, view.mind().memory()).isEligible());
+
+		// 3. StayNearAnchorImpulse activates when drifted > 8 blocks from anchor in STAY mode
+		StayNearAnchorImpulse stayImpulse = new StayNearAnchorImpulse();
+		assertTrue(stayImpulse.evaluate(ctx, WorldSituation.EMPTY, MindState.DEFAULT, view.mind().memory()).score() >= 0.75);
+		view.stayAnchor = new BlockPos3i(2, 64, 0);
+		assertFalse(stayImpulse.evaluate(ctx, WorldSituation.EMPTY, MindState.DEFAULT, view.mind().memory()).isEligible());
+
+		// 4. ASSIST boosts exploration over slightly higher baseline comfort
+		UtilityImpulse explore = new UtilityImpulse() {
+			@Override public Identifier id() { return SoulMateMod.id("assist_explore"); }
+			@Override public ImpulseCategory category() { return ImpulseCategory.EXPLORATION; }
+			@Override public ImpulseScore evaluate(BtContext c, WorldSituation s, MindState m, EpisodicMemoryView mem) {
+				return ImpulseScore.of(0.45, 4, 0, "explore");
+			}
+			@Override public BtNode createNode(BtContext c) { return x -> BtStatus.RUNNING; }
+		};
+		UtilityImpulse social = new UtilityImpulse() {
+			@Override public Identifier id() { return SoulMateMod.id("assist_social"); }
+			@Override public ImpulseCategory category() { return ImpulseCategory.SOCIAL; }
+			@Override public ImpulseScore evaluate(BtContext c, WorldSituation s, MindState m, EpisodicMemoryView mem) {
+				return ImpulseScore.of(0.55, 4, 0, "social");
+			}
+			@Override public BtNode createNode(BtContext c) { return x -> BtStatus.RUNNING; }
+		};
+		view.stance = CompanionStance.ASSIST;
+		// With MindState.DEFAULT (energy=0.8), explore=0.45*1.09+0.10=0.59 > social=0.55
+		UtilityDirector assistDir = new UtilityDirector(List.of(explore, social));
+		assistDir.tick(ctx, WorldSituation.EMPTY, MindState.DEFAULT, view.mind().memory());
+		assertEquals(explore.id(), assistDir.activeImpulseId());
+	}
+
 	private record TestCtx(CompanionView companion, BtBlackboard blackboard, long gameTime, long deltaTicks)
 			implements BtContext {
 	}
@@ -370,6 +579,39 @@ public class CognitiveBrainTest {
 		PathStepStatus fakeStepStatus = PathStepStatus.MOVING;
 		double fakeOwnerDistSq = 4.0;
 		int fakeEdibleCount = 0;
+		float fakeHealth = 20.0f;
+		CompanionVitals vitals = CompanionVitals.DEFAULT;
+		String lastTacticalNote = "";
+		PersonalityProfile personality = PersonalityProfile.BALANCED;
+		CompanionStance stance = CompanionStance.FOLLOW;
+		BlockPos3i stayAnchor = null;
+		Posture lastPosture = Posture.NEUTRAL;
+		Gesture lastGesture = Gesture.NONE;
+		ExpressionMood lastMood = ExpressionMood.CALM;
+
+		private final BodyControl bodyControl = new BodyControl() {
+			@Override public double x() { return StubCompanionView.this.x(); }
+			@Override public double y() { return StubCompanionView.this.y(); }
+			@Override public double eyeY() { return StubCompanionView.this.eyeY(); }
+			@Override public double z() { return StubCompanionView.this.z(); }
+			@Override public int blockX() { return StubCompanionView.this.blockX(); }
+			@Override public int blockY() { return StubCompanionView.this.blockY(); }
+			@Override public int blockZ() { return StubCompanionView.this.blockZ(); }
+			@Override public float health() { return StubCompanionView.this.health(); }
+			@Override public float maxHealth() { return StubCompanionView.this.maxHealth(); }
+			@Override public boolean isInWater() { return StubCompanionView.this.isInWater(); }
+			@Override public void lookAt(double x, double y, double z) { StubCompanionView.this.lookAt(x, y, z); }
+			@Override public boolean focusWorldAction(double x, double y, double z) { return true; }
+			@Override public void swingHand() { StubCompanionView.this.swingHand(); }
+			@Override public void setPosture(Posture posture) { lastPosture = posture; }
+			@Override public void playGesture(Gesture gesture, int durationTicks) { lastGesture = gesture; }
+			@Override public void setExpressionMood(ExpressionMood mood) { lastMood = mood; }
+			@Override public ExpressionState expressionState() { return new ExpressionState(lastPosture, lastGesture, lastMood); }
+			@Override public CompanionVitals vitals() { return vitals; }
+			@Override public void addExhaustion(float amount) { vitals = vitals.withExhaustion(amount); }
+			@Override public void restoreFood(int nutrition, float saturation) { vitals = vitals.withConsumedFood(nutrition, saturation); }
+			@Override public void heal(float amount) { fakeHealth = Math.min(20.0f, fakeHealth + amount); }
+		};
 
 		private final MindControl mindControl = new MindControl() {
 			@Override public WorldSituation situation() { return situation; }
@@ -379,8 +621,13 @@ public class CognitiveBrainTest {
 			@Override public void adjustTrust(float delta) { mindState = mindState.withTrustDelta(delta); }
 			@Override public void adjustEnergy(float delta) { mindState = mindState.withEnergyDelta(delta); }
 			@Override public EpisodicMemoryView memory() { return memory; }
+			@Override public PersonalityProfile personality() { return personality; }
+			@Override public CompanionStance stance() { return stance; }
+			@Override public Optional<BlockPos3i> stayAnchor() { return Optional.ofNullable(stayAnchor); }
+			@Override public void setStance(CompanionStance next) { stance = next; }
 		};
 
+		@Override public BodyControl body() { return bodyControl; }
 		@Override public MindControl mind() { return mindControl; }
 		@Override public WorldSituation sampleWorldSituation() { return sampledSituation; }
 		@Override public UUID companionUuid() { return UUID.nameUUIDFromBytes("c".getBytes()); }
@@ -393,11 +640,20 @@ public class CognitiveBrainTest {
 		@Override public int blockX() { return 0; }
 		@Override public int blockY() { return 64; }
 		@Override public int blockZ() { return 0; }
-		@Override public float health() { return 20f; }
+		@Override public float health() { return fakeHealth; }
 		@Override public float maxHealth() { return 20f; }
 		@Override public boolean isInImmediateDanger() { return false; }
 		@Override public boolean escapeDanger() { return false; }
-		@Override public boolean tryEatFood() { return false; }
+		@Override public boolean tryEatFood() {
+			if (fakeEdibleCount <= 0) {
+				return false;
+			}
+			fakeEdibleCount--;
+			vitals = vitals.withConsumedFood(8, 8.0f);
+			fakeHealth = Math.min(20.0f, fakeHealth + 6.0f);
+			return true;
+		}
+		@Override public void recordTacticalNote(String note) { lastTacticalNote = note; }
 		@Override public boolean isOwnerOnline() { return true; }
 		@Override public boolean isOwnerInSameDimension() { return true; }
 		@Override public double ownerX() { return 2; }

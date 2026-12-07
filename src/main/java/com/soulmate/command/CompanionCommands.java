@@ -6,6 +6,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.soulmate.SoulMateMod;
 import com.soulmate.api.appearance.VoicePack;
+import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.api.request.CompanionRequestHandler;
 import com.soulmate.api.task.TaskParamSpec;
 import com.soulmate.core.audio.CustomVoicePackLoader;
@@ -40,6 +41,10 @@ public final class CompanionCommands {
 				.then(Commands.literal("pathdebug").executes(CompanionCommands::runPathDebug))
 				.then(Commands.literal("cancel").executes(CompanionCommands::runCancel))
 				.then(Commands.literal("voices").executes(CompanionCommands::runVoices))
+				.then(Commands.literal("stance")
+						.then(Commands.literal("follow").executes(ctx -> runStance(ctx, CompanionStance.FOLLOW)))
+						.then(Commands.literal("stay").executes(ctx -> runStance(ctx, CompanionStance.STAY)))
+						.then(Commands.literal("assist").executes(ctx -> runStance(ctx, CompanionStance.ASSIST))))
 				.then(Commands.literal("ask")
 						.then(Commands.argument("requestId", StringArgumentType.string())
 								.executes(ctx -> runAsk(ctx, null, null))
@@ -175,6 +180,18 @@ public final class CompanionCommands {
 		}
 		loaded.get().cancelOrders(player);
 		return 1;
+	}
+
+	private static int runStance(CommandContext<CommandSourceStack> ctx, CompanionStance stance) {
+		ServerPlayer player = ctx.getSource().getPlayer();
+		if (player == null) {
+			return 0;
+		}
+		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).ensureCompanionForPlayer(player);
+		if (companion == null) {
+			return 0;
+		}
+		return companion.setStanceFromOwner(player, stance) ? 1 : 0;
 	}
 
 	private static int runTask(CommandContext<CommandSourceStack> ctx, Integer count, String target) {

@@ -215,6 +215,8 @@ public final class GreetOnCrouchImpulse implements UtilityImpulse {
            registries.registerRequestHandler(new AskStatusRequest());
            // Можно также регистрировать:
            // registries.registerUtilityImpulse(new GreetOnCrouchImpulse());
+           // registries.registerReactionRule(new MyMicroReaction());
+           // registries.registerMechanic(new MyThirstMechanic());
            // registries.registerReflex(new MyReflex());
            // registries.registerTacticalAdvisor(new MyAdvisor());
            // registries.registerMovementRule(new MyAStarRule());
@@ -269,3 +271,32 @@ registries.registerMovementRule(new MovementRule() {
     }
 });
 ```
+
+### Г. Многошаговый паттерн через `PatternBuilder` + микро-реакция `ReactionRule` + новая механика `CompanionMechanic` (Мозг v2.1)
+1. **Многошаговый паттерн за 6 строк (`PatternBuilder`):**
+   ```java
+   BtNode pattern = PatternBuilder.create()
+           .walkTo(flowerPos, 1.8)
+           .face(flowerPos)
+           .posture(Posture.CURIOUS_CROUCH)
+           .waitTicks(30)
+           .gesture(Gesture.INSPECT, 20)
+           .build(); // onStop() автоматически сбрасывает Posture.NEUTRAL и останавливает навигацию
+   ```
+2. **Не прерывающая микро-реакция (`ReactionRule` + `BrainEventBus`):**
+   ```java
+   registries.registerReactionRule(new ReactionRule() {
+       @Override public Identifier id() { return Identifier.fromNamespaceAndPath("myaddon", "rain_shiver"); }
+       @Override public long cooldownTicks() { return 200L; }
+       @Override public boolean matches(BrainEvent ev, WorldSituation sit) { return ev.type() == MemoryEventType.WEATHER_CHANGED; }
+       @Override public void react(CompanionView view, BrainEvent ev) { view.body().setExpressionMood(ExpressionMood.WORRIED); }
+   });
+   ```
+3. **Новая периодическая механика (жажда, выносливость, температура и т.д. — `CompanionMechanic`):**
+   ```java
+   registries.registerMechanic(new CompanionMechanic() {
+       @Override public Identifier id() { return Identifier.fromNamespaceAndPath("myaddon", "thirst"); }
+       @Override public int intervalTicks() { return 20; } // 1 Hz
+       @Override public void tick(CompanionView view, long gameTime) { /* обновление состояния */ }
+   });
+   ```

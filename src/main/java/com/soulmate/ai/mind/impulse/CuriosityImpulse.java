@@ -6,6 +6,7 @@ import com.soulmate.api.bt.BtContext;
 import com.soulmate.api.bt.BtNode;
 import com.soulmate.api.bt.BtStatus;
 import com.soulmate.api.mind.EpisodicMemoryView;
+import com.soulmate.api.mind.ImpulseCategory;
 import com.soulmate.api.mind.ImpulseScore;
 import com.soulmate.api.mind.MindState;
 import com.soulmate.api.mind.PointOfInterest;
@@ -25,6 +26,11 @@ public final class CuriosityImpulse implements UtilityImpulse {
 	@Override
 	public Identifier id() {
 		return ID;
+	}
+
+	@Override
+	public ImpulseCategory category() {
+		return ImpulseCategory.EXPLORATION;
 	}
 
 	@Override

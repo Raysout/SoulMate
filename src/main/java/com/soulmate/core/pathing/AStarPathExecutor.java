@@ -211,18 +211,25 @@ public final class AStarPathExecutor {
 		boolean passedIntoNext = false;
 		boolean canPassThrough = flatOrDrop || (jumpOrStep && companion.onGround());
 		if (canPassThrough && nextIsSimple && !actionPending && !terrainHandler.isActivelyBreaking()) {
-			MoveStep next = steps.get(stepIndex + 1);
-			double ndx = (next.x() + 0.5) - companion.getX();
-			double ndz = (next.z() + 0.5) - companion.getZ();
-			double nextHorizSq = ndx * ndx + ndz * ndz;
-			double passRadiusSq = (step.kind() == MoveStep.Kind.DROP_DOWN || step.kind() == MoveStep.Kind.JUMP_GAP)
-					? (1.50 * 1.50)
-					: (1.25 * 1.25);
-			boolean heightOk = jumpOrStep
-					? (companion.getY() >= Math.min(ty, next.y()) - 0.18 && Math.abs(next.y() - companion.getY()) <= 1.35)
-					: Math.abs(next.y() - companion.getY()) <= 1.35;
-			if (nextHorizSq < horizSq && nextHorizSq <= passRadiusSq && heightOk) {
-				passedIntoNext = true;
+			int lookLimit = flatOrDrop ? Math.min(steps.size() - 1, stepIndex + 2) : (stepIndex + 1);
+			for (int k = stepIndex + 1; k <= lookLimit; k++) {
+				MoveStep next = steps.get(k);
+				if (!isSimpleTravel(next.kind())) {
+					break;
+				}
+				double ndx = (next.x() + 0.5) - companion.getX();
+				double ndz = (next.z() + 0.5) - companion.getZ();
+				double nextHorizSq = ndx * ndx + ndz * ndz;
+				double passRadiusSq = (step.kind() == MoveStep.Kind.DROP_DOWN || step.kind() == MoveStep.Kind.JUMP_GAP)
+						? (1.50 * 1.50)
+						: (1.25 * 1.25);
+				boolean heightOk = jumpOrStep
+						? (companion.getY() >= Math.min(ty, next.y()) - 0.18 && Math.abs(next.y() - companion.getY()) <= 1.35)
+						: Math.abs(next.y() - companion.getY()) <= 1.35;
+				if (nextHorizSq < horizSq && nextHorizSq <= passRadiusSq && heightOk) {
+					passedIntoNext = true;
+					break;
+				}
 			}
 		}
 

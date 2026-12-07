@@ -1,6 +1,7 @@
 package com.soulmate.client.network;
 
 import com.soulmate.SoulMateMod;
+import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.client.audio.CustomVoiceAudioPlayer;
 import com.soulmate.client.screen.CompanionMenuScreen;
 import com.soulmate.client.screen.OnboardingScreen;
@@ -47,7 +48,11 @@ public final class SoulMateClientNetworking {
 			}
 			SYNCED_PROFILES.put(payload.companionEntityId(), payload.profile());
 			context.client().execute(() -> context.client().gui.setScreen(new CompanionMenuScreen(
-					payload.profile(), payload.activeTaskSummary(), payload.inventoryItemCount())));
+					payload.profile(),
+					payload.activeTaskSummary(),
+					payload.inventoryItemCount(),
+					CompanionStance.fromName(payload.stanceName()),
+					payload.foodLevel())));
 		});
 
 		ClientPlayNetworking.registerGlobalReceiver(ProfileSyncS2CPayload.TYPE, (payload, context) -> {

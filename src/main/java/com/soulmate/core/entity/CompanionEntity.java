@@ -4,7 +4,10 @@ import com.soulmate.SoulMateMod;
 import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
 import com.soulmate.api.CompanionView;
 import com.soulmate.api.appearance.VoiceEvent;
+import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.event.SoulMateEvents;
+import com.soulmate.api.mind.CompanionStance;
+import com.soulmate.api.mind.ExpressionState;
 import com.soulmate.api.mind.MemoryEvent;
 import com.soulmate.api.mind.MemoryEventType;
 import com.soulmate.api.request.ActiveRequest;
@@ -23,13 +26,18 @@ import com.soulmate.core.component.MindStateComponent;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.component.RequestQueueComponent;
 import com.soulmate.core.component.TaskQueueComponent;
+import com.soulmate.core.component.VitalsComponent;
 import com.soulmate.core.pathing.CompanionNavigationService;
 import com.soulmate.core.state.WorldCompanionManager;
 import com.soulmate.network.SoulMateNetworking;
 import com.soulmate.registry.SoulMateRegistriesImpl;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -68,7 +76,12 @@ public final class CompanionEntity extends PathfinderMob {
 	private static final String KEY_PROFILE = "Profile";
 	private static final String KEY_INVENTORY = "Inventory";
 	private static final String KEY_MIND_STATE = "MindState";
+	private static final String KEY_VITALS = "Vitals";
+	private static final String KEY_STANCE = "Stance";
+	private static final String KEY_STAY_ANCHOR = "StayAnchor";
 	private static final int POSITION_SYNC_INTERVAL_TICKS = 40;
+	private static final EntityDataAccessor<Integer> DATA_EXPRESSION_PACKED =
+			SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.INT);
 	private static final EntityDimensions SWIMMING_DIMENSIONS =
 			EntityDimensions.scalable(0.6f, 0.6f).withEyeHeight(0.4f);
 
@@ -77,6 +90,9 @@ public final class CompanionEntity extends PathfinderMob {
 	private ProfileComponent profile = ProfileComponent.DEFAULT_UNCONFIGURED;
 	private final InventoryComponent inventory = new InventoryComponent();
 	private final MindStateComponent mindState = new MindStateComponent();
+	private final VitalsComponent vitals = new VitalsComponent();
+	private CompanionStance stance = CompanionStance.FOLLOW;
+	private BlockPos3i stayAnchor = null;
 	private final TaskQueueComponent taskQueue = new TaskQueueComponent();
 	private final RequestQueueComponent requestQueue = new RequestQueueComponent();
 	private final CompanionBrain brain = new CompanionBrain(this);
@@ -120,6 +136,12 @@ public final class CompanionEntity extends PathfinderMob {
 	}
 
 	@Override
+	protected void defineSynchedData(SynchedEntityData.Builder builder) {
+		super.defineSynchedData(builder);
+		builder.define(DATA_EXPRESSION_PACKED, ExpressionState.DEFAULT.pack());
+	}
+
+	@Override
 	protected void registerGoals() {
 		// Intentionally empty: BehaviorTreeRunner is the sole AI brain.
 	}
@@ -134,11 +156,50 @@ public final class CompanionEntity extends PathfinderMob {
 	public ProfileComponent profile() { return profile; }
 	public InventoryComponent inventory() { return inventory; }
 	public MindStateComponent mindState() { return mindState; }
+	public VitalsComponent vitals() { return vitals; }
+	public CompanionStance stance() { return stance; }
+	public Optional<BlockPos3i> stayAnchor() { return Optional.ofNullable(stayAnchor); }
+
+	public void applyStance(CompanionStance next, BlockPos3i anchor) {
+		this.stance = next != null ? next : CompanionStance.FOLLOW;
+		this.stayAnchor = this.stance == CompanionStance.STAY ? anchor : null;
+		if (this.stance == CompanionStance.STAY) {
+			this.getNavigation().stop();
+			this.brain.locomotion().clear();
+		}
+	}
+
+	public boolean setStanceFromOwner(ServerPlayer requester, CompanionStance next) {
+		if (ownerUuid == null || !ownerUuid.equals(requester.getUUID()) || next == null) {
+			return false;
+		}
+		BlockPos3i anchor = next == CompanionStance.STAY
+				? new BlockPos3i(getBlockX(), getBlockY(), getBlockZ())
+				: null;
+		applyStance(next, anchor);
+		if (level() instanceof ServerLevel serverLevel) {
+			WorldCompanionManager.get(serverLevel.getServer()).updateStance(ownerUuid, next);
+		}
+		CompanionVoiceService.play(this, VoiceEvent.AGREE);
+		view.social().notifyOwnerLocalized("message.soulmate.stance_changed", Component.translatable(next.translationKey()));
+		return true;
+	}
 	public TaskQueueComponent taskQueue() { return taskQueue; }
 	public RequestQueueComponent requestQueue() { return requestQueue; }
 	public CompanionBrain brain() { return brain; }
 	public CompanionNavigationService navigationService() { return brain.locomotion(); }
 	public CompanionView asView() { return view; }
+
+	public ExpressionState expressionState() {
+		return ExpressionState.unpack(this.entityData.get(DATA_EXPRESSION_PACKED));
+	}
+
+	public void setExpressionState(ExpressionState state) {
+		int packed = (state != null ? state : ExpressionState.DEFAULT).pack();
+		if (this.entityData.get(DATA_EXPRESSION_PACKED) != packed) {
+			this.entityData.set(DATA_EXPRESSION_PACKED, packed);
+		}
+	}
 
 	public void applyProfile(ProfileComponent updated) {
 		this.profile = Objects.requireNonNull(updated, "profile");
@@ -360,6 +421,11 @@ public final class CompanionEntity extends PathfinderMob {
 		output.store(KEY_PROFILE, ProfileComponent.CODEC, profile);
 		output.store(KEY_INVENTORY, InventoryComponent.LIST_CODEC, inventory.toList());
 		output.store(KEY_MIND_STATE, MindStateComponent.CODEC, mindState.snapshot());
+		output.store(KEY_VITALS, VitalsComponent.CODEC, vitals.snapshot());
+		output.store(KEY_STANCE, CompanionStance.CODEC, stance);
+		if (stayAnchor != null) {
+			output.store(KEY_STAY_ANCHOR, BlockPos.CODEC, new BlockPos(stayAnchor.x(), stayAnchor.y(), stayAnchor.z()));
+		}
 	}
 
 	@Override
@@ -370,5 +436,10 @@ public final class CompanionEntity extends PathfinderMob {
 		input.read(KEY_PROFILE, ProfileComponent.CODEC).ifPresent(this::applyProfile);
 		input.read(KEY_INVENTORY, InventoryComponent.LIST_CODEC).ifPresent(inventory::loadFromList);
 		input.read(KEY_MIND_STATE, MindStateComponent.CODEC).ifPresent(mindState::apply);
+		input.read(KEY_VITALS, VitalsComponent.CODEC).ifPresent(vitals::apply);
+		this.stance = input.read(KEY_STANCE, CompanionStance.CODEC).orElse(CompanionStance.FOLLOW);
+		this.stayAnchor = input.read(KEY_STAY_ANCHOR, BlockPos.CODEC)
+				.map(p -> new BlockPos3i(p.getX(), p.getY(), p.getZ()))
+				.orElse(null);
 	}
 }

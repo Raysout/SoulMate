@@ -32,5 +32,10 @@
   "subtitles.soulmate.voice.hurt": "Друг получил урон",
   "message.soulmate.order_started": "Принято! Начинаю: %s",
   "message.soulmate.order_cancelled": "Приказ отменён.",
-  "message.soulmate.care_food": "Держи перекус, восстанови силы!"
+  "message.soulmate.care_food": "Держи перекус, восстанови силы!",
+  "message.soulmate.stance_changed": "Режим: %s",
+  "screen.soulmate.menu.stance": "Режим: %s",
+  "stance.soulmate.follow": "Рядом",
+  "stance.soulmate.stay": "Жди здесь",
+  "stance.soulmate.assist": "Свободный"
 }

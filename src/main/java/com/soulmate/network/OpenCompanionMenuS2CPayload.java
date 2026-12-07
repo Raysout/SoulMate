@@ -12,7 +12,9 @@ public record OpenCompanionMenuS2CPayload(
 		int companionEntityId,
 		ProfileComponent profile,
 		String activeTaskSummary,
-		int inventoryItemCount) implements CustomPacketPayload {
+		int inventoryItemCount,
+		String stanceName,
+		int foodLevel) implements CustomPacketPayload {
 
 	public static final Type<OpenCompanionMenuS2CPayload> TYPE =
 			new Type<>(SoulMateMod.id("open_menu"));
@@ -24,6 +26,8 @@ public record OpenCompanionMenuS2CPayload(
 					ProfileComponent.STREAM_CODEC, OpenCompanionMenuS2CPayload::profile,
 					ByteBufCodecs.stringUtf8(128), OpenCompanionMenuS2CPayload::activeTaskSummary,
 					ByteBufCodecs.VAR_INT, OpenCompanionMenuS2CPayload::inventoryItemCount,
+					ByteBufCodecs.stringUtf8(32), OpenCompanionMenuS2CPayload::stanceName,
+					ByteBufCodecs.VAR_INT, OpenCompanionMenuS2CPayload::foodLevel,
 					OpenCompanionMenuS2CPayload::new
 			);
 

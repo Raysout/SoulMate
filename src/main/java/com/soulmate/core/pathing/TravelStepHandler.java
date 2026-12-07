@@ -2,28 +2,32 @@ package com.soulmate.core.pathing;
 
 import com.soulmate.api.pathing.MoveStep;
 import com.soulmate.core.entity.CompanionEntity;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
+import java.util.function.BiPredicate;
 
 /**
  * 20 Hz locomotion handler for pure movement steps: WALK, DIAGONAL, DROP_DOWN, STEP_UP, JUMP_GAP, SWIM, and CLIMB.
- * Applies smooth acceleration, arrival deceleration, and sharp-corner braking so movement feels human rather than snappy.
+ * Applies smooth acceleration, arrival deceleration, sharp-corner braking, and safe flat-ground LOS string-pulling
+ * so movement feels fast, direct, and human rather than grid-bound.
  */
-final class TravelStepHandler {
-	private static final double ACCEL_PER_TICK = 0.042;
+public final class TravelStepHandler {
+	private static final double ACCEL_PER_TICK = 0.048;
 	private static final double DECEL_PER_TICK = 0.075;
-	private static final double START_SPEED_FLOOR = 0.62;
+	private static final double START_SPEED_FLOOR = 0.68;
 	// Mob MoveControl squares speed (s^2 via Mob.setSpeed -> setZza): at MOVEMENT_SPEED=0.28,
-	// 1.22 yields ~5.14 blocks/s (below player sprint 5.61 blocks/s). Never enable vanilla setSprinting(true),
-	// which stacks +30% onto MOVEMENT_SPEED (1.69x effective speed!) and adds a +0.2 sprint-jump launch impulse.
-	private static final double MAX_SPEED_MODIFIER = 1.22;
+	// 1.30 yields ~5.83 blocks/s (smoothly catches up to a 5.61 b/s sprinting player without vanilla sprint-jump spikes).
+	private static final double MAX_SPEED_MODIFIER = 1.30;
 	private static final double STEP_UP_MAX_SPEED = 1.04;
+	private static final int STRING_PULL_MAX_LOOKAHEAD = 4;
 
 	private final CompanionEntity companion;
 	private final CompanionSwimController swimController;
+	private final BlockPos.MutableBlockPos losCursor = new BlockPos.MutableBlockPos();
 	private boolean jumpTriggered = false;
 	private double smoothedSpeed = 0.0;
 
@@ -53,7 +57,7 @@ final class TravelStepHandler {
 		}
 
 		switch (step.kind()) {
-			case WALK, DIAGONAL, DROP_DOWN -> executeFlatOrDrop(step, steps, stepIndex, tx, ty, tz, effectiveSpeed);
+			case WALK, DIAGONAL, DROP_DOWN -> executeFlatOrDrop(level, step, steps, stepIndex, tx, ty, tz, effectiveSpeed);
 			case STEP_UP -> steerStepUp(steps, stepIndex, tx, ty, tz, Math.min(effectiveSpeed, STEP_UP_MAX_SPEED));
 			case JUMP_GAP -> executeJumpGap(steps, stepIndex, tx, ty, tz, Math.min(moveSpeed, MAX_SPEED_MODIFIER));
 			case SWIM -> swimController.executeSwimStep(level, step, steps, stepIndex, effectiveSpeed);
@@ -108,6 +112,7 @@ final class TravelStepHandler {
 	}
 
 	private void executeFlatOrDrop(
+			ServerLevel level,
 			MoveStep step, List<MoveStep> steps, int stepIndex,
 			double tx, double ty, double tz, double moveSpeed) {
 		double dx = tx - companion.getX();
@@ -123,15 +128,86 @@ final class TravelStepHandler {
 			return;
 		}
 		double steerX = tx, steerZ = tz;
-		if (step.kind() != MoveStep.Kind.DROP_DOWN && stepIndex + 1 < steps.size()) {
-			MoveStep next = steps.get(stepIndex + 1);
-			if ((next.kind() == MoveStep.Kind.WALK || next.kind() == MoveStep.Kind.DIAGONAL)
-					&& next.y() == step.y() && hSq <= 0.75 * 0.75) {
-				steerX = (tx + (next.x() + 0.5)) * 0.5;
-				steerZ = (tz + (next.z() + 0.5)) * 0.5;
+		if (step.kind() != MoveStep.Kind.DROP_DOWN && companion.onGround() && stepIndex + 1 < steps.size()) {
+			int flatY = step.y();
+			int pullIdx = findFlatStringPullIndex(
+					steps, stepIndex, companion.getX(), companion.getZ(), flatY,
+					(bx, bz) -> isSafelyWalkableFlatCell(level, bx, flatY, bz));
+			if (pullIdx > stepIndex) {
+				MoveStep pulled = steps.get(pullIdx);
+				steerX = pulled.x() + 0.5;
+				steerZ = pulled.z() + 0.5;
 			}
 		}
 		companion.getMoveControl().setWantedPosition(steerX, ty, steerZ, moveSpeed);
+	}
+
+	/**
+	 * Pure-Java flat-ground LOS string-pulling: finds the furthest flat WALK/DIAGONAL waypoint (up to 4 steps ahead)
+	 * on the same Y level whose direct line from {@code (curX, curZ)} stays strictly inside walkable cells with solid floor.
+	 */
+	public static int findFlatStringPullIndex(
+			List<MoveStep> steps,
+			int stepIndex,
+			double curX,
+			double curZ,
+			int flatY,
+			BiPredicate<Integer, Integer> isWalkableFlatCell) {
+		int maxIdx = Math.min(steps.size() - 1, stepIndex + STRING_PULL_MAX_LOOKAHEAD);
+		int furthestFlat = stepIndex;
+		for (int i = stepIndex + 1; i <= maxIdx; i++) {
+			MoveStep candidate = steps.get(i);
+			if ((candidate.kind() != MoveStep.Kind.WALK && candidate.kind() != MoveStep.Kind.DIAGONAL)
+					|| candidate.y() != flatY) {
+				break;
+			}
+			furthestFlat = i;
+		}
+		for (int idx = furthestFlat; idx > stepIndex; idx--) {
+			MoveStep target = steps.get(idx);
+			if (hasFlatWalkableLine(curX, curZ, target.x() + 0.5, target.z() + 0.5, isWalkableFlatCell)) {
+				return idx;
+			}
+		}
+		return stepIndex;
+	}
+
+	private static boolean hasFlatWalkableLine(
+			double x0, double z0, double x1, double z1, BiPredicate<Integer, Integer> isWalkableFlatCell) {
+		double dx = x1 - x0;
+		double dz = z1 - z0;
+		double len = Math.hypot(dx, dz);
+		if (len < 0.25) {
+			return true;
+		}
+		int samples = Math.max(3, (int) Math.ceil(len * 3.0));
+		// Check slight left/right body margin (0.28 blocks) so we never clip corners or step off edges
+		double perpX = (-dz / len) * 0.28;
+		double perpZ = (dx / len) * 0.28;
+		for (int s = 1; s <= samples; s++) {
+			double t = (double) s / samples;
+			double px = x0 + dx * t;
+			double pz = z0 + dz * t;
+			if (!isWalkableFlatCell.test(Mth.floor(px), Mth.floor(pz))
+					|| !isWalkableFlatCell.test(Mth.floor(px + perpX), Mth.floor(pz + perpZ))
+					|| !isWalkableFlatCell.test(Mth.floor(px - perpX), Mth.floor(pz - perpZ))) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private boolean isSafelyWalkableFlatCell(ServerLevel level, int x, int y, int z) {
+		if (!level.getBlockState(losCursor.set(x, y, z)).getCollisionShape(level, losCursor).isEmpty()) {
+			return false;
+		}
+		if (!level.getFluidState(losCursor).isEmpty()) {
+			return false;
+		}
+		if (!level.getBlockState(losCursor.set(x, y + 1, z)).getCollisionShape(level, losCursor).isEmpty()) {
+			return false;
+		}
+		return !level.getBlockState(losCursor.set(x, y - 1, z)).getCollisionShape(level, losCursor).isEmpty();
 	}
 
 	void steerStepUp(double tx, double ty, double tz, double moveSpeed) {

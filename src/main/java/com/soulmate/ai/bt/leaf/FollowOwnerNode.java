@@ -5,6 +5,7 @@ import com.soulmate.api.CompanionView;
 import com.soulmate.api.bt.BtContext;
 import com.soulmate.api.bt.BtNode;
 import com.soulmate.api.bt.BtStatus;
+import com.soulmate.api.mind.CompanionStance;
 
 /**
  * Keeps the companion at a comfortable following distance from its owner without crowding them.
@@ -12,20 +13,22 @@ import com.soulmate.api.bt.BtStatus;
  */
 public final class FollowOwnerNode implements BtNode {
 	private static final double START_FOLLOW_DIST_SQ = 4.6 * 4.6;
+	private static final double START_FOLLOW_RUNNING_DIST_SQ = 3.5 * 3.5;
 	private static final double STOP_FOLLOW_DIST_SQ = 2.8 * 2.8;
 	private static final double SPRINT_FOLLOW_DIST_SQ = 12.5 * 12.5;
 	private static final double TELEPORT_DIST_SQ = 28.0 * 28.0;
 	private static final double STUCK_TELEPORT_DIST_SQ = 12.0 * 12.0;
-	private static final double REPATH_MOVE_SQ = 1.6 * 1.6;
-	private static final long REPATH_INTERVAL_TICKS = 10L;
+	private static final double REPATH_MOVE_SQ = 1.4 * 1.4;
+	private static final long REPATH_INTERVAL_TICKS = 6L;
 	private static final long STUCK_RECOVERY_TICKS = 40L;
-	private static final long START_REACTION_TICKS = 5L;
-	// Smooth continuous distance curve (at MOVEMENT_SPEED=0.28 without vanilla sprint multiplier):
-	// 0.90 = ~2.8 b/s calm walk; 1.20 = ~5.0 b/s natural run (below player sprint 5.61 b/s).
+	private static final long START_REACTION_TICKS = 4L;
+	// Smooth pace-matched speed curve (at MOVEMENT_SPEED=0.28 without vanilla sprint multiplier):
+	// 0.90 = ~2.8 b/s calm walk; 1.16 = ~4.6 b/s jog; 1.29 = ~5.75 b/s smooth catch-up (matches player sprint 5.61 b/s).
 	private static final double WALK_SPEED = 0.90;
-	private static final double CATCHUP_SPEED = 1.20;
-	private static final double SPEED_RAMP_MIN_DIST = 5.0;
-	private static final double SPEED_RAMP_SPAN = 10.0;
+	private static final double CALM_JOG_SPEED = 1.16;
+	private static final double CATCHUP_SPEED = 1.29;
+	private static final double SPEED_RAMP_MIN_DIST = 4.5;
+	private static final double SPEED_RAMP_SPAN = 8.5;
 
 	private boolean following = false;
 	private long noticedFarGameTime = Long.MIN_VALUE;
@@ -39,6 +42,14 @@ public final class FollowOwnerNode implements BtNode {
 	public BtStatus tick(BtContext ctx) {
 		CompanionView view = ctx.companion();
 		long now = ctx.gameTime();
+
+		if (view.mind().stance() == CompanionStance.STAY) {
+			if (following || noticedFarGameTime != Long.MIN_VALUE) {
+				resetState();
+				view.stopNavigation();
+			}
+			return BtStatus.FAILURE;
+		}
 
 		boolean ownerPresent = ctx.blackboard()
 				.get(CompanionMemoryKeys.OWNER_PRESENT, now)
@@ -60,12 +71,14 @@ public final class FollowOwnerNode implements BtNode {
 		// Never stop floating in water or stranded on own scaffold while owner is standing on dry land
 		boolean shouldExitWaterOrScaffold = view.isStandingOnOwnScaffold()
 				|| (view.isInWater() && !view.isOwnerInWater());
+		boolean ownerRunning = view.isOwnerRunning();
+		double startThresholdSq = ownerRunning ? START_FOLLOW_RUNNING_DIST_SQ : START_FOLLOW_DIST_SQ;
 		double thresholdSq = shouldExitWaterOrScaffold
 				? 1.5 * 1.5
-				: (following ? STOP_FOLLOW_DIST_SQ : START_FOLLOW_DIST_SQ);
+				: (following ? STOP_FOLLOW_DIST_SQ : startThresholdSq);
 		if (distSq > thresholdSq) {
-			// Brief natural reaction pause (~0.25s) before starting to follow from standstill (skipped on own scaffold or far away)
-			if (!following && !view.isStandingOnOwnScaffold() && distSq < SPRINT_FOLLOW_DIST_SQ) {
+			// Brief natural reaction pause (~0.2s) only when owner is calm & close; react immediately if owner is running away
+			if (!following && !ownerRunning && !view.isStandingOnOwnScaffold() && distSq < SPRINT_FOLLOW_DIST_SQ) {
 				if (noticedFarGameTime == Long.MIN_VALUE) {
 					noticedFarGameTime = now;
 					view.lookAt(view.ownerX(), view.ownerEyeY(), view.ownerZ());
@@ -85,9 +98,7 @@ public final class FollowOwnerNode implements BtNode {
 			// LookControl fights MoveControl's path direction (and expires between throttled BT ticks),
 			// causing rapid left-right body oscillation while running.
 			if (shouldRepath(view, ox, oy, oz, now)) {
-				double dist = Math.sqrt(distSq);
-				double t = Math.max(0.0, Math.min(1.0, (dist - SPEED_RAMP_MIN_DIST) / SPEED_RAMP_SPAN));
-				double speed = WALK_SPEED + (CATCHUP_SPEED - WALK_SPEED) * t;
+				double speed = computePaceMatchedSpeed(Math.sqrt(distSq), ownerRunning);
 				boolean accepted = view.navigateToOwner(speed);
 				lastRepathGameTime = now;
 				lastTargetX = ox;
@@ -115,6 +126,19 @@ public final class FollowOwnerNode implements BtNode {
 			view.lookAt(view.ownerX(), view.ownerEyeY(), view.ownerZ());
 		}
 		return BtStatus.FAILURE;
+	}
+
+	/**
+	 * Pure pace-matching helper: calm walk/jog near a strolling owner, smooth sprint catch-up when the owner
+	 * is sprinting or pulling ahead (> 6 blocks), never exceeding natural player sprint pace.
+	 */
+	public static double computePaceMatchedSpeed(double dist, boolean ownerRunning) {
+		double t = Math.max(0.0, Math.min(1.0, (dist - SPEED_RAMP_MIN_DIST) / SPEED_RAMP_SPAN));
+		double topSpeed = (ownerRunning || dist >= 9.0) ? CATCHUP_SPEED : CALM_JOG_SPEED;
+		if (ownerRunning && dist >= 5.5) {
+			t = Math.max(t, 0.88);
+		}
+		return WALK_SPEED + (topSpeed - WALK_SPEED) * t;
 	}
 
 	private boolean shouldRepath(CompanionView view, double ox, double oy, double oz, long now) {
