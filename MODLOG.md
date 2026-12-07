@@ -512,3 +512,10 @@
 - **Фаза D (Верификация в живом MC 26.3):**
   - JUnit 5: **72 теста** (+2 блока тестов в `CognitiveBrainTest` для Фаз B и C) — **`BUILD SUCCESSFUL`**.
   - Живой `.\gradlew.bat build runClientGameTest --no-daemon`: **`BUILD SUCCESSFUL` за `2m 23s`** (0 ошибок мода) — подтверждены `CareForOwnerImpulse` (`[Luna] Here, have a bite to recover!`), реальное клиентское `Shift-Shift` приветствие (`GREETED_OWNER`, рост `trust` до `35.5`), укрытие от дождя (`SHELTERED_FROM_RAIN`) и сохранение `trust=35.5` через перезаход в мир.
+
+### Хотфикс #22: Устранение закручивания в воздухе при прыжках (`STEP_UP` / `JUMP_GAP`)
+- **Причина (по видео пользователя `00:24–00:25`):** при перелёте центра целевой клетки в воздухе (до `onGround()`) `MoveControl` получал пройденный центр `(tx, tz)` уже позади Друга и резко крутил корпус на 180° со скоростью `32°/тик`.
+- **Фикс:**
+  - `TravelStepHandler`: добавлен `steerForwardInAir(...)` — в воздухе рядом с точкой приземления (`≤ 0.65–0.75` блока) руление направляется вперёд на следующий шаг маршрута (или по вектору скорости), а не назад в пройденный центр.
+  - `CompanionEntity`: в `MoveControl.rotlerp` скорость поворота в воздухе (`!onGround() && !isInWater()`) ограничена до `8°/тик` (на земле осталась `32°/тик`).
+- **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL`** (72 JUnit 5 теста + полный живой прогон MC 26.3, 0 ошибок мода).

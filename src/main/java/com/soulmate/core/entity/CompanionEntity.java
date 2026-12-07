@@ -88,11 +88,12 @@ public final class CompanionEntity extends PathfinderMob {
 		super(entityType, level);
 		this.setPersistenceRequired();
 		this.getNavigation().setCanFloat(true);
-		// Calm, natural turn rate (32 deg/tick) paired with corner-slowdown in TravelStepHandler
+		// Calm, natural turn rate (32 deg/tick on ground; capped to 8 deg/tick mid-air so jumps never spin)
 		this.moveControl = new MoveControl<>(this) {
 			@Override
 			protected float rotlerp(float current, float target, float maxTurn) {
-				return super.rotlerp(current, target, Math.min(maxTurn, 32.0f));
+				float cap = (!this.mob.onGround() && !this.mob.isInWater()) ? 8.0f : 32.0f;
+				return super.rotlerp(current, target, Math.min(maxTurn, cap));
 			}
 		};
 		// Vanilla LookControl skips head clamping when getNavigation().isDone() is true (which is always true under A*)

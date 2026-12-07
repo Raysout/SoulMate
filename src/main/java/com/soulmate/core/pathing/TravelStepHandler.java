@@ -54,8 +54,8 @@ final class TravelStepHandler {
 
 		switch (step.kind()) {
 			case WALK, DIAGONAL, DROP_DOWN -> executeFlatOrDrop(step, steps, stepIndex, tx, ty, tz, effectiveSpeed);
-			case STEP_UP -> steerStepUp(tx, ty, tz, Math.min(effectiveSpeed, STEP_UP_MAX_SPEED));
-			case JUMP_GAP -> executeJumpGap(tx, ty, tz, Math.min(moveSpeed, MAX_SPEED_MODIFIER));
+			case STEP_UP -> steerStepUp(steps, stepIndex, tx, ty, tz, Math.min(effectiveSpeed, STEP_UP_MAX_SPEED));
+			case JUMP_GAP -> executeJumpGap(steps, stepIndex, tx, ty, tz, Math.min(moveSpeed, MAX_SPEED_MODIFIER));
 			case SWIM -> swimController.executeSwimStep(level, step, steps, stepIndex, effectiveSpeed);
 			case CLIMB -> {
 				double dx = tx - companion.getX();
@@ -135,24 +135,42 @@ final class TravelStepHandler {
 	}
 
 	void steerStepUp(double tx, double ty, double tz, double moveSpeed) {
-		companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
+		steerStepUp(List.of(), 0, tx, ty, tz, moveSpeed);
+	}
+
+	private void steerStepUp(List<MoveStep> steps, int stepIndex, double tx, double ty, double tz, double moveSpeed) {
 		double dx = tx - companion.getX();
 		double dz = tz - companion.getZ();
 		double horizDist = Math.hypot(dx, dz);
+
+		// Never aim MoveControl backward at a passed landing center while still airborne (prevents mid-jump spin)
+		if (!companion.onGround() && horizDist <= 0.65) {
+			steerForwardInAir(steps, stepIndex, tx, ty, tz, moveSpeed * 0.70);
+		} else {
+			companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
+		}
+
 		if (companion.onGround() && companion.getY() < ty - 0.1) {
 			if (horizDist <= 0.98) {
 				companion.getJumpControl().jump();
 			}
-		} else if (!companion.onGround() && companion.getY() >= ty - 0.02 && horizDist > 0.12) {
+		} else if (!companion.onGround() && companion.getY() >= ty - 0.02 && horizDist > 0.18) {
 			nudgeHorizontallyIfStalled(tx, tz, 0.09, 0.14);
 		}
 	}
 
-	private void executeJumpGap(double tx, double ty, double tz, double moveSpeed) {
-		companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
+	private void executeJumpGap(List<MoveStep> steps, int stepIndex, double tx, double ty, double tz, double moveSpeed) {
 		double dx = tx - companion.getX();
 		double dz = tz - companion.getZ();
 		double dist = Math.sqrt(dx * dx + dz * dz);
+
+		// Once airborne near/past the landing block center, steer smoothly toward the next waypoint instead of spinning back
+		if (!companion.onGround() && dist <= 0.75) {
+			steerForwardInAir(steps, stepIndex, tx, ty, tz, moveSpeed * 0.72);
+		} else {
+			companion.getMoveControl().setWantedPosition(tx, ty, tz, moveSpeed);
+		}
+
 		boolean readyNarrow = dist <= 1.85 && dist >= 0.80;
 		boolean readyWide = dist >= 2.20 && dist <= 2.75;
 		if (!jumpTriggered && companion.onGround() && (readyNarrow || readyWide)) {
@@ -164,6 +182,28 @@ final class TravelStepHandler {
 					(dx / dist) * horizBoost,
 					Math.max(companion.getDeltaMovement().y, upBoost),
 					(dz / dist) * horizBoost);
+		}
+	}
+
+	private void steerForwardInAir(
+			List<MoveStep> steps, int stepIndex, double fallbackX, double fallbackY, double fallbackZ, double speed) {
+		if (stepIndex + 1 < steps.size()) {
+			MoveStep next = steps.get(stepIndex + 1);
+			companion.getMoveControl().setWantedPosition(
+					next.x() + 0.5, next.y(), next.z() + 0.5, speed);
+			return;
+		}
+		// Final step: project slightly forward along current velocity so MoveControl never snaps 180 deg backward
+		Vec3 vel = companion.getDeltaMovement();
+		double vh = Math.hypot(vel.x, vel.z);
+		if (vh > 0.04) {
+			companion.getMoveControl().setWantedPosition(
+					companion.getX() + (vel.x / vh) * 0.6,
+					fallbackY,
+					companion.getZ() + (vel.z / vh) * 0.6,
+					speed * 0.6);
+		} else {
+			companion.getMoveControl().setWantedPosition(fallbackX, fallbackY, fallbackZ, speed * 0.5);
 		}
 	}
 
