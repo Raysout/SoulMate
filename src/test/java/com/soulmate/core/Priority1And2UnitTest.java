@@ -5,22 +5,33 @@ import com.mojang.serialization.JsonOps;
 import com.soulmate.SoulMateMod;
 import com.soulmate.ai.bt.composite.PrioritySelectorNode;
 import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
+import com.soulmate.ai.mind.EpisodicMemory;
 import com.soulmate.ai.mind.SpatialMemory;
+import com.soulmate.ai.mind.impulse.DepositToBaseChestImpulse;
+import com.soulmate.ai.mind.impulse.RideVehicleWithOwnerImpulse;
+import com.soulmate.ai.mind.impulse.SleepNearbyImpulse;
 import com.soulmate.api.CompanionView;
 import com.soulmate.api.appearance.VoiceEvent;
-import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.bt.BtContext;
 import com.soulmate.api.bt.BtStatus;
 import com.soulmate.api.bt.BudgetedScanCursor;
 import com.soulmate.api.bt.CompanionSensor;
 import com.soulmate.api.bt.FoodTarget;
+import com.soulmate.api.mind.CompanionStance;
+import com.soulmate.api.mind.MindState;
+import com.soulmate.api.mind.OwnerActivity;
 import com.soulmate.api.mind.PersonalityProfile;
 import com.soulmate.api.mind.PointOfInterest;
+import com.soulmate.api.mind.SpatialMemoryView;
+import com.soulmate.api.mind.WorldSituation;
 import com.soulmate.api.pathing.PathStepStatus;
 import com.soulmate.api.request.ActiveRequest;
 import com.soulmate.api.task.TaskInstance;
 import com.soulmate.api.view.BagControl;
+import com.soulmate.api.view.BodyControl;
+import com.soulmate.api.view.MindControl;
+import com.soulmate.api.view.WorldControl;
 import com.soulmate.config.SoulMateConfig;
 import com.soulmate.core.component.BrainMemoryCodecs;
 import com.soulmate.core.component.InventoryComponent;
@@ -298,6 +309,236 @@ final class Priority1And2UnitTest {
 		assertTrue(takeToolIdx > walkChestIdx, "Expected take_tool AFTER walk_to_chest in " + actionLog);
 		assertTrue(walkOreIdx > takeToolIdx, "Expected walk_to_ore AFTER take_tool in " + actionLog);
 		assertTrue(breakOreIdx > walkOreIdx, "Expected break_ore AFTER walk_to_ore in " + actionLog);
+	}
+
+	@Test
+	void baseChestDepositImpulseTriggersOnlyWhenFullAndWalksPhysically() {
+		DepositToBaseChestImpulse impulse = new DepositToBaseChestImpulse();
+		SpatialMemory spatial = new SpatialMemory();
+		BlockPos3i chestPos = new BlockPos3i(8, 64, 0);
+		spatial.rememberAnchor(PointOfInterest.Kind.CHEST, chestPos, 10L);
+
+		int[] occupied = {10};
+		boolean[] deposited = {false};
+		boolean[] walked = {false};
+
+		StubCompanionView view = new StubCompanionView() {
+			double px = 0.0;
+			@Override public double x() { return px; }
+			@Override public PathStepStatus stepAStarToBlock(int x, int y, int z, double reach, double speed, boolean los, boolean leaves, boolean modify) {
+				walked[0] = true;
+				px = chestPos.x() - 1.0;
+				return PathStepStatus.ARRIVED;
+			}
+			@Override public BagControl bag() {
+				BagControl base = super.bag();
+				return new BagControl() {
+					@Override public boolean equipBestToolFor(int x, int y, int z) { return false; }
+					@Override public int pickupNearbyItems(double radius) { return 0; }
+					@Override public int offerCollectedItemsToOwner(int maxStacks) { return 0; }
+					@Override public int transferMatchingItemsToOwner(String spec, int maxCount) { return 0; }
+					@Override public int itemCount() { return base.itemCount(); }
+					@Override public int edibleCount() { return 4; }
+					@Override public int placeableBlockCount() { return 8; }
+					@Override public boolean tryEatFood() { return false; }
+					@Override public int occupiedSlotCount() { return occupied[0]; }
+					@Override public int depositSurplusToChest(int cx, int cy, int cz) {
+						assertTrue(walked[0], "Must physically walk to chest before depositing");
+						deposited[0] = true;
+						occupied[0] = 4;
+						return 64;
+					}
+				};
+			}
+			@Override public MindControl mind() {
+				return new SimpleMindControl(spatial, WorldSituation.EMPTY);
+			}
+		};
+
+		BtContext ctx = simpleCtx(view, 50L);
+		WorldSituation calm = new WorldSituation(
+				true, 9.0, 1.0f, false, false, OwnerActivity.IDLE, false, false, 15, false, false,
+				Double.MAX_VALUE, Optional.empty(), Optional.empty(), 50L);
+		// Below 80% threshold -> must NOT trigger
+		assertFalse(impulse.evaluate(ctx, calm, MindState.DEFAULT, new EpisodicMemory()).isEligible());
+
+		// >= 21 occupied slots -> eligible & deposits physically
+		occupied[0] = 22;
+		assertTrue(impulse.evaluate(ctx, calm, MindState.DEFAULT, new EpisodicMemory()).isEligible());
+		var node = impulse.createNode(ctx);
+		BtStatus status = node.tick(ctx);
+		assertEquals(BtStatus.SUCCESS, status);
+		assertTrue(deposited[0]);
+	}
+
+	@Test
+	void sleepNearbyAndRideVehicleImpulsesCooperateAndCleanupOnStop() {
+		SleepNearbyImpulse sleepImpulse = new SleepNearbyImpulse();
+		RideVehicleWithOwnerImpulse rideImpulse = new RideVehicleWithOwnerImpulse();
+		SpatialMemory spatial = new SpatialMemory();
+		BlockPos3i bedPos = new BlockPos3i(2, 64, 0);
+		BlockPos3i boatPos = new BlockPos3i(2, 64, 0);
+
+		boolean[] sleeping = {false};
+		boolean[] riding = {false};
+		boolean[] ownerRiding = {true};
+		WorldSituation[] currentSituation = {new WorldSituation(
+				true, 9.0, 1.0f, false, false, OwnerActivity.SLEEPING, false, true, 10, true, false,
+				Double.MAX_VALUE, Optional.empty(), Optional.empty(), 100L)};
+
+		StubCompanionView view = new StubCompanionView() {
+			@Override public BodyControl body() {
+				BodyControl base = super.body();
+				return new BodyControl() {
+					@Override public double x() { return base.x(); }
+					@Override public double y() { return base.y(); }
+					@Override public double eyeY() { return base.eyeY(); }
+					@Override public double z() { return base.z(); }
+					@Override public int blockX() { return base.blockX(); }
+					@Override public int blockY() { return base.blockY(); }
+					@Override public int blockZ() { return base.blockZ(); }
+					@Override public float health() { return base.health(); }
+					@Override public float maxHealth() { return base.maxHealth(); }
+					@Override public boolean isInWater() { return false; }
+					@Override public void lookAt(double x, double y, double z) {}
+					@Override public boolean focusWorldAction(double x, double y, double z) { return true; }
+					@Override public void swingHand() {}
+					@Override public boolean isSleeping() { return sleeping[0]; }
+					@Override public boolean startSleepingAt(int bx, int by, int bz) { sleeping[0] = true; return true; }
+					@Override public void stopSleeping() { sleeping[0] = false; }
+					@Override public boolean isRidingVehicle() { return riding[0]; }
+					@Override public boolean isOwnerRidingVehicle() { return ownerRiding[0]; }
+					@Override public Optional<BlockPos3i> findCoopVehiclePos() { return Optional.of(boatPos); }
+					@Override public boolean mountCoopVehicle() { riding[0] = true; return true; }
+					@Override public void dismountVehicle() { riding[0] = false; }
+				};
+			}
+			@Override public WorldControl world() {
+				WorldControl base = super.world();
+				return new WorldControl() {
+					@Override public boolean canHarvestBlock(int x, int y, int z) { return base.canHarvestBlock(x, y, z); }
+					@Override public float destroyProgressPerTick(int x, int y, int z) { return base.destroyProgressPerTick(x, y, z); }
+					@Override public void showBreakStage(int x, int y, int z, int stage) {}
+					@Override public boolean breakBlockWithDrops(int x, int y, int z) { return false; }
+					@Override public boolean isBlockAirOrReplaceable(int x, int y, int z) { return false; }
+					@Override public boolean hasLineOfSightToBlock(int x, int y, int z, boolean allowThroughLeaves) { return true; }
+					@Override public boolean harvestRipeCropAndReplant(int x, int y, int z) { return false; }
+					@Override public boolean huntWildFoodTarget(int entityId) { return false; }
+					@Override public Optional<BlockPos3i> findNearestFreeBed(int radius) { return Optional.of(bedPos); }
+				};
+			}
+			@Override public MindControl mind() {
+				return new SimpleMindControl(spatial, currentSituation[0]);
+			}
+		};
+
+		BtContext ctx = simpleCtx(view, 100L);
+		// 1. SleepNearbyImpulse sleeps when owner sleeps and wakes onStop
+		assertTrue(sleepImpulse.evaluate(ctx, currentSituation[0], MindState.DEFAULT, new EpisodicMemory()).isEligible());
+		var sleepNode = sleepImpulse.createNode(ctx);
+		assertEquals(BtStatus.RUNNING, sleepNode.tick(ctx));
+		assertTrue(sleeping[0], "Companion should enter sleep on free bed");
+		sleepNode.onStop(ctx);
+		assertFalse(sleeping[0], "Companion must wake cleanly onStop");
+
+		// 2. RideVehicleWithOwnerImpulse boards boat and dismounts when owner exits
+		currentSituation[0] = new WorldSituation(
+				true, 4.0, 1.0f, false, false, OwnerActivity.IDLE, false, false, 15, false, false,
+				Double.MAX_VALUE, Optional.empty(), Optional.empty(), 110L);
+		assertTrue(rideImpulse.evaluate(ctx, currentSituation[0], MindState.DEFAULT, new EpisodicMemory()).isEligible());
+		var rideNode = rideImpulse.createNode(ctx);
+		assertEquals(BtStatus.RUNNING, rideNode.tick(ctx));
+		assertTrue(riding[0], "Companion should board owner's coop boat");
+
+		ownerRiding[0] = false;
+		assertEquals(BtStatus.SUCCESS, rideNode.tick(ctx));
+		assertFalse(riding[0], "Companion must dismount automatically when owner leaves boat");
+	}
+
+	@Test
+	void findFoodUsesRangedHuntWhenNoMeleeWeapon() {
+		BlockPos3i pigPos = new BlockPos3i(9, 64, 0);
+		boolean[] huntedAtRange = {false};
+		boolean[] walkedCloser = {false};
+
+		StubCompanionView view = new StubCompanionView() {
+			boolean pigDead = false;
+			@Override public Optional<FoodTarget> findSafeFoodTarget(double radius) {
+				return pigDead ? Optional.empty() : Optional.of(new FoodTarget(FoodTarget.Kind.WILD_ANIMAL, pigPos, 42));
+			}
+			@Override public Optional<BlockPos3i> findLivingEntityPos(int entityId) {
+				return pigDead ? Optional.empty() : Optional.of(pigPos);
+			}
+			@Override public PathStepStatus stepAStarToBlock(int x, int y, int z, double reach, double speed, boolean los, boolean leaves, boolean modify) {
+				walkedCloser[0] = true;
+				return PathStepStatus.MOVING;
+			}
+			@Override public boolean huntWildFoodTarget(int entityId) {
+				huntedAtRange[0] = true;
+				pigDead = true;
+				return true;
+			}
+			@Override public BagControl bag() {
+				BagControl base = super.bag();
+				return new BagControl() {
+					@Override public boolean equipBestToolFor(int x, int y, int z) { return false; }
+					@Override public int pickupNearbyItems(double radius) { return 0; }
+					@Override public int offerCollectedItemsToOwner(int maxStacks) { return 0; }
+					@Override public int transferMatchingItemsToOwner(String spec, int maxCount) { return 0; }
+					@Override public int itemCount() { return base.itemCount(); }
+					@Override public int edibleCount() { return pigDead ? 2 : 0; }
+					@Override public int placeableBlockCount() { return 0; }
+					@Override public boolean tryEatFood() { return false; }
+					@Override public boolean preferRangedHunting() { return true; }
+				};
+			}
+		};
+
+		TaskInstance task = new TaskInstance(
+				com.soulmate.feature.tasks.FindFoodTask.ID, Map.of("count", "1"), UUID.randomUUID(), 0L);
+		var node = com.soulmate.feature.tasks.FindFoodTask.definition().buildSubtree(task);
+		var runner = new BehaviorTreeRunner(
+				new PrioritySelectorNode(List.of(new PrioritySelectorNode.Entry(com.soulmate.feature.tasks.FindFoodTask.ID, 100, node))),
+				List.of());
+
+		for (long t = 0; t <= 12; t++) {
+			runner.tick(view, t);
+		}
+		assertTrue(huntedAtRange[0], "Companion without melee weapon should shoot pig at 9 blocks via bow");
+		assertFalse(walkedCloser[0], "Companion should not walk into melee range when within 12.5-block bow LOS");
+	}
+
+	private static BtContext simpleCtx(CompanionView view, long gameTime) {
+		var bb = new com.soulmate.ai.bt.engine.Blackboard();
+		return new BtContext() {
+			@Override public CompanionView companion() { return view; }
+			@Override public com.soulmate.api.bt.BtBlackboard blackboard() { return bb; }
+			@Override public long gameTime() { return gameTime; }
+			@Override public long deltaTicks() { return 2L; }
+		};
+	}
+
+	private static final class SimpleMindControl implements MindControl {
+		private final SpatialMemory spatial;
+		private WorldSituation situation;
+		private final EpisodicMemory memory = new EpisodicMemory();
+
+		SimpleMindControl(SpatialMemory spatial, WorldSituation situation) {
+			this.spatial = spatial;
+			this.situation = situation;
+		}
+
+		@Override public WorldSituation situation() { return situation; }
+		@Override public void updateSituation(WorldSituation s) { this.situation = s; }
+		@Override public MindState state() { return MindState.DEFAULT; }
+		@Override public void adjustMood(float delta) {}
+		@Override public void adjustTrust(float delta) {}
+		@Override public void adjustEnergy(float delta) {}
+		@Override public com.soulmate.api.mind.EpisodicMemoryView memory() { return memory; }
+		@Override public void reportUtilityDebug(String summary) {}
+		@Override public void consumeOwnerCrouchGreeting() {}
+		@Override public SpatialMemoryView spatialMemory() { return spatial; }
+		@Override public CompanionStance stance() { return CompanionStance.FOLLOW; }
 	}
 
 	private static class StubCompanionView implements CompanionView {

@@ -68,23 +68,25 @@ public final class BreakBlockNode implements BtNode {
 		}
 
 		// Kernel rule: always turn head & body to face the block before swinging/breaking (never mine behind back)
-		if (!view.focusWorldAction(pos.x() + 0.5, pos.y() + 0.5, pos.z() + 0.5)) {
+		var body = view.body();
+		var world = view.world();
+		if (!body.focusWorldAction(pos.x() + 0.5, pos.y() + 0.5, pos.z() + 0.5)) {
 			return BtStatus.RUNNING;
 		}
-		view.swingHand();
+		body.swingHand();
 
 		// Delta-time safe under throttled BT runner ticks
 		progress += perTick * ctx.deltaTicks();
 		if (progress >= 1.0f) {
-			view.showBreakStage(pos.x(), pos.y(), pos.z(), -1);
-			boolean broken = view.breakBlockWithDrops(pos.x(), pos.y(), pos.z());
+			world.showBreakStage(pos.x(), pos.y(), pos.z(), -1);
+			boolean broken = world.breakBlockWithDrops(pos.x(), pos.y(), pos.z());
 			activePos = null;
 			progress = 0.0f;
 			return broken ? BtStatus.SUCCESS : BtStatus.FAILURE;
 		}
 
 		int stage = Math.min(9, Math.max(0, (int) (progress * 10.0f)));
-		view.showBreakStage(pos.x(), pos.y(), pos.z(), stage);
+		world.showBreakStage(pos.x(), pos.y(), pos.z(), stage);
 		return BtStatus.RUNNING;
 	}
 

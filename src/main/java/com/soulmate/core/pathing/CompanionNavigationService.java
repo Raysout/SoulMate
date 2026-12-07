@@ -26,7 +26,6 @@ public final class CompanionNavigationService {
 	// while the 1.5ms nanosecond ceiling guarantees zero TPS drops on weak CPUs.
 	private static final int INITIAL_BURST_NODES = 512;
 	private static final int NODES_PER_SERVER_TICK = 256;
-	private static final long MAX_PLAN_NANOS_PER_TICK = 1_500_000L;
 
 	private final CompanionEntity companion;
 	private final ScaffoldTracker scaffolds = new ScaffoldTracker();

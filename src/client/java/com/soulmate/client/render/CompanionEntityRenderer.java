@@ -76,6 +76,7 @@ public final class CompanionEntityRenderer
 		state.swimAmount = entity.getSwimAmount(partialTick);
 		state.isVisuallySwimming = entity.isVisuallySwimming();
 		state.isInWater = entity.isInWater();
+		state.isPassenger = entity.isPassenger();
 		WildfireGenderBridge.prepareRenderState(entity, state, partialTick);
 	}
 

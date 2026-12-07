@@ -74,7 +74,7 @@ public final class FindFoodTask {
 			this.targetCount = targetCount;
 			this.moveToTarget = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 2.8, 1.15, 120L, true, true);
 			this.moveToDrop = new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 1.4, 1.15, 120L, false, true);
-			this.collectFoodDrops = new CollectDropsNode(6.0, "food", 1.15, 45L);
+			this.collectFoodDrops = new CollectDropsNode(14.0, "food", 1.15, 100L);
 			this.deliverStep = new SequenceNode(List.of(
 					new ReturnToOwnerNode(2.8, 1.15, 180L),
 					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "food", "Finished gathering food")
@@ -141,6 +141,31 @@ public final class FindFoodTask {
 				}
 				activeTarget = new FoodTarget(FoodTarget.Kind.WILD_ANIMAL, livePos.get(), activeTarget.entityId());
 				ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, livePos.get());
+			}
+
+			// Ranged bow/crossbow hunting when lacking any melee weapon: shoot as soon as within 12.5 blocks with LOS
+			if (activeTarget.kind() == FoodTarget.Kind.WILD_ANIMAL && view.bag().preferRangedHunting()) {
+				double distSq = activeTarget.pos().distanceSqTo(view.body().x(), view.body().eyeY(), view.body().z());
+				if (distSq <= 12.5 * 12.5
+						&& view.world().hasLineOfSightToBlock(
+								activeTarget.pos().x(), activeTarget.pos().y(), activeTarget.pos().z(), true)) {
+					if (view.world().huntWildFoodTarget(activeTarget.entityId())) {
+						lastHuntStrikeTick = now;
+					}
+					Optional<BlockPos3i> stillAlive = targetLiveTracked
+							? view.findLivingEntityPos(activeTarget.entityId())
+							: Optional.empty();
+					if (stillAlive.isEmpty()) {
+						ctx.blackboard().remove(CompanionMemoryKeys.TASK_TARGET_POS);
+						activeTarget = null;
+						targetLiveTracked = false;
+						collectingDrops = true;
+					} else {
+						activeTarget = new FoodTarget(FoodTarget.Kind.WILD_ANIMAL, stillAlive.get(), activeTarget.entityId());
+						ctx.blackboard().set(CompanionMemoryKeys.TASK_TARGET_POS, stillAlive.get());
+					}
+					return BtStatus.RUNNING;
+				}
 			}
 
 			MoveToPosNode activeMover = activeTarget.kind() == FoodTarget.Kind.DROPPED_ITEM ? moveToDrop : moveToTarget;
@@ -212,7 +237,7 @@ public final class FindFoodTask {
 			moveToDrop.onStop(ctx);
 			collectFoodDrops.onStop(ctx);
 			deliverStep.onStop(ctx);
-			ctx.companion().stopNavigation();
+			ctx.companion().motor().stop();
 		}
 
 		@Override

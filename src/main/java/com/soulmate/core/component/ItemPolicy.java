@@ -11,8 +11,11 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.item.equipment.Equippable;
 import net.minecraft.world.level.block.Block;
@@ -87,6 +90,21 @@ public final class ItemPolicy {
 
 	public static boolean isEquipmentOrTool(ItemStack stack) {
 		return stack != null && !stack.isEmpty() && stack.isDamageableItem() && !isEdible(stack);
+	}
+
+	public static boolean isRangedWeapon(ItemStack stack) {
+		return stack != null && !stack.isEmpty()
+				&& (stack.getItem() instanceof BowItem || stack.getItem() instanceof CrossbowItem);
+	}
+
+	public static boolean isArrow(ItemStack stack) {
+		return stack != null && !stack.isEmpty() && stack.is(ItemTags.ARROWS);
+	}
+
+	public static boolean isEssentialGear(ItemStack stack) {
+		return stack != null && !stack.isEmpty()
+				&& (isEquipmentOrTool(stack) || isRangedWeapon(stack) || isArrow(stack)
+						|| stack.is(Items.SHIELD) || stack.is(Items.TORCH));
 	}
 
 	public static boolean isDisposableBuildingBlock(ItemStack stack) {

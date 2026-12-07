@@ -10,6 +10,7 @@ import com.soulmate.api.mind.PointOfInterest;
 import com.soulmate.core.component.InventoryComponent;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.state.WorldCompanionManager;
+import com.soulmate.feature.tasks.FindFoodTask;
 import com.soulmate.feature.tasks.MineBlocksTask;
 import com.soulmate.network.IssueTaskC2SPayload;
 import com.soulmate.network.SetStanceC2SPayload;
@@ -24,8 +25,10 @@ import net.minecraft.world.Container;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.zombie.Zombie;
+import net.minecraft.world.entity.vehicle.boat.Boat;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -332,8 +335,11 @@ final class BrainV2AndCombatScenarios {
 			SoulMateMod.LOGGER.info("[BrainV2_3GameTest] Physical Mini-GOAP chest walk & iron_ore harvest verified");
 		});
 
-		// === NEW LIVE 3D COMBAT SCENARIO: Real Zombie melee kill + Swelling Creeper shield-retreat ===
+		// === NEW LIVE 3D COMBAT SCENARIO: Real Zombie melee kill + Bow Ranged Shot + Swelling Creeper shield-retreat ===
 		runLiveCombatScenario(context, singleplayer);
+
+		// === NEW LIVE BASE & TRANSPORT ROUTINES: Auto-Unload Full Backpack to Base Chest + Coop Boat Boarding ===
+		runBaseDepositAndBoatScenario(context, singleplayer, goapPositions[1]);
 
 		// Finalize stance + custom personality & capture reload persistence snapshot
 		PersonalityProfile customPersonality = new PersonalityProfile(1.25f, 1.30f, 0.85f, 1.10f, 1.15f);
@@ -451,6 +457,236 @@ final class BrainV2AndCombatScenarios {
 					"[CombatGameTest] Live Creeper shield-retreat & survival verified: hp={}/{}, note={}",
 					companion.getHealth(), companion.getMaxHealth(),
 					companion.navigationService().lastTacticalNote());
+		});
+
+		// Part C: Live Bow Ranged Combat (companion carries BOW + ARROWs and shoots a mid-range Zombie!)
+		Zombie[] rangedZombie = new Zombie[1];
+		boolean[] observedBowShot = new boolean[1];
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = firstPlayer(server);
+			ServerLevel level = player.level();
+			CompanionEntity companion = WorldCompanionManager.get(server)
+					.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+			int px = player.getBlockX();
+			int pz = player.getBlockZ();
+			int surfY = player.getBlockY();
+			for (int dx = -6; dx <= 7; dx++) {
+				for (int dz = -4; dz <= 4; dz++) {
+					level.setBlockAndUpdate(new BlockPos(px + dx, surfY - 1, pz + dz), Blocks.GRASS_BLOCK.defaultBlockState());
+					for (int dy = 0; dy <= 3; dy++) {
+						level.setBlockAndUpdate(new BlockPos(px + dx, surfY + dy, pz + dz), Blocks.AIR.defaultBlockState());
+					}
+				}
+			}
+			player.setHealth(player.getMaxHealth());
+			companion.setHealth(companion.getMaxHealth());
+			companion.inventory().addItem(new ItemStack(Items.BOW, 1));
+			companion.inventory().addItem(new ItemStack(Items.ARROW, 12));
+			companion.navigationService().clear();
+			companion.teleportTo(px - 4.0 + 0.5, surfY + 0.1, pz + 0.5);
+
+			Zombie zombie = EntityTypes.ZOMBIE.create(level, EntitySpawnReason.COMMAND);
+			assertTrue(zombie != null, "Failed to spawn ranged test Zombie");
+			zombie.setPos(px + 5.0 + 0.5, surfY + 0.1, pz + 0.5);
+			zombie.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.LEATHER_HELMET));
+			zombie.setNoAi(true);
+			zombie.setTarget(player);
+			level.addFreshEntity(zombie);
+			rangedZombie[0] = zombie;
+		});
+
+		singleplayer.getServer().waitFor(server -> {
+			ServerPlayer player = firstPlayer(server);
+			if (player == null) {
+				return false;
+			}
+			CompanionEntity companion = WorldCompanionManager.get(server)
+					.findLoadedCompanion(server, player.getUUID()).orElse(null);
+			if (companion == null) {
+				return false;
+			}
+			if ("ranged_bow_shot".equals(companion.navigationService().lastTacticalNote())) {
+				observedBowShot[0] = true;
+			}
+			return observedBowShot[0] && rangedZombie[0] != null && rangedZombie[0].getHealth() < rangedZombie[0].getMaxHealth();
+		}, 140);
+
+		singleplayer.getServer().runOnServer(server -> {
+			if (rangedZombie[0] != null && rangedZombie[0].isAlive()) {
+				rangedZombie[0].discard();
+			}
+			SoulMateMod.LOGGER.info("[CombatGameTest] Live Bow ranged kiting & arrow hit verified");
+		});
+
+		// Part D: Live Bow Hunting of Passive Mob during FindFoodTask when companion has NO melee weapon!
+		Pig[] huntPig = new Pig[1];
+		boolean[] observedBowHunt = new boolean[1];
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = firstPlayer(server);
+			ServerLevel level = player.level();
+			CompanionEntity companion = WorldCompanionManager.get(server)
+					.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+			int px = player.getBlockX();
+			int pz = player.getBlockZ();
+			int surfY = player.getBlockY();
+			// Strip all melee weapons so companion ONLY has Bow + Arrows (keep owner in line of fire to verify friendly-fire sidestep!)
+			player.setHealth(player.getMaxHealth());
+			companion.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+			companion.inventory().loadFromList(List.of());
+			companion.inventory().addItem(new ItemStack(Items.BOW, 1));
+			companion.inventory().addItem(new ItemStack(Items.ARROW, 12));
+			companion.navigationService().clear();
+			companion.teleportTo(px - 3.0 + 0.5, surfY + 0.1, pz + 0.5);
+
+			Pig pig = EntityTypes.PIG.create(level, EntitySpawnReason.COMMAND);
+			assertTrue(pig != null, "Failed to spawn test Pig for bow hunting");
+			pig.setPos(px + 5.0 + 0.5, surfY + 0.1, pz + 0.5);
+			pig.setHealth(4.0f);
+			pig.setNoAi(true);
+			level.addFreshEntity(pig);
+			huntPig[0] = pig;
+		});
+
+		context.runOnClient(mc -> ClientPlayNetworking.send(new IssueTaskC2SPayload(
+				SoulMateNetworking.PROTOCOL_VERSION,
+				FindFoodTask.ID,
+				Map.of("count", "1"))));
+
+		singleplayer.getServer().waitFor(server -> {
+			ServerPlayer player = firstPlayer(server);
+			if (player == null) {
+				return false;
+			}
+			CompanionEntity companion = WorldCompanionManager.get(server)
+					.findLoadedCompanion(server, player.getUUID()).orElse(null);
+			if (companion == null) {
+				return false;
+			}
+			if ("ranged_hunt_shot".equals(companion.navigationService().lastTacticalNote())) {
+				observedBowHunt[0] = true;
+			}
+			return observedBowHunt[0] && huntPig[0] != null && !huntPig[0].isAlive();
+		}, 180);
+
+		// Cancel FindFood cleanly once bow hunt kill is verified so subsequent scenarios start clean
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = firstPlayer(server);
+			CompanionEntity companion = WorldCompanionManager.get(server)
+					.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+			companion.cancelOrders(player);
+			companion.navigationService().clear();
+			assertTrue(player.isAlive() && player.getHealth() >= player.getMaxHealth(),
+					"Friendly-fire check failed: owner must NOT be hit by companion's bow! hp=" + player.getHealth());
+			assertTrue(observedBowHunt[0], "Companion without melee weapon must hunt wild pig using Bow (ranged_hunt_shot)");
+			SoulMateMod.LOGGER.info("[CombatGameTest] Live Bow-only FindFood hunting + friendly-fire sidestep verified (ownerHp={}/{})",
+					player.getHealth(), player.getMaxHealth());
+		});
+	}
+
+	private static void runBaseDepositAndBoatScenario(
+			ClientGameTestContext context, TestSingleplayerContext singleplayer, BlockPos baseChestPos) {
+		// 1. Auto-unload full backpack (>= 21 occupied slots) to remembered base chest while preserving gear & food reserve
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = firstPlayer(server);
+			ServerLevel level = player.level();
+			CompanionEntity companion = WorldCompanionManager.get(server)
+					.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+			player.setHealth(player.getMaxHealth());
+			companion.navigationService().clear();
+			companion.teleportTo(baseChestPos.getX() - 4.5, baseChestPos.getY() + 0.1, baseChestPos.getZ() + 0.5);
+			player.teleportTo(baseChestPos.getX() - 4.5, baseChestPos.getY() + 0.1, baseChestPos.getZ() - 2.5);
+			level.setBlockAndUpdate(baseChestPos, Blocks.CHEST.defaultBlockState());
+			companion.brain().spatialMemory().rememberAnchor(
+					PointOfInterest.Kind.CHEST,
+					new BlockPos3i(baseChestPos.getX(), baseChestPos.getY(), baseChestPos.getZ()),
+					level.getGameTime());
+
+			// Fill 22 slots with surplus sticks + keep food reserve (6 cooked beef -> must keep >= 4!)
+			companion.inventory().loadFromList(List.of());
+			companion.inventory().setSlot(0, new ItemStack(Items.COOKED_BEEF, 6));
+			companion.inventory().setSlot(1, new ItemStack(Items.IRON_SWORD, 1));
+			for (int slot = 2; slot < 23; slot++) {
+				companion.inventory().setSlot(slot, new ItemStack(Items.STICK, 8));
+			}
+		});
+
+		singleplayer.getServer().waitFor(server -> {
+			ServerPlayer player = firstPlayer(server);
+			if (player == null) {
+				return false;
+			}
+			CompanionEntity companion = WorldCompanionManager.get(server)
+					.findLoadedCompanion(server, player.getUUID()).orElse(null);
+			return companion != null && companion.inventory().occupiedSlotCount() < 10;
+		}, 180);
+
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = firstPlayer(server);
+			ServerLevel level = player.level();
+			CompanionEntity companion = WorldCompanionManager.get(server)
+					.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+			int chestSticks = 0;
+			if (level.getBlockEntity(baseChestPos) instanceof Container chest) {
+				for (int i = 0; i < chest.getContainerSize(); i++) {
+					if (chest.getItem(i).is(Items.STICK)) {
+						chestSticks += chest.getItem(i).getCount();
+					}
+				}
+			}
+			int keptBeef = companion.inventory().snapshotItemCounts().getOrDefault("minecraft:cooked_beef", 0);
+			assertTrue(chestSticks >= 100, "Expected surplus sticks deposited into base chest, got " + chestSticks);
+			assertTrue(keptBeef >= InventoryComponent.RESERVE_EDIBLE_ITEMS,
+					"Companion must preserve edible reserve (>= 4), kept " + keptBeef);
+			SoulMateMod.LOGGER.info(
+					"[BaseRoutineGameTest] Autonomous base-chest unload verified: chestSticks={}, keptBeef={}, occupiedSlots={}",
+					chestSticks, keptBeef, companion.inventory().occupiedSlotCount());
+		});
+
+		// 2. Cooperative Boat boarding & auto-dismount
+		Boat[] testBoat = new Boat[1];
+		singleplayer.getServer().runOnServer(server -> {
+			ServerPlayer player = firstPlayer(server);
+			ServerLevel level = player.level();
+			CompanionEntity companion = WorldCompanionManager.get(server)
+					.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+			Boat boat = EntityTypes.OAK_BOAT.create(level, EntitySpawnReason.COMMAND);
+			assertTrue(boat != null, "Failed to spawn test Oak Boat");
+			boat.setPos(player.getX() + 2.0, player.getY(), player.getZ());
+			level.addFreshEntity(boat);
+			player.startRiding(boat);
+			companion.navigationService().clear();
+			companion.teleportTo(boat.getX() - 2.5, boat.getY(), boat.getZ());
+			testBoat[0] = boat;
+		});
+
+		singleplayer.getServer().waitFor(server -> {
+			ServerPlayer player = firstPlayer(server);
+			if (player == null) {
+				return false;
+			}
+			CompanionEntity companion = WorldCompanionManager.get(server)
+					.findLoadedCompanion(server, player.getUUID()).orElse(null);
+			return companion != null && testBoat[0] != null && companion.getVehicle() == testBoat[0];
+		}, 120);
+
+		// Owner dismounts -> companion must automatically dismount too!
+		singleplayer.getServer().runOnServer(server -> firstPlayer(server).stopRiding());
+
+		singleplayer.getServer().waitFor(server -> {
+			ServerPlayer player = firstPlayer(server);
+			if (player == null) {
+				return false;
+			}
+			CompanionEntity companion = WorldCompanionManager.get(server)
+					.findLoadedCompanion(server, player.getUUID()).orElse(null);
+			return companion != null && !companion.isPassenger();
+		}, 60);
+
+		singleplayer.getServer().runOnServer(server -> {
+			if (testBoat[0] != null && testBoat[0].isAlive()) {
+				testBoat[0].discard();
+			}
+			SoulMateMod.LOGGER.info("[VehicleGameTest] Cooperative Boat boarding & auto-dismount verified");
 		});
 	}
 }

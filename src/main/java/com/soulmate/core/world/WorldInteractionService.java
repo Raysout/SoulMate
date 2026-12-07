@@ -24,6 +24,9 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.RangedAttackMob;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
+import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.SwingAnimation;
@@ -162,11 +165,25 @@ public final class WorldInteractionService {
 		if (!(target instanceof Animal animal) || !WorldPerceptionService.isSafeWildFoodAnimal(level, animal)) {
 			return false;
 		}
-		if (entity.distanceToSqr(animal) > 11.56) {
+		long now = level.getGameTime();
+		double distSq = entity.distanceToSqr(animal);
+
+		// When carrying NO melee weapon but holding a Bow/Crossbow + arrows, hunt passive animals cleanly at range!
+		if (!entity.inventory().hasMeleeWeapon(entity)
+				&& entity.inventory().hasRangedWeaponAndArrows(entity)
+				&& distSq <= RANGED_MAX_ENGAGE_SQ
+				&& entity.hasLineOfSight(animal)) {
+			if (!isOwnerInLineOfFire(entity, level, animal)) {
+				entity.navigationService().clear();
+				entity.getNavigation().stop();
+			}
+			return fireRangedArrowAt(entity, level, animal, now, "ranged_hunt_shot");
+		}
+
+		if (distSq > 11.56) {
 			return false;
 		}
 		entity.inventory().equipBestWeapon(entity);
-		long now = level.getGameTime();
 		if (!entity.brain().gaze().focusAndAim(animal.getX(), animal.getEyeY(), animal.getZ(), 8L, now)) {
 			return false;
 		}
@@ -229,8 +246,15 @@ public final class WorldInteractionService {
 			return true;
 		}
 
-		entity.inventory().equipBestWeapon(entity);
 		double distSq = entity.distanceToSqr(primary);
+		// Ranged Bow/Crossbow combat: prefer ranged kiting against Creepers, Ranged mobs, or mid-range hostiles
+		// whenever carrying a bow/crossbow + arrows with clear line of sight (switches to melee sword if closed in < 3.5b).
+		if (shouldUseRangedCombat(entity, primary, distSq)) {
+			performRangedCombat(entity, level, primary, distSq, now);
+			return true;
+		}
+
+		entity.inventory().equipBestWeapon(entity);
 		if (distSq <= 10.24) {
 			if (entity.isUsingItem()) {
 				entity.stopUsingItem();
@@ -290,6 +314,151 @@ public final class WorldInteractionService {
 			}
 		}
 		return true;
+	}
+
+	private static final long RANGED_SHOT_COOLDOWN_TICKS = 22L;
+	private static final double RANGED_MIN_MELEE_SWITCH_SQ = 3.5 * 3.5;
+	private static final double RANGED_IDEAL_MIN_SQ = 7.0 * 7.0;
+	private static final double RANGED_IDEAL_MAX_SQ = 13.5 * 13.5;
+	private static final double RANGED_MAX_ENGAGE_SQ = 16.0 * 16.0;
+
+	private static boolean shouldUseRangedCombat(CompanionEntity entity, Mob primary, double distSq) {
+		if (distSq > RANGED_MAX_ENGAGE_SQ || !entity.inventory().hasRangedWeaponAndArrows(entity)) {
+			return false;
+		}
+		boolean hasMelee = entity.inventory().hasMeleeWeapon(entity);
+		if (!hasMelee) {
+			// No melee weapon at all: always prefer bow/crossbow over bare fists whenever LOS is clear!
+			return entity.hasLineOfSight(primary);
+		}
+		boolean preferRanged = primary instanceof Creeper
+				|| primary instanceof RangedAttackMob
+				|| distSq > 16.0;
+		if (!preferRanged) {
+			return false;
+		}
+		if (!(primary instanceof Creeper) && distSq < RANGED_MIN_MELEE_SWITCH_SQ) {
+			return false;
+		}
+		return entity.hasLineOfSight(primary);
+	}
+
+	private static void performRangedCombat(
+			CompanionEntity entity, ServerLevel level, Mob target, double distSq, long now) {
+		if (entity.isUsingItem()) {
+			entity.stopUsingItem();
+		}
+		entity.inventory().equipRangedWeapon(entity);
+
+		// Maintain optimal 7..13.5 block kiting band using safe 3D A*
+		if (distSq < RANGED_IDEAL_MIN_SQ) {
+			retreatFromThreatSafe(entity, level, target, 5.0);
+		} else if (distSq > RANGED_IDEAL_MAX_SQ) {
+			entity.navigationService().stepNavigateToGoal(
+					level,
+					AStarPathfinder.Goal.near(target.getBlockX(), target.getBlockY(), target.getBlockZ(), 9.0),
+					1.15,
+					false);
+		} else {
+			entity.navigationService().clear();
+		}
+
+		fireRangedArrowAt(entity, level, target, now, "ranged_bow_shot");
+	}
+
+	private static boolean fireRangedArrowAt(
+			CompanionEntity entity, ServerLevel level, Mob target, long now, String tacticalNote) {
+		if (entity.isUsingItem()) {
+			entity.stopUsingItem();
+		}
+		if (!entity.inventory().equipRangedWeapon(entity)) {
+			return false;
+		}
+		// Friendly-fire safety: never shoot an arrow through the owner! Sidestep laterally for a clean shot line.
+		if (isOwnerInLineOfFire(entity, level, target)) {
+			sidestepForCleanShot(entity, level, target);
+			return false;
+		}
+		boolean aimed = entity.brain().gaze().focusAndAim(
+				target.getX(), target.getY(0.5), target.getZ(), 8L, now);
+		if (!aimed) {
+			return false;
+		}
+		long lastShot = entity.brain().lastRangedShotTick();
+		if (lastShot != Long.MIN_VALUE && now - lastShot < RANGED_SHOT_COOLDOWN_TICKS) {
+			return false;
+		}
+
+		ItemStack bow = entity.getMainHandItem();
+		ItemStack arrowStack = entity.inventory().consumeOneArrow(entity);
+		if (arrowStack.isEmpty()) {
+			return false;
+		}
+		AbstractArrow arrow = ProjectileUtil.getMobArrow(entity, arrowStack, 1.0f, bow);
+		double dx = target.getX() - entity.getX();
+		double dz = target.getZ() - entity.getZ();
+		double horiz = Math.hypot(dx, dz);
+		float velocity = bow.getItem() instanceof CrossbowItem ? 1.8f : 1.6f;
+		// Exact ballistic gravity compensation (Minecraft arrow gravity g = 0.05 b/tick^2 -> drop = 0.5 * g * t^2)
+		// Hits both tall mobs (Zombies) and short animals (Pigs/Chickens) dead-center without overshooting!
+		double flightTicks = horiz / velocity;
+		double gravityComp = 0.025 * flightTicks * flightTicks;
+		double targetCenterY = target.getY() + target.getBbHeight() * 0.5;
+		double dy = (targetCenterY - arrow.getY()) + gravityComp;
+		arrow.shoot(dx, dy, dz, velocity, 1.0f);
+		level.addFreshEntity(arrow);
+
+		entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
+		level.playSound(null, entity.blockPosition(), SoundEvents.ARROW_SHOOT, SoundSource.NEUTRAL, 0.8f, 1.0f);
+		if (bow.isDamageableItem()) {
+			bow.hurtAndBreak(1, entity, EquipmentSlot.MAINHAND);
+		}
+		entity.brain().markRangedShotTick(now);
+		entity.navigationService().setLastTacticalNote(tacticalNote);
+		return true;
+	}
+
+	private static boolean isOwnerInLineOfFire(CompanionEntity entity, ServerLevel level, Mob target) {
+		if (entity.ownerUuid() == null) {
+			return false;
+		}
+		ServerPlayer owner = level.getServer().getPlayerList().getPlayer(entity.ownerUuid());
+		if (owner == null || owner.level() != level || !owner.isAlive() || owner.isSpectator()) {
+			return false;
+		}
+		var start = entity.getEyePosition();
+		var end = target.getBoundingBox().getCenter();
+		return owner.getBoundingBox().inflate(0.65).clip(start, end).isPresent();
+	}
+
+	private static void sidestepForCleanShot(CompanionEntity entity, ServerLevel level, Mob target) {
+		if (entity.navigationService().isActive()) {
+			return;
+		}
+		double dx = target.getX() - entity.getX();
+		double dz = target.getZ() - entity.getZ();
+		double horiz = Math.hypot(dx, dz);
+		if (horiz < 1e-3) {
+			return;
+		}
+		// Perpendicular unit vector (-dz/h, dx/h): try left, then right for a clear firing lane
+		double px = -dz / horiz;
+		double pz = dx / horiz;
+		int baseY = entity.getBlockY();
+		for (double sign : new double[]{1.0, -1.0}) {
+			int tx = Mth.floor(entity.getX() + px * sign * 2.2);
+			int tz = Mth.floor(entity.getZ() + pz * sign * 2.2);
+			Optional<BlockPos3i> cell = findSafeCombatCell(level, tx, baseY, tz);
+			if (cell.isPresent()) {
+				entity.navigationService().stepNavigateToGoal(
+						level,
+						AStarPathfinder.Goal.near(cell.get().x(), cell.get().y(), cell.get().z(), 0.85),
+						1.18,
+						false);
+				entity.navigationService().setLastTacticalNote("bow_sidestep_friendly_fire");
+				return;
+			}
+		}
 	}
 
 	private static final double[] RETREAT_ANGLE_OFFSETS = {0.0, 0.55, -0.55, 1.10, -1.10};

@@ -36,7 +36,6 @@ import java.util.Objects;
  * Motor/Locomotion (20 Hz 3D A* + Swimming), and Priority-Layered Gaze (Look-Before-Act).
  */
 public final class CompanionBrain {
-	private static final int PASSIVE_PICKUP_INTERVAL_TICKS = 4;
 	private static final double PASSIVE_PICKUP_RADIUS = 1.5;
 
 	private final CompanionEntity companion;
@@ -55,6 +54,7 @@ public final class CompanionBrain {
 	private List<CompanionMechanic> mechanics;
 	private final Map<Identifier, Long> mechanicLastTick = new HashMap<>();
 	private long lastPassivePickupTick = -1L;
+	private long lastRangedShotTick = Long.MIN_VALUE;
 
 	public CompanionBrain(CompanionEntity companion) {
 		this.companion = companion;
@@ -81,6 +81,14 @@ public final class CompanionBrain {
 
 	public SpatialMemory spatialMemory() {
 		return spatialMemory;
+	}
+
+	public long lastRangedShotTick() {
+		return lastRangedShotTick;
+	}
+
+	public void markRangedShotTick(long gameTime) {
+		this.lastRangedShotTick = gameTime;
 	}
 
 	public WorldSituationSampler.SamplerCache samplerCache() {

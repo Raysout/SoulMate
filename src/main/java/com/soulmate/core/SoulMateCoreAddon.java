@@ -10,9 +10,12 @@ import com.soulmate.ai.mind.impulse.AmbientIdleImpulse;
 import com.soulmate.ai.mind.impulse.CareForOwnerImpulse;
 import com.soulmate.ai.mind.impulse.CompanionFollowImpulse;
 import com.soulmate.ai.mind.impulse.CuriosityImpulse;
+import com.soulmate.ai.mind.impulse.DepositToBaseChestImpulse;
 import com.soulmate.ai.mind.impulse.EatWhenHungryImpulse;
 import com.soulmate.ai.mind.impulse.ProtectOwnerImpulse;
+import com.soulmate.ai.mind.impulse.RideVehicleWithOwnerImpulse;
 import com.soulmate.ai.mind.impulse.ShelterImpulse;
+import com.soulmate.ai.mind.impulse.SleepNearbyImpulse;
 import com.soulmate.ai.mind.impulse.SocialGreetingImpulse;
 import com.soulmate.ai.mind.impulse.StayNearAnchorImpulse;
 import com.soulmate.ai.pathing.rules.DoorAndGateRule;
@@ -84,8 +87,11 @@ public final class SoulMateCoreAddon implements SoulMateAddon {
 		// Core autonomous utility impulses (add new habits, reactions, or social behaviors here without editing the core)
 		registries.registerUtilityImpulse(new ProtectOwnerImpulse());
 		registries.registerUtilityImpulse(new EatWhenHungryImpulse());
+		registries.registerUtilityImpulse(new SleepNearbyImpulse());
+		registries.registerUtilityImpulse(new RideVehicleWithOwnerImpulse());
 		registries.registerUtilityImpulse(new SocialGreetingImpulse());
 		registries.registerUtilityImpulse(new CareForOwnerImpulse());
+		registries.registerUtilityImpulse(new DepositToBaseChestImpulse());
 		registries.registerUtilityImpulse(new ShelterImpulse());
 		registries.registerUtilityImpulse(new CuriosityImpulse());
 		registries.registerUtilityImpulse(new CompanionFollowImpulse());

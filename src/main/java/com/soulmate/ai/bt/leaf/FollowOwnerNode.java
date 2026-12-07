@@ -17,7 +17,6 @@ public final class FollowOwnerNode implements BtNode {
 	private static final double START_FOLLOW_RUNNING_DIST_SQ = 3.5 * 3.5;
 	private static final double STOP_FOLLOW_DIST_SQ = 2.8 * 2.8;
 	private static final double SPRINT_FOLLOW_DIST_SQ = 12.5 * 12.5;
-	private static final double TELEPORT_DIST_SQ = 28.0 * 28.0;
 	private static final double STUCK_TELEPORT_DIST_SQ = 12.0 * 12.0;
 	private static final double REPATH_MOVE_SQ = 1.4 * 1.4;
 	private static final long REPATH_INTERVAL_TICKS = 6L;
@@ -44,35 +43,38 @@ public final class FollowOwnerNode implements BtNode {
 		CompanionView view = ctx.companion();
 		long now = ctx.gameTime();
 
+		var body = view.body();
+		var motor = view.motor();
+		var social = view.social();
 		if (view.mind().stance() == CompanionStance.STAY) {
 			if (following || noticedFarGameTime != Long.MIN_VALUE) {
 				resetState();
-				view.stopNavigation();
+				motor.stop();
 			}
 			return BtStatus.FAILURE;
 		}
 
 		boolean ownerPresent = ctx.blackboard()
 				.get(CompanionMemoryKeys.OWNER_PRESENT, now)
-				.orElse(view.isOwnerOnline() && view.isOwnerInSameDimension());
+				.orElse(social.isOwnerOnline() && social.isOwnerInSameDimension());
 		if (!ownerPresent) {
 			return BtStatus.FAILURE;
 		}
 
 		double distSq = ctx.blackboard()
 				.get(CompanionMemoryKeys.OWNER_DISTANCE_SQ, now)
-				.orElse(view.distanceToOwnerSq());
+				.orElse(social.distanceToOwnerSq());
 
 		double teleportDist = SoulMateConfig.current().teleportFallbackDistance();
 		if (distSq > teleportDist * teleportDist) {
 			resetState();
-			view.stopNavigation();
-			return view.teleportNearOwner() ? BtStatus.SUCCESS : BtStatus.FAILURE;
+			motor.stop();
+			return motor.teleportNearOwner() ? BtStatus.SUCCESS : BtStatus.FAILURE;
 		}
 
 		// Never stop floating in water or stranded on own scaffold while owner is standing on dry land
 		boolean shouldExitWaterOrScaffold = view.isStandingOnOwnScaffold()
-				|| (view.isInWater() && !view.isOwnerInWater());
+				|| (body.isInWater() && !social.isOwnerInWater());
 		boolean ownerRunning = view.isOwnerRunning();
 		double startThresholdSq = ownerRunning ? START_FOLLOW_RUNNING_DIST_SQ : START_FOLLOW_DIST_SQ;
 		double thresholdSq = shouldExitWaterOrScaffold
@@ -83,25 +85,25 @@ public final class FollowOwnerNode implements BtNode {
 			if (!following && !ownerRunning && !view.isStandingOnOwnScaffold() && distSq < SPRINT_FOLLOW_DIST_SQ) {
 				if (noticedFarGameTime == Long.MIN_VALUE) {
 					noticedFarGameTime = now;
-					view.lookAt(view.ownerX(), view.ownerEyeY(), view.ownerZ());
+					body.lookAt(social.ownerX(), social.ownerEyeY(), social.ownerZ());
 					return BtStatus.RUNNING;
 				}
 				if (now - noticedFarGameTime < START_REACTION_TICKS) {
-					view.lookAt(view.ownerX(), view.ownerEyeY(), view.ownerZ());
+					body.lookAt(social.ownerX(), social.ownerEyeY(), social.ownerZ());
 					return BtStatus.RUNNING;
 				}
 			}
 			following = true;
-			double ox = view.ownerX();
-			double oy = view.ownerY();
-			double oz = view.ownerZ();
+			double ox = social.ownerX();
+			double oy = social.ownerY();
+			double oz = social.ownerZ();
 
-			// Do NOT call view.lookAt() while actively navigating:
+			// Do NOT call body.lookAt() while actively navigating:
 			// LookControl fights MoveControl's path direction (and expires between throttled BT ticks),
 			// causing rapid left-right body oscillation while running.
 			if (shouldRepath(view, ox, oy, oz, now)) {
 				double speed = computePaceMatchedSpeed(Math.sqrt(distSq), ownerRunning);
-				boolean accepted = view.navigateToOwner(speed);
+				boolean accepted = motor.navigateToOwner(speed);
 				lastRepathGameTime = now;
 				lastTargetX = ox;
 				lastTargetY = oy;
@@ -114,8 +116,8 @@ public final class FollowOwnerNode implements BtNode {
 						unreachableSinceGameTime = now;
 					} else if (distSq > STUCK_TELEPORT_DIST_SQ && now - unreachableSinceGameTime >= STUCK_RECOVERY_TICKS) {
 						resetState();
-						view.stopNavigation();
-						return view.teleportNearOwner() ? BtStatus.SUCCESS : BtStatus.FAILURE;
+						motor.stop();
+						return motor.teleportNearOwner() ? BtStatus.SUCCESS : BtStatus.FAILURE;
 					}
 				}
 			}

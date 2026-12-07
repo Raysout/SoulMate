@@ -394,6 +394,92 @@ public final class InventoryComponent {
 		return Optional.empty();
 	}
 
+	public int occupiedSlotCount() {
+		int occupied = 0;
+		for (int i = 0; i < SIZE; i++) {
+			if (!slots.get(i).isEmpty()) {
+				occupied++;
+			}
+		}
+		return occupied;
+	}
+
+	public boolean hasMeleeWeapon(CompanionEntity companion) {
+		if (companion != null && isRealMeleeWeapon(companion.getMainHandItem())) {
+			return true;
+		}
+		for (int i = 0; i < SIZE; i++) {
+			if (isRealMeleeWeapon(slots.get(i))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean isRealMeleeWeapon(ItemStack stack) {
+		return stack != null && !stack.isEmpty()
+				&& !ItemPolicy.isRangedWeapon(stack)
+				&& ItemPolicy.weaponAttackDamage(stack) >= 3.5f;
+	}
+
+	public boolean hasRangedWeaponAndArrows(CompanionEntity companion) {
+		boolean hasBow = companion != null && ItemPolicy.isRangedWeapon(companion.getMainHandItem());
+		boolean hasArrow = companion != null && ItemPolicy.isArrow(companion.getOffhandItem());
+		for (int i = 0; i < SIZE && (!hasBow || !hasArrow); i++) {
+			ItemStack stack = slots.get(i);
+			if (!hasBow && ItemPolicy.isRangedWeapon(stack)) {
+				hasBow = true;
+			}
+			if (!hasArrow && ItemPolicy.isArrow(stack)) {
+				hasArrow = true;
+			}
+		}
+		return hasBow && hasArrow;
+	}
+
+	public boolean equipRangedWeapon(CompanionEntity companion) {
+		if (companion == null) {
+			return false;
+		}
+		if (ItemPolicy.isRangedWeapon(companion.getMainHandItem())) {
+			return true;
+		}
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack candidate = slots.get(i);
+			if (ItemPolicy.isRangedWeapon(candidate)) {
+				ItemStack oldMain = companion.getMainHandItem().copy();
+				slots.set(i, oldMain);
+				companion.setItemSlot(EquipmentSlot.MAINHAND, candidate);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public ItemStack consumeOneArrow(CompanionEntity companion) {
+		if (companion != null && ItemPolicy.isArrow(companion.getOffhandItem())) {
+			ItemStack off = companion.getOffhandItem();
+			ItemStack single = off.copyWithCount(1);
+			off.shrink(1);
+			if (off.isEmpty()) {
+				companion.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+			}
+			return single;
+		}
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack stack = slots.get(i);
+			if (ItemPolicy.isArrow(stack)) {
+				ItemStack single = stack.copyWithCount(1);
+				stack.shrink(1);
+				if (stack.isEmpty()) {
+					slots.set(i, ItemStack.EMPTY);
+				}
+				return single;
+			}
+		}
+		return ItemStack.EMPTY;
+	}
+
 	public Map<String, Integer> snapshotItemCounts() {
 		Map<String, Integer> counts = new HashMap<>();
 		for (int i = 0; i < SIZE; i++) {

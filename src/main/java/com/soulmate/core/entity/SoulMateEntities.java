@@ -7,6 +7,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.entity.Avatar;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 
@@ -21,6 +22,7 @@ public final class SoulMateEntities {
 			EntityType.Builder.of(CompanionEntity::new, MobCategory.CREATURE)
 					.sized(0.6f, 1.8f)
 					.eyeHeight(1.62f)
+					.vehicleAttachment(Avatar.DEFAULT_VEHICLE_ATTACHMENT)
 					.clientTrackingRange(10)
 					.updateInterval(2)
 					.build(COMPANION_KEY));

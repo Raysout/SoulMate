@@ -1,11 +1,14 @@
 package com.soulmate.api.view;
 
+import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.mind.CompanionEmote;
 import com.soulmate.api.mind.CompanionVitals;
 import com.soulmate.api.mind.ExpressionMood;
 import com.soulmate.api.mind.ExpressionState;
 import com.soulmate.api.mind.Gesture;
 import com.soulmate.api.mind.Posture;
+
+import java.util.Optional;
 
 /**
  * Physical body, pose, semantic expression channels, gaze, and animation controls for a companion.
@@ -79,5 +82,35 @@ public interface BodyControl {
 
 	default double horizontalSpeed() {
 		return 0.0;
+	}
+
+	default boolean isSleeping() {
+		return false;
+	}
+
+	default boolean startSleepingAt(int bedX, int bedY, int bedZ) {
+		return false;
+	}
+
+	default void stopSleeping() {
+	}
+
+	default boolean isRidingVehicle() {
+		return false;
+	}
+
+	default boolean isOwnerRidingVehicle() {
+		return false;
+	}
+
+	default Optional<BlockPos3i> findCoopVehiclePos() {
+		return Optional.empty();
+	}
+
+	default boolean mountCoopVehicle() {
+		return false;
+	}
+
+	default void dismountVehicle() {
 	}
 }
