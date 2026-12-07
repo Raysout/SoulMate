@@ -194,17 +194,34 @@ public final class AStarPathExecutor {
 		boolean landedOrNotRequired = !requireLanding || companion.onGround();
 
 		boolean flatOrDrop = isSimpleTravel(step.kind());
+		boolean jumpOrStep = step.kind() == MoveStep.Kind.JUMP_GAP || step.kind() == MoveStep.Kind.STEP_UP;
 		boolean nextIsSimple = stepIndex + 1 < steps.size() && isSimpleTravel(steps.get(stepIndex + 1).kind());
-		double effectiveArrivSq = (isSwim && !isSwimShoreExit && companion.isInWater())
-				? (0.85 * 0.85)
-				: ((flatOrDrop && nextIsSimple) ? (0.62 * 0.62) : ARRIVAL_HORIZ_SQ);
+		double effectiveArrivSq;
+		if (isSwim && !isSwimShoreExit && companion.isInWater()) {
+			effectiveArrivSq = 0.85 * 0.85;
+		} else if (step.kind() == MoveStep.Kind.JUMP_GAP && nextIsSimple) {
+			// Overshooting the landing center slightly after a running jump is normal — never turn 180 deg back to touch 0.45!
+			effectiveArrivSq = 0.72 * 0.72;
+		} else if ((flatOrDrop || step.kind() == MoveStep.Kind.STEP_UP) && nextIsSimple) {
+			effectiveArrivSq = 0.62 * 0.62;
+		} else {
+			effectiveArrivSq = ARRIVAL_HORIZ_SQ;
+		}
+
 		boolean passedIntoNext = false;
-		if (flatOrDrop && nextIsSimple && !actionPending && !terrainHandler.isActivelyBreaking()) {
+		boolean canPassThrough = flatOrDrop || (jumpOrStep && companion.onGround());
+		if (canPassThrough && nextIsSimple && !actionPending && !terrainHandler.isActivelyBreaking()) {
 			MoveStep next = steps.get(stepIndex + 1);
 			double ndx = (next.x() + 0.5) - companion.getX();
 			double ndz = (next.z() + 0.5) - companion.getZ();
 			double nextHorizSq = ndx * ndx + ndz * ndz;
-			if (nextHorizSq < horizSq && nextHorizSq <= 1.25 * 1.25 && Math.abs(next.y() - companion.getY()) <= 1.35) {
+			double passRadiusSq = (step.kind() == MoveStep.Kind.DROP_DOWN || step.kind() == MoveStep.Kind.JUMP_GAP)
+					? (1.50 * 1.50)
+					: (1.25 * 1.25);
+			boolean heightOk = jumpOrStep
+					? (companion.getY() >= Math.min(ty, next.y()) - 0.18 && Math.abs(next.y() - companion.getY()) <= 1.35)
+					: Math.abs(next.y() - companion.getY()) <= 1.35;
+			if (nextHorizSq < horizSq && nextHorizSq <= passRadiusSq && heightOk) {
 				passedIntoNext = true;
 			}
 		}
