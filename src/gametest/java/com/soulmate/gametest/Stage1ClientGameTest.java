@@ -5,7 +5,6 @@ import com.soulmate.api.appearance.SkinModelType;
 import com.soulmate.api.appearance.SkinRef;
 import com.soulmate.api.appearance.VoiceEvent;
 import com.soulmate.api.mind.CompanionStance;
-import com.soulmate.api.mind.PointOfInterest;
 import com.soulmate.client.screen.OnboardingScreen;
 import com.soulmate.core.audio.CompanionVoiceService;
 import com.soulmate.core.component.ProfileComponent;
@@ -136,21 +135,34 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 				assertTrue(companion.brain().personality().equals(reloadSnapshot.personality()),
 						"PersonalityProfile must persist across world reload: expected="
 								+ reloadSnapshot.personality() + ", got=" + companion.brain().personality());
-				assertTrue(companion.brain().spatialMemory().anchorOf(PointOfInterest.Kind.CHEST)
-								.map(reloadSnapshot.chestAnchor()::equals).orElse(false),
-						"SpatialMemory base CHEST anchor must persist across world reload: expected="
+				assertTrue(companion.brain().spatialMemory().rememberedChests().stream()
+								.anyMatch(c -> reloadSnapshot.chestAnchor().equals(c.pos())),
+						"SpatialMemory base WOOD chest must persist in multi-chest catalog across world reload: expected="
 								+ reloadSnapshot.chestAnchor() + ", got="
-								+ companion.brain().spatialMemory().anchorOf(PointOfInterest.Kind.CHEST));
+								+ companion.brain().spatialMemory().rememberedChests());
+				assertTrue(companion.brain().spatialMemory().rememberedChests().size() >= 2,
+						"Memory v2 multi-chest catalog must persist across world reload, got "
+								+ companion.brain().spatialMemory().rememberedChests().size());
+				var restoredStats = companion.brain().longTermMemory().stats();
+				assertTrue(restoredStats.equals(reloadSnapshot.longTermStats()),
+						"Memory v2 LongTermStats must persist across world reload: expected="
+								+ reloadSnapshot.longTermStats() + ", got=" + restoredStats);
+				assertTrue(restoredStats.tasksCompleted() >= 1
+								&& restoredStats.blocksMinedTogether() >= 1
+								&& restoredStats.mobsKilledTogether() >= 1
+								&& restoredStats.explorationsCompleted() >= 1,
+						"Memory v2 LongTermStats must record real gameplay history: " + restoredStats);
+				assertTrue(!companion.brain().longTermMemory().milestones().isEmpty(),
+						"Memory v2 milestones must be recorded and persisted across world reload");
 
 				SoulMateMod.LOGGER.info(
-						"[Stage1ClientGameTest] Full modular suite + Brain v2.3 reload persistence verified: uuid={}, name='{}', trust={}, food={}/20, stance={}, shield={}, chestAnchor={}, personality={}",
+						"[Stage1ClientGameTest] Full modular suite + Brain v2.5 / Memory v2 reload persistence verified: uuid={}, name='{}', trust={}, food={}/20, stance={}, chests={}, longTerm={{{}}}",
 						companion.getUUID(), companion.profile().name(),
 						companion.mindState().snapshot().trust(),
 						companion.vitals().snapshot().foodLevel(),
 						companion.stance(),
-						companion.getOffhandItem().is(Items.SHIELD),
-						companion.brain().spatialMemory().anchorOf(PointOfInterest.Kind.CHEST).orElse(null),
-						companion.brain().personality());
+						companion.brain().spatialMemory().rememberedChests().size(),
+						companion.brain().longTermMemory().compactSummary(4));
 			});
 		}
 	}

@@ -36,6 +36,7 @@
   "message.soulmate.missing_tool": "I need the right tool to mine %s.",
   "message.soulmate.exploring_area": "Nothing found nearby — I'll explore the surrounding area...",
   "message.soulmate.explore_not_found": "Explored within ~%s blocks, but couldn't find %s.",
+  "message.soulmate.gift_low_durability": "Your gift %s is running low on durability — I'll be careful with it!",
   "message.soulmate.stance_changed": "Mode set to: %s",
   "screen.soulmate.menu.title": "%s — Companion Menu",
   "screen.soulmate.menu.idle": "Idle",

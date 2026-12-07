@@ -446,13 +446,18 @@ final class CompanionEntityView implements CompanionView {
 	@Override
 	public void completeActiveTask(String summary) {
 		entity.taskQueue().completeActive(summary).ifPresent(done -> {
+			long now = entity.level().getGameTime();
 			entity.mindState().adjustMood(0.08f);
 			entity.mindState().adjustTrust(1.0f);
 			entity.brain().memory().record(MemoryEvent.of(
 					MemoryEventType.TASK_COMPLETED,
 					done.taskId().getPath(),
-					entity.level().getGameTime(),
+					now,
 					5));
+			entity.brain().longTermMemory().recordTaskCompleted(done.taskId().getPath(), now);
+			if (entity.mindState().snapshot().trust() >= 50.0f) {
+				entity.brain().longTermMemory().recordMilestone("trusted_friend", "Reached 50+ trust", now);
+			}
 			SoulMateEvents.fireTaskCompleted(this, done);
 			playVoice(VoiceEvent.TASK_DONE);
 			if (summary != null && !summary.isBlank()) {

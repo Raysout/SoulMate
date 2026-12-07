@@ -3,11 +3,11 @@ package com.soulmate.core.world;
 import com.soulmate.ai.pathing.AStarPathfinder;
 import com.soulmate.ai.tactical.ThreatEvaluator;
 import com.soulmate.api.bt.BlockPos3i;
-import com.soulmate.api.mind.PointOfInterest;
 import com.soulmate.core.brain.GazeController;
 import com.soulmate.core.component.ItemPolicy;
 import com.soulmate.core.entity.CompanionEntity;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -18,7 +18,9 @@ import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Creeper;
@@ -66,8 +68,14 @@ public final class WorldInteractionService {
 		Block.dropResources(state, level, pos, level.getBlockEntity(pos), entity, tool);
 		boolean removed = level.removeBlock(pos, false);
 		level.levelEvent(2001, pos, Block.getId(state));
-		if (removed && tool.isDamageableItem()) {
-			tool.hurtAndBreak(1, entity, EquipmentSlot.MAINHAND);
+		if (removed) {
+			String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+			entity.brain().longTermMemory().recordBlockMined(blockId, level.getGameTime());
+			if (tool.isDamageableItem()) {
+				boolean wasAboveLow = !isGiftLowDurability(tool);
+				tool.hurtAndBreak(1, entity, EquipmentSlot.MAINHAND);
+				maybeWarnGiftDurability(entity, tool, wasAboveLow);
+			}
 		}
 		return removed;
 	}
@@ -242,6 +250,10 @@ public final class WorldInteractionService {
 					GazeController.Priority.INTERACT_AND_TOSS,
 					creeper.getX(), creeper.getEyeY(), creeper.getZ(), 6L, now);
 			retreatFromThreatSafe(entity, level, creeper, 6.5);
+			if (!"creeper_shield_retreat".equals(entity.navigationService().lastTacticalNote())) {
+				entity.brain().longTermMemory().recordOwnerRescue(now, "creeper_save");
+				entity.brain().driftPersonality(0.0f, 0.005f, 0.0f, 0.0f, 0.01f);
+			}
 			entity.navigationService().setLastTacticalNote("creeper_shield_retreat");
 			return true;
 		}
@@ -272,7 +284,16 @@ public final class WorldInteractionService {
 			var damageSource = level.damageSources().mobAttack(entity);
 			boolean hit = primary.hurtServer(level, damageSource, damage);
 			if (hit && weapon.isDamageableItem()) {
+				boolean wasAboveLow = !isGiftLowDurability(weapon);
 				weapon.hurtAndBreak(1, entity, EquipmentSlot.MAINHAND);
+				maybeWarnGiftDurability(entity, weapon, wasAboveLow);
+			}
+			if (hit && !primary.isAlive()) {
+				entity.brain().longTermMemory().recordMobKill(now);
+				entity.brain().driftPersonality(0.0f, 0.01f, 0.0f, 0.0f, 0.0f);
+				if (owner.getHealth() <= owner.getMaxHealth() * 0.5f) {
+					entity.brain().longTermMemory().recordOwnerRescue(now, "saved_low_hp_owner");
+				}
 			}
 			// Hit-and-run against Creepers: knock back strongly and step back via safe 3D A* so it can't ignite!
 			if (primary instanceof Creeper) {
@@ -411,7 +432,9 @@ public final class WorldInteractionService {
 		entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
 		level.playSound(null, entity.blockPosition(), SoundEvents.ARROW_SHOOT, SoundSource.NEUTRAL, 0.8f, 1.0f);
 		if (bow.isDamageableItem()) {
+			boolean wasAboveLow = !isGiftLowDurability(bow);
 			bow.hurtAndBreak(1, entity, EquipmentSlot.MAINHAND);
+			maybeWarnGiftDurability(entity, bow, wasAboveLow);
 		}
 		entity.brain().markRangedShotTick(now);
 		entity.navigationService().setLastTacticalNote(tacticalNote);
@@ -428,7 +451,47 @@ public final class WorldInteractionService {
 		}
 		var start = entity.getEyePosition();
 		var end = target.getBoundingBox().getCenter();
-		return owner.getBoundingBox().inflate(0.65).clip(start, end).isPresent();
+		if (owner.getBoundingBox().inflate(0.65).clip(start, end).isPresent()) {
+			return true;
+		}
+		// Pet friendly-fire protection: never shoot through owner's tamed wolves, cats, parrots, or horses!
+		AABB laneBox = new AABB(start, end).inflate(1.25);
+		List<LivingEntity> candidates = level.getEntitiesOfClass(
+				LivingEntity.class, laneBox, e -> e.isAlive() && e != entity && e != target && e != owner);
+		var longTerm = entity.brain().longTermMemory();
+		for (int i = 0; i < candidates.size(); i++) {
+			LivingEntity candidate = candidates.get(i);
+			boolean ownedPet = longTerm.isRememberedOwnerPet(candidate.getUUID());
+			if (!ownedPet && candidate instanceof OwnableEntity ownable) {
+				LivingEntity petOwner = ownable.getOwner();
+				if (petOwner != null && petOwner.getUUID().equals(entity.ownerUuid())) {
+					ownedPet = true;
+					longTerm.rememberOwnerPet(candidate.getUUID());
+				}
+			}
+			if (ownedPet && candidate.getBoundingBox().inflate(0.55).clip(start, end).isPresent()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean isGiftLowDurability(ItemStack stack) {
+		if (!ItemPolicy.isPersonalGift(stack) || !stack.isDamageableItem()) {
+			return false;
+		}
+		int max = stack.getMaxDamage();
+		if (max <= 0) {
+			return false;
+		}
+		int remaining = max - stack.getDamageValue();
+		return remaining > 0 && remaining <= Math.max(1, (int) Math.ceil(max * 0.15));
+	}
+
+	private static void maybeWarnGiftDurability(CompanionEntity entity, ItemStack stack, boolean wasAboveLow) {
+		if (wasAboveLow && !stack.isEmpty() && isGiftLowDurability(stack)) {
+			entity.asView().social().notifyOwnerLocalized("message.soulmate.gift_low_durability", stack.getHoverName());
+		}
 	}
 
 	private static void sidestepForCleanShot(CompanionEntity entity, ServerLevel level, Mob target) {
@@ -538,12 +601,14 @@ public final class WorldInteractionService {
 		if (targetState.isAir()) {
 			return Optional.empty();
 		}
-		var knownChest = entity.brain().spatialMemory().anchorOf(PointOfInterest.Kind.CHEST);
-		if (knownChest.isPresent()) {
-			BlockPos3i c = knownChest.get();
+		long now = level.getGameTime();
+		BlockPos3i myPos = new BlockPos3i(entity.getBlockX(), entity.getBlockY(), entity.getBlockZ());
+		List<BlockPos3i> rememberedToolChests = entity.brain().spatialMemory().findToolChests(myPos, 16.0, now);
+		for (int i = 0; i < rememberedToolChests.size(); i++) {
+			BlockPos3i c = rememberedToolChests.get(i);
 			BlockPos chestPos = new BlockPos(c.x(), c.y(), c.z());
-			if (entity.distanceToSqr(chestPos.getX() + 0.5, chestPos.getY() + 0.5, chestPos.getZ() + 0.5) <= 256.0
-					&& findBestToolSlot(level, chestPos, targetState) >= 0) {
+			if (findBestToolSlot(level, chestPos, targetState) >= 0) {
+				WorldBaseAndVehicleService.inspectAndRememberChest(entity, level, chestPos);
 				return Optional.of(c);
 			}
 		}
@@ -554,10 +619,9 @@ public final class WorldInteractionService {
 				for (int dz = -6; dz <= 6; dz++) {
 					cursor.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
 					if (level.isLoaded(cursor) && findBestToolSlot(level, cursor, targetState) >= 0) {
-						BlockPos3i found = new BlockPos3i(cursor.getX(), cursor.getY(), cursor.getZ());
-						entity.brain().spatialMemory().rememberAnchor(
-								PointOfInterest.Kind.CHEST, found, level.getGameTime());
-						return Optional.of(found);
+						BlockPos foundPos = cursor.immutable();
+						WorldBaseAndVehicleService.inspectAndRememberChest(entity, level, foundPos);
+						return Optional.of(new BlockPos3i(foundPos.getX(), foundPos.getY(), foundPos.getZ()));
 					}
 				}
 			}

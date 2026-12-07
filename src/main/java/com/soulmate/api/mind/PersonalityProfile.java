@@ -12,6 +12,8 @@ public record PersonalityProfile(
 		float carefulness) {
 
 	public static final PersonalityProfile BALANCED = new PersonalityProfile(1.0f, 1.0f, 1.0f, 1.0f, 1.0f);
+	public static final float ADAPTIVE_MIN = 0.65f;
+	public static final float ADAPTIVE_MAX = 1.35f;
 
 	public PersonalityProfile {
 		curiosity = clamp(curiosity);
@@ -19,6 +21,31 @@ public record PersonalityProfile(
 		sociability = clamp(sociability);
 		playfulness = clamp(playfulness);
 		carefulness = clamp(carefulness);
+	}
+
+	/**
+	 * Applies gentle experience-driven drift clamped safely inside {@code [0.65, 1.35]}
+	 * so companion personality evolves organically without ever breaking safety or order priorities.
+	 */
+	public PersonalityProfile drift(
+			float dCuriosity, float dBravery, float dSociability, float dPlayfulness, float dCarefulness) {
+		return new PersonalityProfile(
+				driftAxis(curiosity, dCuriosity),
+				driftAxis(bravery, dBravery),
+				driftAxis(sociability, dSociability),
+				driftAxis(playfulness, dPlayfulness),
+				driftAxis(carefulness, dCarefulness));
+	}
+
+	private static float driftAxis(float current, float delta) {
+		if (delta == 0.0f || !Float.isFinite(delta)) {
+			return current;
+		}
+		float target = current + delta;
+		if (delta > 0.0f) {
+			return Math.min(Math.max(current, ADAPTIVE_MAX), target);
+		}
+		return Math.max(Math.min(current, ADAPTIVE_MIN), target);
 	}
 
 	public double multiplierFor(ImpulseCategory category, MindState mind) {

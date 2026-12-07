@@ -103,6 +103,7 @@ public final class CareForOwnerImpulse implements UtilityImpulse {
 			social.notifyOwnerLocalized("message.soulmate.care_food");
 			mind.adjustTrust(1.0f);
 			mind.adjustMood(0.06f);
+			mind.driftPersonality(0.0f, 0.0f, 0.005f, 0.0f, 0.005f);
 			mind.recordMemory(MemoryEvent.of(
 					MemoryEventType.CARED_FOR_OWNER,
 					"shared_food",

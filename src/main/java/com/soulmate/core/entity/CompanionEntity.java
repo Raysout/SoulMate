@@ -81,6 +81,7 @@ public final class CompanionEntity extends PathfinderMob {
 	private static final String KEY_STAY_ANCHOR = "StayAnchor";
 	private static final String KEY_PERSONALITY = "Personality";
 	private static final String KEY_SPATIAL_MEMORY = "SpatialMemory";
+	private static final String KEY_LONG_TERM_MEMORY = "LongTermMemory";
 	private static final int POSITION_SYNC_INTERVAL_TICKS = 40;
 	private static final EntityDataAccessor<Integer> DATA_EXPRESSION_PACKED =
 			SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.INT);
@@ -390,6 +391,15 @@ public final class CompanionEntity extends PathfinderMob {
 			long now = level.getGameTime();
 			mindState.adjustMood(-0.05f);
 			brain.memory().record(MemoryEvent.of(MemoryEventType.COMPANION_HURT, damageSource.getMsgId(), now, 6));
+			if (amount >= 6.0f || getHealth() <= 6.0f) {
+				brain.spatialMemory().rememberDangerZone(
+						new BlockPos3i(getBlockX(), getBlockY(), getBlockZ()),
+						damageSource.getMsgId(),
+						Math.min(2.0f, amount / 5.0f),
+						6000L,
+						now);
+				brain.driftPersonality(0.0f, 0.0f, 0.0f, 0.0f, 0.005f);
+			}
 			if (now - lastHurtVoiceTick >= 20L) {
 				lastHurtVoiceTick = now;
 				CompanionVoiceService.play(this, VoiceEvent.HURT);
@@ -401,6 +411,16 @@ public final class CompanionEntity extends PathfinderMob {
 	@Override
 	public void die(DamageSource damageSource) {
 		if (level() instanceof ServerLevel serverLevel && ownerUuid != null) {
+			long now = serverLevel.getGameTime();
+			brain.spatialMemory().setActiveDimension(serverLevel.dimension().identifier().toString());
+			brain.spatialMemory().rememberDangerZone(
+					new BlockPos3i(getBlockX(), getBlockY(), getBlockZ()),
+					"death:" + damageSource.getMsgId(),
+					2.5f,
+					12000L,
+					now);
+			brain.longTermMemory().recordMilestone("first_death", damageSource.getMsgId(), now);
+			brain.driftPersonality(0.0f, 0.0f, 0.0f, 0.0f, 0.015f);
 			brain.onDeath(serverLevel);
 			SoulMateEvents.fireCompanionDied(view);
 			WorldCompanionManager.get(serverLevel.getServer()).onCompanionDied(this, serverLevel);
@@ -431,6 +451,8 @@ public final class CompanionEntity extends PathfinderMob {
 		output.store(KEY_PERSONALITY, BrainMemoryCodecs.PERSONALITY_CODEC, brain.personality());
 		output.store(KEY_SPATIAL_MEMORY, BrainMemoryCodecs.SPATIAL_SNAPSHOT_CODEC,
 				BrainMemoryCodecs.SpatialSnapshot.from(brain.spatialMemory()));
+		output.store(KEY_LONG_TERM_MEMORY, BrainMemoryCodecs.LONG_TERM_MEMORY_CODEC,
+				brain.longTermMemory().snapshot());
 	}
 
 	@Override
@@ -449,5 +471,7 @@ public final class CompanionEntity extends PathfinderMob {
 		input.read(KEY_PERSONALITY, BrainMemoryCodecs.PERSONALITY_CODEC).ifPresent(brain::setPersonality);
 		input.read(KEY_SPATIAL_MEMORY, BrainMemoryCodecs.SPATIAL_SNAPSHOT_CODEC)
 				.ifPresent(snap -> snap.applyTo(brain.spatialMemory()));
+		input.read(KEY_LONG_TERM_MEMORY, BrainMemoryCodecs.LONG_TERM_MEMORY_CODEC)
+				.ifPresent(snap -> brain.longTermMemory().applySnapshot(snap));
 	}
 }

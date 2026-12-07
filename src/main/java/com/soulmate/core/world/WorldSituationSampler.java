@@ -105,7 +105,7 @@ public final class WorldSituationSampler {
 				? resolveCachedShelter(level, pos, owner.blockPosition(), now, cfg.shelterScanCacheTicks(), cache)
 				: Optional.empty();
 		Optional<PointOfInterest> nearbyPoi = (!hostileNearOwner && ownerDistSq <= 100.0)
-				? resolveCachedPoi(level, pos, now, cfg.poiScanCacheTicks(), cache)
+				? resolveCachedPoi(companion, level, pos, now, cfg.poiScanCacheTicks(), cache)
 				: Optional.empty();
 
 		return new WorldSituation(
@@ -216,14 +216,14 @@ public final class WorldSituationSampler {
 	}
 
 	private static Optional<PointOfInterest> resolveCachedPoi(
-			ServerLevel level, BlockPos origin, long now, int ttlTicks, SamplerCache cache) {
+			CompanionEntity companion, ServerLevel level, BlockPos origin, long now, int ttlTicks, SamplerCache cache) {
 		boolean fresh = cache.lastPoiTick != Long.MIN_VALUE
 				&& (now - cache.lastPoiTick) < ttlTicks
 				&& origin.distSqr(cache.lastPoiOrigin) <= CACHE_MOVE_INVALIDATE_SQ;
 		if (fresh) {
 			return cache.cachedPoi;
 		}
-		Optional<PointOfInterest> found = findNearbyPoi(level, origin);
+		Optional<PointOfInterest> found = findNearbyPoi(companion, level, origin);
 		cache.lastPoiTick = now;
 		cache.lastPoiOrigin = origin.immutable();
 		cache.cachedPoi = found;
@@ -296,7 +296,8 @@ public final class WorldSituationSampler {
 		return level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) > feetY + 1;
 	}
 
-	private static Optional<PointOfInterest> findNearbyPoi(ServerLevel level, BlockPos origin) {
+	private static Optional<PointOfInterest> findNearbyPoi(
+			CompanionEntity companion, ServerLevel level, BlockPos origin) {
 		PointOfInterest best = null;
 		int bestDistSq = Integer.MAX_VALUE;
 		int minY = level.getMinY();
@@ -338,14 +339,21 @@ public final class WorldSituationSampler {
 						for (int z = zFrom; z <= zTo; z++) {
 							int dz = z - origin.getZ();
 							int dSq = dx * dx + dy * dy + dz * dz;
-							if (dSq < 2 || dSq >= bestDistSq) {
+							if (dSq < 2) {
 								continue;
 							}
 							BlockState state = section.getBlockState(localX, localY, z & 15);
 							PointOfInterest.Kind kind = classifyPoi(state);
 							if (kind != null) {
-								bestDistSq = dSq;
-								best = new PointOfInterest(kind, new BlockPos3i(x, y, z));
+								if (kind == PointOfInterest.Kind.CHEST) {
+									// Catalogue every nearby base chest's thematic categories on cache refresh
+									WorldBaseAndVehicleService.inspectAndRememberChest(
+											companion, level, new BlockPos(x, y, z));
+								}
+								if (dSq < bestDistSq) {
+									bestDistSq = dSq;
+									best = new PointOfInterest(kind, new BlockPos3i(x, y, z));
+								}
 							}
 						}
 					}
@@ -371,6 +379,9 @@ public final class WorldSituationSampler {
 		}
 		if (state.is(BlockTags.BEDS)) {
 			return PointOfInterest.Kind.BED;
+		}
+		if (state.is(Blocks.NETHER_PORTAL)) {
+			return PointOfInterest.Kind.NETHER_PORTAL;
 		}
 		if (state.is(BlockTags.FLOWERS)) {
 			return PointOfInterest.Kind.FLOWER;

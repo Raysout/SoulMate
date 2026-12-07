@@ -2,6 +2,7 @@ package com.soulmate.core.state;
 
 import com.mojang.serialization.Codec;
 import com.soulmate.SoulMateMod;
+import com.soulmate.ai.mind.LongTermMemory;
 import com.soulmate.api.appearance.GenderProfile;
 import com.soulmate.api.appearance.SkinRef;
 import com.soulmate.api.appearance.VoiceEvent;
@@ -120,12 +121,14 @@ public final class WorldCompanionManager extends SavedData {
 		PersonalityProfile personality = companion.brain().personality();
 		BrainMemoryCodecs.SpatialSnapshot spatialSnap =
 				BrainMemoryCodecs.SpatialSnapshot.from(companion.brain().spatialMemory());
+		LongTermMemory.Snapshot longTermSnap = companion.brain().longTermMemory().snapshot();
 		if (existing.lastPos().isPresent() && existing.lastPos().get().equals(pos)
 				&& existing.mindState().equals(mindSnap)
 				&& existing.vitals().equals(vitalsSnap)
 				&& existing.stance() == companion.stance()
 				&& existing.personality().equals(personality)
-				&& existing.spatialMemory().equals(spatialSnap)) {
+				&& existing.spatialMemory().equals(spatialSnap)
+				&& existing.longTermMemory().equals(longTermSnap)) {
 			return;
 		}
 		records.put(ownerUuid, existing
@@ -133,7 +136,7 @@ public final class WorldCompanionManager extends SavedData {
 				.withMindState(mindSnap)
 				.withVitals(vitalsSnap)
 				.withStance(companion.stance())
-				.withBrainMemory(personality, spatialSnap));
+				.withBrainMemory(personality, spatialSnap, longTermSnap));
 		setDirty();
 	}
 
@@ -179,12 +182,13 @@ public final class WorldCompanionManager extends SavedData {
 		if (record == null) {
 			companion = spawnNewGeneration(
 					player, 1, ProfileComponent.DEFAULT_UNCONFIGURED, MindState.DEFAULT, CompanionVitals.DEFAULT,
-					CompanionStance.FOLLOW, PersonalityProfile.BALANCED, BrainMemoryCodecs.SpatialSnapshot.EMPTY);
+					CompanionStance.FOLLOW, PersonalityProfile.BALANCED,
+					BrainMemoryCodecs.SpatialSnapshot.EMPTY, LongTermMemory.Snapshot.EMPTY);
 		} else if (record.isRespawning()) {
 			if (gameTime >= record.respawnAtGameTime()) {
 				companion = spawnNewGeneration(
 						player, record.generationId() + 1, record.profile(), record.mindState(), CompanionVitals.DEFAULT,
-						record.stance(), record.personality(), record.spatialMemory());
+						record.stance(), record.personality(), record.spatialMemory(), record.longTermMemory());
 			} else {
 				int remaining = (int) Math.min(Integer.MAX_VALUE, record.respawnAtGameTime() - gameTime);
 				scheduleRespawn(playerUuid, remaining);
@@ -198,7 +202,7 @@ public final class WorldCompanionManager extends SavedData {
 			} else {
 				companion = spawnNewGeneration(
 						player, record.generationId() + 1, record.profile(), record.mindState(), record.vitals(),
-						record.stance(), record.personality(), record.spatialMemory());
+						record.stance(), record.personality(), record.spatialMemory(), record.longTermMemory());
 			}
 		}
 
@@ -258,12 +262,13 @@ public final class WorldCompanionManager extends SavedData {
 		if (record == null) {
 			return spawnNewGeneration(
 					player, 1, ProfileComponent.DEFAULT_UNCONFIGURED, MindState.DEFAULT, CompanionVitals.DEFAULT,
-					CompanionStance.FOLLOW, PersonalityProfile.BALANCED, BrainMemoryCodecs.SpatialSnapshot.EMPTY);
+					CompanionStance.FOLLOW, PersonalityProfile.BALANCED,
+					BrainMemoryCodecs.SpatialSnapshot.EMPTY, LongTermMemory.Snapshot.EMPTY);
 		}
 		if (record.isRespawning()) {
 			return spawnNewGeneration(
 					player, record.generationId() + 1, record.profile(), record.mindState(), CompanionVitals.DEFAULT,
-					record.stance(), record.personality(), record.spatialMemory());
+					record.stance(), record.personality(), record.spatialMemory(), record.longTermMemory());
 		}
 
 		Optional<CompanionEntity> loaded = findLoadedCompanion(server, playerUuid);
@@ -289,7 +294,7 @@ public final class WorldCompanionManager extends SavedData {
 
 		return spawnNewGeneration(
 				player, record.generationId() + 1, record.profile(), record.mindState(), record.vitals(),
-				record.stance(), record.personality(), record.spatialMemory());
+				record.stance(), record.personality(), record.spatialMemory(), record.longTermMemory());
 	}
 
 	public void onCompanionDied(CompanionEntity companion, ServerLevel level) {
@@ -308,7 +313,8 @@ public final class WorldCompanionManager extends SavedData {
 				.withStance(companion.stance())
 				.withBrainMemory(
 						companion.brain().personality(),
-						BrainMemoryCodecs.SpatialSnapshot.from(companion.brain().spatialMemory()))
+						BrainMemoryCodecs.SpatialSnapshot.from(companion.brain().spatialMemory()),
+						companion.brain().longTermMemory().snapshot())
 				.asRespawning(respawnAt));
 		setDirty();
 		scheduleRespawn(ownerUuid, RESPAWN_COOLDOWN_TICKS);
@@ -361,13 +367,16 @@ public final class WorldCompanionManager extends SavedData {
 			CompanionVitals vitals,
 			CompanionStance stance,
 			PersonalityProfile personality,
-			BrainMemoryCodecs.SpatialSnapshot spatialMemory) {
+			BrainMemoryCodecs.SpatialSnapshot spatialMemory,
+			LongTermMemory.Snapshot longTermMemory) {
 		ServerLevel level = player.level();
 		Vec3 spawnPos = findSafeSpawnPosition(player);
 		CompanionStance resolvedStance = stance != null ? stance : CompanionStance.FOLLOW;
 		PersonalityProfile resolvedPersonality = personality != null ? personality : PersonalityProfile.BALANCED;
 		BrainMemoryCodecs.SpatialSnapshot resolvedSpatial =
 				spatialMemory != null ? spatialMemory : BrainMemoryCodecs.SpatialSnapshot.EMPTY;
+		LongTermMemory.Snapshot resolvedLongTerm =
+				longTermMemory != null ? longTermMemory : LongTermMemory.Snapshot.EMPTY;
 
 		CompanionEntity companion = new CompanionEntity(SoulMateEntities.COMPANION, level);
 		companion.bindToOwner(player.getUUID(), generationId);
@@ -376,6 +385,7 @@ public final class WorldCompanionManager extends SavedData {
 		companion.vitals().apply(vitals);
 		companion.brain().setPersonality(resolvedPersonality);
 		resolvedSpatial.applyTo(companion.brain().spatialMemory());
+		companion.brain().longTermMemory().applySnapshot(resolvedLongTerm);
 		companion.snapTo(spawnPos.x, spawnPos.y, spawnPos.z, player.getYRot(), 0.0f);
 		BlockPos spawnBlock = BlockPos.containing(spawnPos);
 		companion.applyStance(
@@ -396,7 +406,8 @@ public final class WorldCompanionManager extends SavedData {
 				vitals,
 				resolvedStance,
 				resolvedPersonality,
-				resolvedSpatial);
+				resolvedSpatial,
+				resolvedLongTerm);
 		records.put(player.getUUID(), record);
 		setDirty();
 

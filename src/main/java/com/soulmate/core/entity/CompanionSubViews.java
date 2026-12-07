@@ -2,6 +2,7 @@ package com.soulmate.core.entity;
 
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.mind.BrainEvent;
+import com.soulmate.api.mind.ChestCategory;
 import com.soulmate.api.mind.CompanionEmote;
 import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.api.mind.CompanionVitals;
@@ -9,6 +10,7 @@ import com.soulmate.api.mind.EpisodicMemoryView;
 import com.soulmate.api.mind.ExpressionMood;
 import com.soulmate.api.mind.ExpressionState;
 import com.soulmate.api.mind.Gesture;
+import com.soulmate.api.mind.LongTermMemoryView;
 import com.soulmate.api.mind.MindState;
 import com.soulmate.api.mind.OwnerHeldCategory;
 import com.soulmate.api.mind.PersonalityProfile;
@@ -193,6 +195,11 @@ final class CompanionSubViews {
 			}
 
 			@Override
+			public ChestCategory dominantSurplusCategory() {
+				return WorldBaseAndVehicleService.dominantSurplusCategory(entity);
+			}
+
+			@Override
 			public Optional<BlockPos3i> findChestWithHarvestTool(int targetX, int targetY, int targetZ) {
 				return entity.level() instanceof ServerLevel level
 						? WorldInteractionService.findChestWithHarvestTool(entity, level, new BlockPos(targetX, targetY, targetZ))
@@ -277,6 +284,11 @@ final class CompanionSubViews {
 			@Override public void consumeOwnerCrouchGreeting() { entity.brain().bodyLanguage().consumeOwnerCrouchGreeting(); }
 			@Override public SpatialMemoryView spatialMemory() { return entity.brain().spatialMemory(); }
 			@Override public PersonalityProfile personality() { return entity.brain().personality(); }
+			@Override public void driftPersonality(
+					float dCuriosity, float dBravery, float dSociability, float dPlayfulness, float dCarefulness) {
+				entity.brain().driftPersonality(dCuriosity, dBravery, dSociability, dPlayfulness, dCarefulness);
+			}
+			@Override public LongTermMemoryView longTermMemory() { return entity.brain().longTermMemory(); }
 			@Override public long ownerAfkTicks() { return entity.brain().bodyLanguage().ownerTracker().afkTicks(); }
 			@Override public OwnerHeldCategory ownerHeldCategory() { return entity.brain().bodyLanguage().ownerTracker().heldCategory(); }
 			@Override public void publishEvent(BrainEvent event) { entity.brain().publishEvent(event); }

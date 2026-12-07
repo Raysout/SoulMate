@@ -1,5 +1,6 @@
 package com.soulmate.core.component;
 
+import com.soulmate.api.mind.ChestCategory;
 import com.soulmate.core.util.SoulMateTags;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -16,6 +17,7 @@ import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.item.equipment.Equippable;
 import net.minecraft.world.level.block.Block;
@@ -104,7 +106,53 @@ public final class ItemPolicy {
 	public static boolean isEssentialGear(ItemStack stack) {
 		return stack != null && !stack.isEmpty()
 				&& (isEquipmentOrTool(stack) || isRangedWeapon(stack) || isArrow(stack)
-						|| stack.is(Items.SHIELD) || stack.is(Items.TORCH));
+						|| stack.is(Items.SHIELD) || stack.is(Items.TORCH) || isPersonalGift(stack));
+	}
+
+	/**
+	 * Treats custom-named items (heirlooms/gifts named on an anvil) or items tagged {@code soulmate_gift}
+	 * as cherished personal gifts that must never be unloaded into base chests or discarded.
+	 */
+	public static boolean isPersonalGift(ItemStack stack) {
+		if (stack == null || stack.isEmpty()) {
+			return false;
+		}
+		if (stack.has(DataComponents.CUSTOM_NAME)) {
+			return true;
+		}
+		CustomData custom = stack.get(DataComponents.CUSTOM_DATA);
+		return custom != null && custom.copyTag().getBooleanOr("soulmate_gift", false);
+	}
+
+	/**
+	 * Classifies an item stack into a coarse thematic {@link ChestCategory} for multi-chest base sorting
+	 * and Mini-GOAP tool chest lookup.
+	 */
+	public static ChestCategory classifyChestCategory(ItemStack stack) {
+		if (stack == null || stack.isEmpty()) {
+			return ChestCategory.MISC;
+		}
+		if (isEquipmentOrTool(stack) || isRangedWeapon(stack) || isArrow(stack) || stack.is(Items.SHIELD)) {
+			return ChestCategory.TOOLS;
+		}
+		if (isEdible(stack)) {
+			return ChestCategory.FOOD;
+		}
+		if (stack.is(ItemTags.LOGS) || stack.is(ItemTags.PLANKS) || stack.is(ItemTags.SAPLINGS) || stack.is(Items.STICK)) {
+			return ChestCategory.WOOD;
+		}
+		String path = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+		if (path.contains("ore") || path.contains("ingot") || path.contains("nugget")
+				|| path.startsWith("raw_") || path.equals("diamond") || path.equals("emerald")
+				|| path.equals("coal") || path.equals("charcoal") || path.equals("redstone")
+				|| path.equals("lapis_lazuli") || path.equals("quartz") || path.equals("amethyst_shard")
+				|| path.equals("netherite_scrap")) {
+			return ChestCategory.ORES;
+		}
+		if (stack.getItem() instanceof BlockItem) {
+			return ChestCategory.BLOCKS;
+		}
+		return ChestCategory.MISC;
 	}
 
 	public static boolean isDisposableBuildingBlock(ItemStack stack) {

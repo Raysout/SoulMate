@@ -14,7 +14,8 @@ public record PointOfInterest(Kind kind, BlockPos3i pos) {
 		BED,
 		FLOWER,
 		CHEST,
-		SHELTER
+		SHELTER,
+		NETHER_PORTAL
 	}
 
 	public PointOfInterest {

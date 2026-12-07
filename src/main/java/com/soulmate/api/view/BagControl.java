@@ -1,6 +1,7 @@
 package com.soulmate.api.view;
 
 import com.soulmate.api.bt.BlockPos3i;
+import com.soulmate.api.mind.ChestCategory;
 
 import java.util.Optional;
 
@@ -51,6 +52,14 @@ public interface BagControl {
 	 */
 	default int depositSurplusToChest(int chestX, int chestY, int chestZ) {
 		return 0;
+	}
+
+	/**
+	 * Dominant thematic category among currently unloadable surplus items in the backpack
+	 * so autonomous unloading picks the matching themed chest (e.g. ores chest, wood chest, food chest).
+	 */
+	default ChestCategory dominantSurplusCategory() {
+		return ChestCategory.MISC;
 	}
 
 	/**

@@ -2,8 +2,10 @@ package com.soulmate.gametest;
 
 import com.soulmate.SoulMateMod;
 import com.soulmate.api.bt.BlockPos3i;
+import com.soulmate.api.mind.ChestCategory;
 import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.api.mind.CompanionVitals;
+import com.soulmate.api.mind.LongTermStats;
 import com.soulmate.api.mind.MemoryEventType;
 import com.soulmate.api.mind.PersonalityProfile;
 import com.soulmate.api.mind.PointOfInterest;
@@ -20,6 +22,8 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
@@ -39,6 +43,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static com.soulmate.gametest.GameTestSupport.*;
 
@@ -52,7 +57,8 @@ final class BrainV2AndCombatScenarios {
 			float trust,
 			int foodLevel,
 			BlockPos3i chestAnchor,
-			PersonalityProfile personality) {
+			PersonalityProfile personality,
+			LongTermStats longTermStats) {
 	}
 
 	private BrainV2AndCombatScenarios() {
@@ -369,7 +375,8 @@ final class BrainV2AndCombatScenarios {
 					companion.mindState().snapshot().trust(),
 					companion.vitals().snapshot().foodLevel(),
 					chestAnchor,
-					customPersonality);
+					customPersonality,
+					companion.brain().longTermMemory().stats());
 		});
 	}
 
@@ -591,7 +598,9 @@ final class BrainV2AndCombatScenarios {
 
 	private static void runBaseDepositAndBoatScenario(
 			ClientGameTestContext context, TestSingleplayerContext singleplayer, BlockPos baseChestPos) {
-		// 1. Auto-unload full backpack (>= 21 occupied slots) to remembered base chest while preserving gear & food reserve
+		// 1. Auto-unload full backpack (>= 21 occupied slots) to matching thematic WOOD chest (ignoring closer ORES chest!)
+		//    while preserving gear, food reserve, AND a custom-named personal gift stick!
+		BlockPos oresChestPos = baseChestPos.offset(-2, 0, 2);
 		singleplayer.getServer().runOnServer(server -> {
 			ServerPlayer player = firstPlayer(server);
 			ServerLevel level = player.level();
@@ -602,16 +611,32 @@ final class BrainV2AndCombatScenarios {
 			companion.teleportTo(baseChestPos.getX() - 4.5, baseChestPos.getY() + 0.1, baseChestPos.getZ() + 0.5);
 			player.teleportTo(baseChestPos.getX() - 4.5, baseChestPos.getY() + 0.1, baseChestPos.getZ() - 2.5);
 			level.setBlockAndUpdate(baseChestPos, Blocks.CHEST.defaultBlockState());
-			companion.brain().spatialMemory().rememberAnchor(
-					PointOfInterest.Kind.CHEST,
+			if (level.getBlockEntity(baseChestPos) instanceof Container woodChest) {
+				woodChest.setItem(0, new ItemStack(Items.OAK_LOG, 2));
+				woodChest.setChanged();
+			}
+			level.setBlockAndUpdate(oresChestPos, Blocks.CHEST.defaultBlockState());
+			if (level.getBlockEntity(oresChestPos) instanceof Container oresChest) {
+				oresChest.setItem(0, new ItemStack(Items.IRON_INGOT, 4));
+				oresChest.setChanged();
+			}
+			companion.brain().spatialMemory().rememberChest(
+					new BlockPos3i(oresChestPos.getX(), oresChestPos.getY(), oresChestPos.getZ()),
+					Set.of(ChestCategory.ORES),
+					level.getGameTime());
+			companion.brain().spatialMemory().rememberChest(
 					new BlockPos3i(baseChestPos.getX(), baseChestPos.getY(), baseChestPos.getZ()),
+					Set.of(ChestCategory.WOOD),
 					level.getGameTime());
 
-			// Fill 22 slots with surplus sticks + keep food reserve (6 cooked beef -> must keep >= 4!)
+			// Fill 23 slots with surplus sticks + keep food reserve (6 beef -> must keep >= 4!) + 1 named personal gift stick!
 			companion.inventory().loadFromList(List.of());
 			companion.inventory().setSlot(0, new ItemStack(Items.COOKED_BEEF, 6));
 			companion.inventory().setSlot(1, new ItemStack(Items.IRON_SWORD, 1));
-			for (int slot = 2; slot < 23; slot++) {
+			ItemStack namedGift = new ItemStack(Items.STICK, 1);
+			namedGift.set(DataComponents.CUSTOM_NAME, Component.literal("Lucky Stick"));
+			companion.inventory().setSlot(2, namedGift);
+			for (int slot = 3; slot < 24; slot++) {
 				companion.inventory().setSlot(slot, new ItemStack(Items.STICK, 8));
 			}
 		});
@@ -631,21 +656,41 @@ final class BrainV2AndCombatScenarios {
 			ServerLevel level = player.level();
 			CompanionEntity companion = WorldCompanionManager.get(server)
 					.findLoadedCompanion(server, player.getUUID()).orElseThrow();
-			int chestSticks = 0;
+			int woodChestSticks = 0;
 			if (level.getBlockEntity(baseChestPos) instanceof Container chest) {
 				for (int i = 0; i < chest.getContainerSize(); i++) {
 					if (chest.getItem(i).is(Items.STICK)) {
-						chestSticks += chest.getItem(i).getCount();
+						woodChestSticks += chest.getItem(i).getCount();
 					}
 				}
 			}
+			int oresChestSticks = 0;
+			if (level.getBlockEntity(oresChestPos) instanceof Container chest) {
+				for (int i = 0; i < chest.getContainerSize(); i++) {
+					if (chest.getItem(i).is(Items.STICK)) {
+						oresChestSticks += chest.getItem(i).getCount();
+					}
+				}
+			}
+			boolean keptNamedGift = false;
+			for (int i = 0; i < InventoryComponent.SIZE; i++) {
+				ItemStack s = companion.inventory().getSlot(i);
+				if (!s.isEmpty() && s.has(DataComponents.CUSTOM_NAME)) {
+					keptNamedGift = true;
+					break;
+				}
+			}
 			int keptBeef = companion.inventory().snapshotItemCounts().getOrDefault("minecraft:cooked_beef", 0);
-			assertTrue(chestSticks >= 100, "Expected surplus sticks deposited into base chest, got " + chestSticks);
+			assertTrue(woodChestSticks >= 100,
+					"Expected surplus sticks sorted into themed WOOD chest, got " + woodChestSticks);
+			assertTrue(oresChestSticks == 0,
+					"Closer ORES chest must NOT receive wood sticks when WOOD chest is known, got " + oresChestSticks);
+			assertTrue(keptNamedGift, "Custom-named personal gift must NEVER be unloaded into a chest");
 			assertTrue(keptBeef >= InventoryComponent.RESERVE_EDIBLE_ITEMS,
 					"Companion must preserve edible reserve (>= 4), kept " + keptBeef);
 			SoulMateMod.LOGGER.info(
-					"[BaseRoutineGameTest] Autonomous base-chest unload verified: chestSticks={}, keptBeef={}, occupiedSlots={}",
-					chestSticks, keptBeef, companion.inventory().occupiedSlotCount());
+					"[BaseRoutineGameTest] Memory v2 thematic WOOD chest sort + gift protection verified: woodSticks={}, oresSticks={}, keptGift={}, keptBeef={}",
+					woodChestSticks, oresChestSticks, keptNamedGift, keptBeef);
 		});
 
 		// 2. Cooperative Boat boarding & auto-dismount

@@ -1,5 +1,6 @@
 package com.soulmate.core.brain;
 
+import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.mind.CompanionEmote;
 import com.soulmate.api.mind.ExpressionMood;
 import com.soulmate.api.mind.ExpressionState;
@@ -68,14 +69,26 @@ public final class BodyLanguageController {
 		}
 		companion.setExpressionState(expressionState());
 
-		// 4. Calm contextual torch holding in dark areas when idle (never interrupts active orders/requests/combat)
+		// 4. Calm contextual torch holding in dark areas & DangerZone alertness when idle (never interrupts active orders/requests/combat)
 		if (lastTorchCheckTick < 0L || gameTime - lastTorchCheckTick >= TORCH_CHECK_INTERVAL_TICKS) {
 			lastTorchCheckTick = gameTime;
 			boolean busy = companion.taskQueue().activeTask().isPresent()
 					|| companion.requestQueue().activeRequest().isPresent()
 					|| companion.brain().situation().hostileNearOwner();
-			if (!busy && companion.brain().situation().isDark()) {
-				companion.inventory().equipTorchIfPresent(companion);
+			if (!busy) {
+				BlockPos3i myPos = new BlockPos3i(companion.getBlockX(), companion.getBlockY(), companion.getBlockZ());
+				boolean nearDanger = companion.brain().spatialMemory()
+						.nearestDangerZone(myPos, 8.0, gameTime).isPresent();
+				if (nearDanger) {
+					setPosture(Posture.ALERT);
+					setExpressionMood(ExpressionMood.WORRIED);
+				} else if (posture == Posture.ALERT && expressionMood == ExpressionMood.WORRIED) {
+					setPosture(Posture.NEUTRAL);
+					setExpressionMood(ExpressionMood.CALM);
+				}
+				if (companion.brain().situation().isDark()) {
+					companion.inventory().equipTorchIfPresent(companion);
+				}
 			}
 		}
 	}

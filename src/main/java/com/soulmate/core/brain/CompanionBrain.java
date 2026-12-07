@@ -5,7 +5,9 @@ import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
 import com.soulmate.ai.bt.engine.BtDebugger;
 import com.soulmate.ai.mind.BrainEventBus;
 import com.soulmate.ai.mind.EpisodicMemory;
+import com.soulmate.ai.mind.LongTermMemory;
 import com.soulmate.ai.mind.SpatialMemory;
+import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.mind.BrainEvent;
 import com.soulmate.api.mind.CompanionMechanic;
 import com.soulmate.api.mind.CompanionVitals;
@@ -14,14 +16,17 @@ import com.soulmate.api.mind.PersonalityProfile;
 import com.soulmate.api.mind.WorldSituation;
 import com.soulmate.api.skill.SkillModifierQuery;
 import com.soulmate.config.SoulMateConfig;
+import com.soulmate.core.component.ItemPolicy;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.pathing.CompanionNavigationService;
 import com.soulmate.core.world.WorldInteractionService;
 import com.soulmate.core.world.WorldSituationSampler;
 import com.soulmate.registry.SoulMateRegistriesImpl;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.HashMap;
 import java.util.List;
@@ -44,6 +49,7 @@ public final class CompanionBrain {
 	private final BodyLanguageController bodyLanguage;
 	private final EpisodicMemory memory = new EpisodicMemory();
 	private final SpatialMemory spatialMemory = new SpatialMemory();
+	private final LongTermMemory longTermMemory = new LongTermMemory();
 	private final WorldSituationSampler.SamplerCache samplerCache = new WorldSituationSampler.SamplerCache();
 	private PersonalityProfile personality = PersonalityProfile.BALANCED;
 	private BrainEventBus eventBus;
@@ -55,6 +61,7 @@ public final class CompanionBrain {
 	private final Map<Identifier, Long> mechanicLastTick = new HashMap<>();
 	private long lastPassivePickupTick = -1L;
 	private long lastRangedShotTick = Long.MIN_VALUE;
+	private long lastLongTermSampleTick = Long.MIN_VALUE;
 
 	public CompanionBrain(CompanionEntity companion) {
 		this.companion = companion;
@@ -83,6 +90,10 @@ public final class CompanionBrain {
 		return spatialMemory;
 	}
 
+	public LongTermMemory longTermMemory() {
+		return longTermMemory;
+	}
+
 	public long lastRangedShotTick() {
 		return lastRangedShotTick;
 	}
@@ -101,6 +112,11 @@ public final class CompanionBrain {
 
 	public void setPersonality(PersonalityProfile profile) {
 		this.personality = profile != null ? profile : PersonalityProfile.BALANCED;
+	}
+
+	public void driftPersonality(
+			float dCuriosity, float dBravery, float dSociability, float dPlayfulness, float dCarefulness) {
+		this.personality = this.personality.drift(dCuriosity, dBravery, dSociability, dPlayfulness, dCarefulness);
 	}
 
 	public BrainEventBus eventBus() {
@@ -152,6 +168,7 @@ public final class CompanionBrain {
 	public void tick(ServerLevel level) {
 		long gameTime = level.getGameTime();
 		int phase = Math.abs(companion.getId());
+		spatialMemory.setActiveDimension(level.dimension().identifier().toString());
 
 		// 1. Touch-range passive item pickup (phase-staggered cadence across companions)
 		int pickupInterval = SoulMateConfig.current().passivePickupIntervalTicks();
@@ -173,6 +190,31 @@ public final class CompanionBrain {
 				? level.getServer().getPlayerList().getPlayer(companion.ownerUuid())
 				: null;
 		bodyLanguage.tick(level, owner, gameTime);
+
+		// 4b. Lightweight periodic LongTermMemory & DangerZone readiness sync (every 100 ticks)
+		if (lastLongTermSampleTick == Long.MIN_VALUE || gameTime - lastLongTermSampleTick >= 100L) {
+			lastLongTermSampleTick = gameTime;
+			longTermMemory.observeDayCount(level.getServer().overworld().getGameTime() / 24000L, gameTime);
+			if (owner != null && owner.level() == level && owner.isUsingItem()) {
+				ItemStack used = owner.getUseItem();
+				if (ItemPolicy.isEdible(used)) {
+					longTermMemory.observeFavoredFood(BuiltInRegistries.ITEM.getKey(used.getItem()).toString());
+				}
+			}
+			// Refresh active danger zones into 3D A* dynamic path penalties so companion avoids recent death/ambush spots
+			BlockPos3i myPos = new BlockPos3i(companion.getBlockX(), companion.getBlockY(), companion.getBlockZ());
+			var activeZones = spatialMemory.activeDangerZones(gameTime);
+			for (int i = 0; i < activeZones.size(); i++) {
+				var zone = activeZones.get(i);
+				double dx = zone.pos().x() - myPos.x();
+				double dz = zone.pos().z() - myPos.z();
+				if (dx * dx + dz * dz <= 32.0 * 32.0) {
+					locomotion.failureHeatmap().recordFailure(
+							zone.pos().x(), zone.pos().y(), zone.pos().z(),
+							Math.min(18.0, 6.0 * zone.severity()), 120L, gameTime);
+				}
+			}
+		}
 
 		// 5. Priority-layered Gaze controller (20 Hz; yields body/head pitch while horizontally diving/swimming)
 		boolean moving = locomotion.isActive() || !companion.getNavigation().isDone();
@@ -245,9 +287,13 @@ public final class CompanionBrain {
 				.append(" | Memory(").append(memory.size()).append("): ")
 				.append(memory.compactSummary(3)).append('\n');
 		sb.append("  Expr: ").append(bodyLanguage.expressionState())
+				.append(" | Dim: ").append(spatialMemory.activeDimension())
 				.append(" | Home: ").append(spatialMemory.homeAnchor().map(Object::toString).orElse("none"))
+				.append(" | Chests: ").append(spatialMemory.rememberedChests().size())
+				.append(" | Dangers: ").append(spatialMemory.activeDangerZones(gameTime).size())
 				.append(" | OwnerAfk: ").append(bodyLanguage.ownerTracker().afkTicks()).append("t (")
 				.append(bodyLanguage.ownerTracker().heldCategory()).append(")\n");
+		sb.append("  LongTerm: ").append(longTermMemory.compactSummary(4)).append('\n');
 		Map<Identifier, String> bb = runner.blackboard().snapshot(gameTime);
 		sb.append("  Blackboard (").append(bb.size()).append("): ").append(bb);
 	}
@@ -271,6 +317,9 @@ public final class CompanionBrain {
 				+ ", raining=" + situation.raining() + ", night=" + situation.nightTime()
 				+ ", expr=" + bodyLanguage.expressionState().posture() + "/" + bodyLanguage.expressionState().mood()
 				+ ", home=" + spatialMemory.homeAnchor().map(Object::toString).orElse("none")
+				+ ", dim=" + spatialMemory.activeDimension()
+				+ ", chests=" + spatialMemory.rememberedChests().size()
+				+ ", longTerm={" + longTermMemory.compactSummary(3) + "}"
 				+ ", ownerAfk=" + bodyLanguage.ownerTracker().afkTicks()
 				+ ", recentMemory=[" + memory.compactSummary(4) + "]"
 				+ ", tactical=" + locomotion.lastTacticalNote()

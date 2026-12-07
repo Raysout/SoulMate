@@ -7,6 +7,7 @@ import com.soulmate.ai.bt.composite.PrioritySelectorNode;
 import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
 import com.soulmate.ai.bt.leaf.FrontierExploreHelper;
 import com.soulmate.ai.mind.EpisodicMemory;
+import com.soulmate.ai.mind.LongTermMemory;
 import com.soulmate.ai.mind.SpatialMemory;
 import com.soulmate.ai.mind.impulse.DepositToBaseChestImpulse;
 import com.soulmate.ai.mind.impulse.RideVehicleWithOwnerImpulse;
@@ -19,6 +20,7 @@ import com.soulmate.api.bt.BtStatus;
 import com.soulmate.api.bt.BudgetedScanCursor;
 import com.soulmate.api.bt.CompanionSensor;
 import com.soulmate.api.bt.FoodTarget;
+import com.soulmate.api.mind.ChestCategory;
 import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.api.mind.MindState;
 import com.soulmate.api.mind.OwnerActivity;
@@ -50,6 +52,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -591,6 +594,116 @@ final class Priority1And2UnitTest {
 		assertEquals(FrontierExploreHelper.StepOutcome.EXHAUSTED, outcome, "Helper must exhaust after visiting all planned waypoints");
 		assertTrue(helper.isExhausted());
 		assertTrue(visitedTargets.size() >= 5, "Expected remembered spot + 4 ring-1 sectors, got " + visitedTargets);
+	}
+
+	@Test
+	void memoryV2DimensionIsolationMultiChestDangerZonesAndCodecRoundTrip() {
+		SpatialMemory memory = new SpatialMemory();
+		BlockPos3i origin = new BlockPos3i(0, 64, 0);
+		BlockPos3i oresChest = new BlockPos3i(4, 64, 0);
+		BlockPos3i woodChest = new BlockPos3i(10, 64, 0);
+		BlockPos3i toolsChest = new BlockPos3i(12, 64, 0);
+		BlockPos3i portalOverworld = new BlockPos3i(20, 64, 0);
+		BlockPos3i dangerSpot = new BlockPos3i(-12, 64, 5);
+
+		memory.setActiveDimension("minecraft:overworld");
+		memory.rememberChest(oresChest, Set.of(ChestCategory.ORES), 100L);
+		memory.rememberChest(woodChest, Set.of(ChestCategory.WOOD), 105L);
+		memory.rememberChest(toolsChest, Set.of(ChestCategory.TOOLS), 110L);
+		memory.rememberAnchor(PointOfInterest.Kind.NETHER_PORTAL, portalOverworld, 115L);
+		memory.rememberDangerZone(dangerSpot, "lava", 1.8f, 400L, 120L);
+
+		// Thematic chest sorting chooses WOOD chest even though ORES chest is closer!
+		assertEquals(Optional.of(woodChest), memory.findBestChestForCategory(ChestCategory.WOOD, origin, 24.0, 130L));
+		assertEquals(Optional.of(oresChest), memory.findBestChestForCategory(ChestCategory.ORES, origin, 24.0, 130L));
+		// Tool chest lookup prioritizes TOOLS-tagged chest first!
+		List<BlockPos3i> toolChests = memory.findToolChests(origin, 24.0, 130L);
+		assertEquals(toolsChest, toolChests.get(0));
+
+		// Danger zone active before TTL, expires cleanly past TTL
+		assertTrue(memory.nearestDangerZone(origin, 20.0, 200L).isPresent());
+		assertTrue(memory.nearestDangerZone(origin, 20.0, 600L).isEmpty());
+		// Re-add danger zone for serialization test
+		memory.rememberDangerZone(dangerSpot, "death:mob", 2.5f, 5000L, 610L);
+
+		// Dimension isolation: Nether must NOT see Overworld chests, portals, or dangers!
+		BlockPos3i netherPortal = new BlockPos3i(3, 70, 3);
+		memory.setActiveDimension("minecraft:the_nether");
+		assertTrue(memory.rememberedChests().isEmpty());
+		assertTrue(memory.anchorOf(PointOfInterest.Kind.NETHER_PORTAL).isEmpty());
+		assertTrue(memory.activeDangerZones(620L).isEmpty());
+		memory.rememberAnchor(PointOfInterest.Kind.NETHER_PORTAL, netherPortal, 620L);
+		assertEquals(Optional.of(netherPortal), memory.anchorOf(PointOfInterest.Kind.NETHER_PORTAL));
+
+		// Full DFU codec round-trip across both dimensions
+		BrainMemoryCodecs.SpatialSnapshot snap = BrainMemoryCodecs.SpatialSnapshot.from(memory);
+		JsonElement json = BrainMemoryCodecs.SPATIAL_SNAPSHOT_CODEC.encodeStart(JsonOps.INSTANCE, snap).getOrThrow();
+		BrainMemoryCodecs.SpatialSnapshot decoded = BrainMemoryCodecs.SPATIAL_SNAPSHOT_CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
+
+		SpatialMemory restored = new SpatialMemory();
+		decoded.applyTo(restored);
+		restored.setActiveDimension("minecraft:overworld");
+		assertEquals(3, restored.rememberedChests().size());
+		assertEquals(Optional.of(woodChest), restored.findBestChestForCategory(ChestCategory.WOOD, origin, 24.0, 630L));
+		assertEquals(Optional.of(portalOverworld), restored.anchorOf(PointOfInterest.Kind.NETHER_PORTAL));
+		assertEquals(1, restored.activeDangerZones(630L).size());
+
+		restored.setActiveDimension("minecraft:the_nether");
+		assertEquals(Optional.of(netherPortal), restored.anchorOf(PointOfInterest.Kind.NETHER_PORTAL));
+		assertTrue(restored.rememberedChests().isEmpty());
+	}
+
+	@Test
+	void longTermMemoryPersistenceMilestonesStatsAndAdaptivePersonality() {
+		LongTermMemory lt = new LongTermMemory();
+		UUID wolfUuid = UUID.randomUUID();
+		lt.observeDayCount(0L, 100L);
+		lt.observeDayCount(2L, 50000L);
+		lt.recordMobKill(120L);
+		lt.recordOwnerRescue(140L, "creeper_save");
+		lt.recordBlockMined("minecraft:diamond_ore", 160L);
+		lt.recordTaskCompleted("chop_wood", 180L);
+		lt.recordExplorationSuccess("logs", 200L);
+		lt.observeFavoredFood("minecraft:cooked_beef");
+		lt.observeFavoredFood("minecraft:cooked_beef");
+		lt.rememberOwnerPet(wolfUuid);
+
+		assertEquals(3, lt.stats().daysTogether());
+		assertEquals(1, lt.stats().mobsKilledTogether());
+		assertEquals(1, lt.stats().timesRescuedOwner());
+		assertEquals(1, lt.stats().blocksMinedTogether());
+		assertEquals(1, lt.stats().tasksCompleted());
+		assertEquals(1, lt.stats().explorationsCompleted());
+		assertTrue(lt.hasMilestone("first_day"));
+		assertTrue(lt.hasMilestone("first_mob_defeated"));
+		assertTrue(lt.hasMilestone("first_creeper_save"));
+		assertTrue(lt.hasMilestone("first_diamond"));
+		assertTrue(lt.hasMilestone("first_exploration_find"));
+		assertEquals(Optional.of("minecraft:cooked_beef"), lt.favoredFoodId());
+		assertTrue(lt.isRememberedOwnerPet(wolfUuid));
+
+		// Codec round-trip
+		JsonElement json = BrainMemoryCodecs.LONG_TERM_MEMORY_CODEC
+				.encodeStart(JsonOps.INSTANCE, lt.snapshot()).getOrThrow();
+		LongTermMemory.Snapshot decoded = BrainMemoryCodecs.LONG_TERM_MEMORY_CODEC
+				.parse(JsonOps.INSTANCE, json).getOrThrow();
+		LongTermMemory restored = new LongTermMemory();
+		restored.applySnapshot(decoded);
+		assertEquals(lt.stats(), restored.stats());
+		assertEquals(lt.milestones().size(), restored.milestones().size());
+		assertEquals(lt.favoredFoodId(), restored.favoredFoodId());
+		assertTrue(restored.isRememberedOwnerPet(wolfUuid));
+
+		// Adaptive PersonalityProfile drift stays bounded within [0.65, 1.35]
+		PersonalityProfile p = PersonalityProfile.BALANCED;
+		for (int i = 0; i < 100; i++) {
+			p = p.drift(0.02f, 0.02f, -0.02f, 0.0f, 0.01f);
+		}
+		assertEquals(PersonalityProfile.ADAPTIVE_MAX, p.curiosity(), 1e-5f);
+		assertEquals(PersonalityProfile.ADAPTIVE_MAX, p.bravery(), 1e-5f);
+		assertEquals(PersonalityProfile.ADAPTIVE_MIN, p.sociability(), 1e-5f);
+		assertEquals(1.0f, p.playfulness(), 1e-5f);
+		assertEquals(PersonalityProfile.ADAPTIVE_MAX, p.carefulness(), 1e-5f);
 	}
 
 	private static BtContext simpleCtx(CompanionView view, long gameTime) {

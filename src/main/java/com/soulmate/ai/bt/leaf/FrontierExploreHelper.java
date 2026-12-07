@@ -42,6 +42,7 @@ public final class FrontierExploreHelper {
 	};
 
 	private final Deque<BlockPos3i> waypoints = new ArrayDeque<>();
+	private String activeResourceKey = "";
 	private boolean active = false;
 	private boolean exhausted = false;
 	private boolean announced = false;
@@ -121,6 +122,7 @@ public final class FrontierExploreHelper {
 		}
 
 		this.active = true;
+		this.activeResourceKey = resourceKey != null ? resourceKey : "";
 		this.effectiveRadiusUsed = maxRadius;
 		this.startedAtGameTime = now;
 		this.maxDurationTicks = Math.max(200L, view.world().maxExploreTicks());
@@ -243,6 +245,10 @@ public final class FrontierExploreHelper {
 	 * Called by the owning task as soon as a valid target is found during or after exploration.
 	 */
 	public void onTargetFound(BtContext ctx) {
+		if (active) {
+			ctx.companion().mind().longTermMemory().recordExplorationSuccess(activeResourceKey, ctx.gameTime());
+			ctx.companion().mind().driftPersonality(0.01f, 0.0f, 0.0f, 0.0f, 0.0f);
+		}
 		active = false;
 		currentWaypoint = null;
 		lookAroundUntil = Long.MIN_VALUE;

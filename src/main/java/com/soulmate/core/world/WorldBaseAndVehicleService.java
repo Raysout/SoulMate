@@ -1,6 +1,7 @@
 package com.soulmate.core.world;
 
 import com.soulmate.api.bt.BlockPos3i;
+import com.soulmate.api.mind.ChestCategory;
 import com.soulmate.api.mind.PointOfInterest;
 import com.soulmate.core.brain.GazeController;
 import com.soulmate.core.component.InventoryComponent;
@@ -22,8 +23,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.phys.AABB;
 
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * World-level service for everyday survival cooperation:
@@ -87,6 +91,7 @@ public final class WorldBaseAndVehicleService {
 
 		if (movedTotal > 0) {
 			container.setChanged();
+			inspectAndRememberChest(entity, level, chestPos);
 			entity.brain().gaze().request(
 					GazeController.Priority.INTERACT_AND_TOSS,
 					chestPos.getX() + 0.5, chestPos.getY() + 0.5, chestPos.getZ() + 0.5,
@@ -95,6 +100,73 @@ public final class WorldBaseAndVehicleService {
 			entity.navigationService().setLastTacticalNote("deposited_surplus_to_chest");
 		}
 		return movedTotal;
+	}
+
+	/**
+	 * Inspects a loaded container and records its thematic {@link ChestCategory} contents into
+	 * dimension-aware {@code SpatialMemory} so future tool lookups and surplus deposits target the right chest.
+	 */
+	public static Set<ChestCategory> inspectAndRememberChest(
+			CompanionEntity entity, ServerLevel level, BlockPos chestPos) {
+		if (!level.isLoaded(chestPos) || !(level.getBlockEntity(chestPos) instanceof Container container)) {
+			return Set.of();
+		}
+		EnumSet<ChestCategory> cats = EnumSet.noneOf(ChestCategory.class);
+		int size = container.getContainerSize();
+		for (int i = 0; i < size; i++) {
+			ItemStack stack = container.getItem(i);
+			if (!stack.isEmpty()) {
+				cats.add(ItemPolicy.classifyChestCategory(stack));
+			}
+		}
+		entity.brain().spatialMemory().rememberChest(
+				new BlockPos3i(chestPos.getX(), chestPos.getY(), chestPos.getZ()),
+				cats,
+				level.getGameTime());
+		return cats;
+	}
+
+	/**
+	 * Computes the dominant {@link ChestCategory} among non-essential surplus stacks currently carried
+	 * by the companion, enabling thematic chest selection during autonomous unloading.
+	 */
+	public static ChestCategory dominantSurplusCategory(CompanionEntity entity) {
+		InventoryComponent inv = entity.inventory();
+		EnumMap<ChestCategory, Integer> counts = new EnumMap<>(ChestCategory.class);
+		int edibleReserveLeft = InventoryComponent.RESERVE_EDIBLE_ITEMS;
+		int scaffoldReserveLeft = InventoryComponent.RESERVE_SCAFFOLD_BLOCKS;
+		for (int i = 0; i < InventoryComponent.SIZE; i++) {
+			ItemStack stack = inv.getSlot(i);
+			if (stack.isEmpty() || ItemPolicy.isEssentialGear(stack)) {
+				continue;
+			}
+			int keep = 0;
+			if (ItemPolicy.isEdible(stack) && edibleReserveLeft > 0) {
+				keep = Math.min(stack.getCount(), edibleReserveLeft);
+				edibleReserveLeft -= keep;
+			} else if (ItemPolicy.isDisposableBuildingBlock(stack) && scaffoldReserveLeft > 0) {
+				keep = Math.min(stack.getCount(), scaffoldReserveLeft);
+				scaffoldReserveLeft -= keep;
+			}
+			int movable = stack.getCount() - keep;
+			if (movable <= 0) {
+				continue;
+			}
+			ChestCategory cat = ItemPolicy.classifyChestCategory(stack);
+			counts.merge(cat, movable, Integer::sum);
+		}
+		ChestCategory best = ChestCategory.MISC;
+		int bestWeight = 0;
+		for (var entry : counts.entrySet()) {
+			if (entry.getKey() == ChestCategory.MISC) {
+				continue;
+			}
+			if (entry.getValue() > bestWeight) {
+				bestWeight = entry.getValue();
+				best = entry.getKey();
+			}
+		}
+		return best;
 	}
 
 	private static int insertIntoContainer(Container container, ItemStack incoming) {

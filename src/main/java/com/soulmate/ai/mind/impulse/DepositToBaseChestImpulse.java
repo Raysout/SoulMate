@@ -5,6 +5,7 @@ import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.bt.BtContext;
 import com.soulmate.api.bt.BtNode;
 import com.soulmate.api.bt.BtStatus;
+import com.soulmate.api.mind.ChestCategory;
 import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.api.mind.EpisodicMemoryView;
 import com.soulmate.api.mind.ImpulseCategory;
@@ -12,7 +13,6 @@ import com.soulmate.api.mind.ImpulseScore;
 import com.soulmate.api.mind.MemoryEvent;
 import com.soulmate.api.mind.MemoryEventType;
 import com.soulmate.api.mind.MindState;
-import com.soulmate.api.mind.PointOfInterest;
 import com.soulmate.api.mind.UtilityImpulse;
 import com.soulmate.api.mind.WorldSituation;
 import com.soulmate.api.pathing.PathStepStatus;
@@ -54,7 +54,10 @@ public final class DepositToBaseChestImpulse implements UtilityImpulse {
 		if (view.bag().occupiedSlotCount() < FULL_SLOT_THRESHOLD) {
 			return ImpulseScore.NONE;
 		}
-		Optional<BlockPos3i> chestOpt = view.mind().spatialMemory().anchorOf(PointOfInterest.Kind.CHEST);
+		BlockPos3i origin = new BlockPos3i(view.body().blockX(), view.body().blockY(), view.body().blockZ());
+		ChestCategory preferred = view.bag().dominantSurplusCategory();
+		Optional<BlockPos3i> chestOpt = view.mind().spatialMemory()
+				.findBestChestForCategory(preferred, origin, 24.0, ctx.gameTime());
 		if (chestOpt.isEmpty()) {
 			return ImpulseScore.NONE;
 		}
@@ -88,7 +91,11 @@ public final class DepositToBaseChestImpulse implements UtilityImpulse {
 			long now = ctx.gameTime();
 
 			if (targetChest == null) {
-				targetChest = view.mind().spatialMemory().anchorOf(PointOfInterest.Kind.CHEST).orElse(null);
+				BlockPos3i origin = new BlockPos3i(body.blockX(), body.blockY(), body.blockZ());
+				ChestCategory preferred = view.bag().dominantSurplusCategory();
+				targetChest = view.mind().spatialMemory()
+						.findBestChestForCategory(preferred, origin, 24.0, now)
+						.orElse(null);
 				startedAt = now;
 				if (targetChest == null) {
 					return BtStatus.FAILURE;

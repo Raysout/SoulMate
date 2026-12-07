@@ -77,6 +77,7 @@ public final class SocialGreetingImpulse implements UtilityImpulse {
 				social.playVoice(VoiceEvent.GREETING);
 				mind.adjustTrust(1.5f);
 				mind.adjustMood(0.10f);
+				mind.driftPersonality(0.0f, 0.0f, 0.005f, 0.005f, 0.0f);
 				mind.recordMemory(MemoryEvent.of(
 						MemoryEventType.GREETED_OWNER,
 						"shift_greeting",

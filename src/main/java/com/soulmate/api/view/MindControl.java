@@ -4,8 +4,11 @@ import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.mind.BrainEvent;
 import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.api.mind.EpisodicMemoryView;
+import com.soulmate.api.mind.LongTermMemoryView;
+import com.soulmate.api.mind.LongTermStats;
 import com.soulmate.api.mind.MemoryEvent;
 import com.soulmate.api.mind.MemoryEventType;
+import com.soulmate.api.mind.MilestoneRecord;
 import com.soulmate.api.mind.MindState;
 import com.soulmate.api.mind.OwnerHeldCategory;
 import com.soulmate.api.mind.PersonalityProfile;
@@ -16,6 +19,8 @@ import com.soulmate.api.mind.WorldSituation;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * Cognitive mind state, world situation snapshot, and episodic memory access surface.
@@ -55,6 +60,14 @@ public interface MindControl {
 		return PersonalityProfile.BALANCED;
 	}
 
+	default void driftPersonality(
+			float dCuriosity, float dBravery, float dSociability, float dPlayfulness, float dCarefulness) {
+	}
+
+	default LongTermMemoryView longTermMemory() {
+		return NOOP_LONG_TERM;
+	}
+
 	default long ownerAfkTicks() {
 		return 0L;
 	}
@@ -84,6 +97,25 @@ public interface MindControl {
 		@Override public Optional<BlockPos3i> homeAnchor() { return Optional.empty(); }
 		@Override public Optional<BlockPos3i> anchorOf(PointOfInterest.Kind kind) { return Optional.empty(); }
 		@Override public Map<PointOfInterest.Kind, BlockPos3i> snapshotAnchors() { return Map.of(); }
+	};
+
+	LongTermMemoryView NOOP_LONG_TERM = new LongTermMemoryView() {
+		@Override public boolean recordMilestone(String key, String detail, long gameTime) { return false; }
+		@Override public boolean hasMilestone(String key) { return false; }
+		@Override public List<MilestoneRecord> milestones() { return List.of(); }
+		@Override public LongTermStats stats() { return LongTermStats.EMPTY; }
+		@Override public void recordMobKill(long gameTime) { }
+		@Override public void recordOwnerRescue(long gameTime, String detail) { }
+		@Override public void recordBlockMined(String blockId, long gameTime) { }
+		@Override public void recordTaskCompleted(String taskId, long gameTime) { }
+		@Override public void recordExplorationSuccess(String target, long gameTime) { }
+		@Override public void observeDayCount(long currentDayIndex, long gameTime) { }
+		@Override public Optional<String> favoredFoodId() { return Optional.empty(); }
+		@Override public void observeFavoredFood(String itemId) { }
+		@Override public void rememberOwnerPet(UUID petUuid) { }
+		@Override public boolean isRememberedOwnerPet(UUID entityUuid) { return false; }
+		@Override public Set<UUID> rememberedOwnerPets() { return Set.of(); }
+		@Override public String compactSummary(int maxMilestones) { return "none"; }
 	};
 
 	MindControl NOOP = new MindControl() {
