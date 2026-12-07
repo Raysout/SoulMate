@@ -10,6 +10,8 @@ import com.soulmate.api.pathing.PathStepStatus;
 import com.soulmate.api.tactical.CompanionReflex;
 import net.minecraft.resources.Identifier;
 
+import java.util.Optional;
+
 /**
  * Proactive reflex: when burning and water is within reach, sprints straight into the water to extinguish.
  */
@@ -29,6 +31,14 @@ public final class ExtinguishFireReflex implements CompanionReflex {
 	public BtNode createAction(CompanionView view, long gameTime) {
 		BlockPos3i initialWater = view.findNearestWaterPos(SEARCH_RADIUS).orElse(null);
 		return new SeekWaterNode(initialWater);
+	}
+
+	@Override
+	public Optional<BtNode> tryTrigger(CompanionView view, long gameTime) {
+		if (!view.isOnFire()) {
+			return Optional.empty();
+		}
+		return view.findNearestWaterPos(SEARCH_RADIUS).map(SeekWaterNode::new);
 	}
 
 	private static final class SeekWaterNode implements BtNode {

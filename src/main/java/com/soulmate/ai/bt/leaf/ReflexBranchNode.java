@@ -9,6 +9,7 @@ import com.soulmate.registry.ReflexRegistry;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * High-priority BT branch evaluating registered {@link CompanionReflex} instincts in priority order.
@@ -35,10 +36,11 @@ public final class ReflexBranchNode implements BtNode {
 			if (activeReflex != null && candidate.priority() >= activeReflex.priority()) {
 				break;
 			}
-			if (candidate.shouldTrigger(view, now)) {
+			Optional<BtNode> triggered = candidate.tryTrigger(view, now);
+			if (triggered.isPresent()) {
 				stopActive(ctx);
 				activeReflex = candidate;
-				activeAction = candidate.createAction(view, now);
+				activeAction = triggered.get();
 				view.recordTacticalNote("reflex:" + candidate.id().getPath());
 				break;
 			}

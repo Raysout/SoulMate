@@ -6,6 +6,7 @@ import com.soulmate.api.pathing.MoveStep;
 import com.soulmate.api.pathing.MovementRule;
 import com.soulmate.api.pathing.PathCapabilities;
 import com.soulmate.api.pathing.PathResult;
+import com.soulmate.core.brain.GazeController;
 import com.soulmate.core.pathing.CompanionSwimController;
 import com.soulmate.registry.MovementRuleRegistry;
 import net.minecraft.resources.Identifier;
@@ -570,6 +571,37 @@ class AStarPathfinderTest {
 		assertTrue(CompanionSwimController.nextResurfacingState(true, true, 180, 300));
 		assertFalse(CompanionSwimController.nextResurfacingState(true, true, 285, 300));
 		assertFalse(CompanionSwimController.nextResurfacingState(true, false, 60, 300));
+	}
+
+	@Test
+	void gazeAlignmentRejectsBlocksBehindBackAndAcceptsFacingOrUnderfootBlocks() {
+		// Companion at (0, eye=1.62, 0) facing South (yaw = 0 -> +Z direction, pitch = 0)
+		// Block directly ahead (+Z): aligned!
+		assertTrue(GazeController.isAimedWithinTolerance(0.0, 1.62, 0.0, 0.0f, 0.0f, 0.0f, 0.0, 1.5, 2.0));
+		// Block directly behind (-Z): rejected so companion MUST turn around before breaking/placing/using!
+		assertFalse(GazeController.isAimedWithinTolerance(0.0, 1.62, 0.0, 0.0f, 0.0f, 0.0f, 0.0, 1.5, -2.0));
+		// Head turned toward +X (yaw = -90), but body still twisted at +Z (0 -> 90 deg body lag): rejected until shoulders turn!
+		assertFalse(GazeController.isAimedWithinTolerance(0.0, 1.62, 0.0, -90.0f, 0.0f, 0.0f, 2.0, 1.5, 0.0));
+		// Both head and body turned toward +X (-90): accepted!
+		assertTrue(GazeController.isAimedWithinTolerance(0.0, 1.62, 0.0, -90.0f, -80.0f, 0.0f, 2.0, 1.5, 0.0));
+		// Block directly underfoot: accepted when looking down (+80 pitch), rejected when staring straight ahead (0 pitch)
+		assertFalse(GazeController.isAimedWithinTolerance(0.0, 1.62, 0.0, 0.0f, 0.0f, 0.0f, 0.0, -0.5, 0.0));
+		assertTrue(GazeController.isAimedWithinTolerance(0.0, 1.62, 0.0, 0.0f, 0.0f, 75.0f, 0.0, -0.5, 0.0));
+	}
+
+	@Test
+	void indexedHeapDecreaseKeyAndTimeSlicedStepRespectBudget() {
+		TestGridTerrain terrain = TestGridTerrain.flatFloor(20, 20);
+		terrain.fillBox(10, 1, 0, 10, 2, 16, CellType.SOLID); // Wall forcing detour around z=17
+
+		AStarPathfinder.BudgetedJob job = new AStarPathfinder.BudgetedJob(
+				terrain, new BlockPos3i(1, 1, 1), AStarPathfinder.Goal.exact(18, 1, 1), PathCapabilities.NON_DESTRUCTIVE);
+		PathResult partial = job.step(10, 5_000_000L);
+		assertEquals(PathResult.Status.IN_PROGRESS, partial.status(), "10-node budget should pause cleanly mid-search");
+
+		PathResult done = job.step(2000, 50_000_000L);
+		assertTrue(done.isFound(), "Resumed indexed-heap job must finish cleanly around wall");
+		assertTrue(done.steps().stream().anyMatch(s -> s.z() >= 17), "Must route cleanly around wall");
 	}
 
 	private static void assertPathNeverTouchesHazard(TestGridTerrain terrain, PathResult res) {

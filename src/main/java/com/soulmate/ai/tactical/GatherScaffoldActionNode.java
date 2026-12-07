@@ -71,7 +71,9 @@ public final class GatherScaffoldActionNode implements BtNode {
 		}
 		if (pos.distanceSqTo(view.x(), view.eyeY(), view.z()) <= BREAK_REACH_SQ) {
 			view.stopNavigation();
-			view.lookAt(pos.x() + 0.5, pos.y() + 0.5, pos.z() + 0.5);
+			if (!view.focusWorldAction(pos.x() + 0.5, pos.y() + 0.5, pos.z() + 0.5)) {
+				return BtStatus.RUNNING;
+			}
 			view.equipBestToolFor(pos.x(), pos.y(), pos.z());
 			float perTick = view.destroyProgressPerTick(pos.x(), pos.y(), pos.z());
 			if (perTick <= 0.0f) {

@@ -91,6 +91,16 @@ public interface CompanionView {
 
 	void lookAt(double x, double y, double z);
 
+	/**
+	 * Kernel "Look-Before-Act" gate for block breaking, placing, and interaction.
+	 * Locks high-priority gaze &amp; body turn onto {@code (x, y, z)} and returns {@code true}
+	 * once the companion is facing the target so it never acts behind its back.
+	 */
+	default boolean focusWorldAction(double x, double y, double z) {
+		lookAt(x, y, z);
+		return true;
+	}
+
 	void swingHand();
 
 	boolean teleportNearOwner();

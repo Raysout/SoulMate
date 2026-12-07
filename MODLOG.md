@@ -432,3 +432,22 @@
   - `MinecraftTerrainView`: `Long2ByteOpenHashMap` (0 boxing) + кэш последнего `LevelChunk` (`getLoadedChunk`) для `isLoaded`, `cellAt` и `breakCostAt` (~95% обращений без хеширования `ServerChunkCache`).
   - `CompanionNavigationService`: бюджет повышен до `320` узлов на первый тик и `192`/тик далее (большинство маршрутов считаются за 1 тик `< 0.5 мс`).
 - **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL`** (60 JUnit 5 тестов + полный живой прогон MC 26.3, 0 ошибок мода).
+
+### Максимальный разгон 3D A* (безопасный для TPS/ПК) + Ядерное правило взгляда «Look-Before-Act»
+- **Ускорение алгоритма без ущерба для игры и ПК игрока:**
+  - `AStarPathfinder`: стандартная `PriorityQueue<Node>` заменена на собственную плоскую **индексированную бинарную мин-кучу (`NodeMinHeap`)** с `O(log n)` обновлением ключа на месте (`decreaseKey` по `Node.heapIndex`, мутабельные поля узла) — 0 дубликатов узлов и лишних аллокаций при релаксации; добавлен двойной ограничитель `step(int nodeBudget, long maxNanos)` с проверкой времени каждые 32 узла.
+  - `MinecraftTerrainView`: добавлен 1-слотовый кэш **`LevelChunkSection`** (`lastSectionIdx`, `lastSection`) с мгновенным обходом пустых секций через `section.hasOnlyAir()` и прямым чтением палитры `section.getBlockState(x & 15, y & 15, z & 15)`; ускорен `classify(...)` (быстрая проверка `state.isAir()`, пропуск тегов жидкостей при `fluid.isEmpty()`, быстрый выход `state.isSolidRender()` для сплошных непрозрачных кубов).
+  - `CompanionNavigationService`: адаптивный бюджет `512` узлов на первый тик и `256`/тик далее при жёстком временном потолке **`1.5 мс/тик`** (`MAX_PLAN_NANOS_PER_TICK = 1_500_000L`) — на мощных ПК маршруты считаются за 1 тик (живая телеметрия `[Pit4Diag]` показала `0.09 мс` на поиск выхода из ямы), на слабых ПК планировщик гарантированно отдаёт тик без просадки TPS.
+  - Однопроходные рефлексы (`CompanionReflex.tryTrigger`, `ReflexBranchNode`, `ExtinguishFireReflex`, `YieldToBuilderReflex`): устранены двойные сканы мира в `shouldTrigger` + `createNode`.
+  - `EscapeEnclosureReflex`: исправлен скрытый баг с отменой `PILLAR_UP` в верхней точке прыжка — `isEnclosedInPitOrBox()` возвращает `false` в воздухе (`!onGround()`), поэтому активная навигация больше не прерывается в полёте до завершения постановки блока под ноги.
+- **Ядерное правило «Смотри туда, куда действуешь» (Look-Before-Act):**
+  - `GazeController`: введён наивысший приоритет `Priority.WORLD_ACTION` (плавный поворот головы `42°/тик` и плеч/корпуса `26°/тик` к цели без перехвата `yRot` у `MoveControl` после завершения действия) + метод `focusAndAim(x, y, z, holdTicks, gameTime)` с чистой геометрической проверкой `isAimedWithinTolerance` (`yaw ≤ 36°`, `bodyYaw ≤ 60°`, `pitch ≤ 40°`; для блоков прямо под ногами `horiz < 0.45` угол yaw не блокирует действие; предохранитель `MAX_AIM_WAIT_TICKS = 7` исключает софтлок).
+  - `CompanionView` + `CompanionEntityView`: добавлен единый контракт ядра `focusWorldAction(x, y, z)`, которым пользуются все действия с блоками и миром:
+    - `BreakBlockNode`, `GatherScaffoldActionNode`,
+    - `TerrainActionStepHandler` (ломка, мосты `PLACE_BRIDGE`, подъём столбом `PILLAR_UP`, постановка из рюкзака),
+    - `DoorGateStepHandler` (открытие дверей, калиток, рычагов/кнопок, а также естественный взгляд назад + взмах рукой при закрытии за собой),
+    - `WorldInteractionService` (ломка, сбор/посадка урожая, охота).
+  - `CompanionNavigationService.updateDestinationGaze`: не перебивает взгляд маршрутом, пока `executor.isBusyAction()`.
+- **Проверка:**
+  - JUnit 5: **62 теста** (+2 в `AStarPathfinderTest`: `gazeAlignmentRejectsBlocksBehindBackAndAcceptsFacingOrUnderfootBlocks` и `indexedHeapDecreaseKeyAndTimeSlicedStepRespectBudget`) — **`BUILD SUCCESSFUL`**.
+  - Полный живой прогон Minecraft 26.3 (`.\gradlew.bat build runClientGameTest --no-daemon`): **`BUILD SUCCESSFUL`** (3m 14s, пройдены Stage 1–4, `FenceGate`, `IronDoor+Lever`, ямы 1–2 блока, `PILLAR_UP` из бедроковой ямы, `+`-перекрёсток, 7-блочная берёза, `DESCEND_BREAK`, рефлексы, `SwimGameTest`, перезагрузка мира, 0 ошибок мода).

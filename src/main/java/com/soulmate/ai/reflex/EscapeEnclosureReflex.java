@@ -41,10 +41,6 @@ public final class EscapeEnclosureReflex implements CompanionReflex {
 		@Override
 		public BtStatus tick(BtContext ctx) {
 			CompanionView view = ctx.companion();
-			if (!view.isEnclosedInPitOrBox()) {
-				view.stopNavigation();
-				return BtStatus.SUCCESS;
-			}
 			long now = ctx.gameTime();
 			if (startedAt == Long.MIN_VALUE) {
 				startedAt = now;
@@ -52,7 +48,11 @@ public final class EscapeEnclosureReflex implements CompanionReflex {
 				view.stopNavigation();
 				return BtStatus.FAILURE;
 			}
+			// Never cancel an active escape path mid-jump (when isEnclosedInPitOrBox() temporarily returns false in air)
 			if (!view.isNavigating()) {
+				if (!view.isEnclosedInPitOrBox()) {
+					return BtStatus.SUCCESS;
+				}
 				if (!view.navigateToOwner(1.12)) {
 					return BtStatus.FAILURE;
 				}

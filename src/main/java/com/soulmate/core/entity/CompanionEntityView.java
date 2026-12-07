@@ -153,6 +153,10 @@ final class CompanionEntityView implements CompanionView {
 		return entity.getNavigation().isInProgress() || entity.navigationService().isActive();
 	}
 	@Override public void lookAt(double x, double y, double z) { entity.setSmoothLookTarget(x, y, z, 12L); }
+	@Override
+	public boolean focusWorldAction(double x, double y, double z) {
+		return entity.brain().gaze().focusAndAim(x, y, z, 10L, entity.level().getGameTime());
+	}
 	@Override public void swingHand() { entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT); }
 
 	@Override

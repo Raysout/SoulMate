@@ -67,7 +67,10 @@ public final class BreakBlockNode implements BtNode {
 			return BtStatus.FAILURE;
 		}
 
-		view.lookAt(pos.x() + 0.5, pos.y() + 0.5, pos.z() + 0.5);
+		// Kernel rule: always turn head & body to face the block before swinging/breaking (never mine behind back)
+		if (!view.focusWorldAction(pos.x() + 0.5, pos.y() + 0.5, pos.z() + 0.5)) {
+			return BtStatus.RUNNING;
+		}
 		view.swingHand();
 
 		// Delta-time safe under throttled BT runner ticks

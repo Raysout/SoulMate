@@ -10,6 +10,8 @@ import com.soulmate.api.pathing.PathStepStatus;
 import com.soulmate.api.tactical.CompanionReflex;
 import net.minecraft.resources.Identifier;
 
+import java.util.Optional;
+
 /**
  * Proactive reflex: when standing directly in the block cell where the owner is aiming to place a block,
  * politely sidesteps 1-2 blocks out of the way so the companion never interferes with building.
@@ -32,6 +34,14 @@ public final class YieldToBuilderReflex implements CompanionReflex {
 	public BtNode createAction(CompanionView view, long gameTime) {
 		BlockPos3i sidestep = view.findSafeSidestepPos().orElse(null);
 		return new SidestepNode(sidestep);
+	}
+
+	@Override
+	public Optional<BtNode> tryTrigger(CompanionView view, long gameTime) {
+		if (!view.isOwnerOnline() || !view.isOwnerInSameDimension() || !view.isBlockingOwnerBuildAim()) {
+			return Optional.empty();
+		}
+		return view.findSafeSidestepPos().map(SidestepNode::new);
 	}
 
 	private static final class SidestepNode implements BtNode {

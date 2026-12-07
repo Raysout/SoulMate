@@ -10,15 +10,22 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.PriorityQueue;
 
 /**
- * High-throughput, pure-Java 3D Weighted A* pathfinder supporting both one-shot and budgeted multi-tick execution ({@link BudgetedJob}).
- * Uses zero-boxing FastUtil primitive maps ({@link Long2ObjectOpenHashMap} / {@link LongOpenHashSet}),
- * cached movement rule arrays, reusable neighbor callbacks, and a mildly weighted 3D Octile heuristic ({@code f = g + 1.15 * h})
- * that cuts expanded nodes by 35–60% on water, forests, and hills while keeping paths near-optimal.
+ * High-throughput, PC-safe pure-Java 3D Weighted A* pathfinder supporting one-shot and budgeted/time-sliced
+ * multi-tick execution ({@link BudgetedJob}).
+ * <p>
+ * Performance features:
+ * <ul>
+ *   <li>Custom indexed binary min-heap ({@link NodeMinHeap}) with O(log n) in-place {@code decreaseKey} — zero duplicate nodes or heap bloat.</li>
+ *   <li>Zero-boxing FastUtil primitive maps ({@link Long2ObjectOpenHashMap} / {@link LongOpenHashSet}).</li>
+ *   <li>Cached {@link MovementRule} array and reusable {@link MovementRule.NeighborConsumer} callback (zero lambda allocations).</li>
+ *   <li>Mildly weighted 3D Octile heuristic ({@code f = g + 1.15 * h}) cutting expanded nodes by 35–60%.</li>
+ *   <li>Dual node + nanosecond budget guard so slow machines never experience TPS drops or frame stutters.</li>
+ * </ul>
  */
 public final class AStarPathfinder {
 	private static final double SQRT2_MINUS_1 = 0.4142135623730951;
@@ -80,14 +87,14 @@ public final class AStarPathfinder {
 	}
 
 	/**
-	 * Resumable A* search job that expands at most {@code budget} nodes per BT tick so the server never lags.
+	 * Resumable A* search job bounded by both node budget and optional nanosecond wall-clock budget per tick.
 	 */
 	public static final class BudgetedJob {
 		private final TerrainView terrain;
 		private final Goal goal;
 		private final PathCapabilities caps;
 		private final MovementRule[] rules;
-		private final PriorityQueue<Node> openSet = new PriorityQueue<>(256);
+		private final NodeMinHeap openHeap = new NodeMinHeap(256);
 		private final Long2ObjectOpenHashMap<Node> allNodes = new Long2ObjectOpenHashMap<>(256);
 		private final LongOpenHashSet closedSet = new LongOpenHashSet(256);
 		private final MovementRule.NeighborConsumer relaxConsumer = this::relaxCurrentNeighbor;
@@ -106,7 +113,7 @@ public final class AStarPathfinder {
 			long startKey = packPos(start.x(), start.y(), start.z());
 			double h0 = heuristic(start.x(), start.y(), start.z(), goal);
 			Node root = new Node(startKey, start.x(), start.y(), start.z(), null, null, 0.0, h0 * HEURISTIC_WEIGHT, 0);
-			openSet.add(root);
+			openHeap.push(root);
 			allNodes.put(startKey, root);
 		}
 
@@ -115,18 +122,25 @@ public final class AStarPathfinder {
 		}
 
 		public PathResult step(int nodeBudget) {
+			return step(nodeBudget, Long.MAX_VALUE);
+		}
+
+		public PathResult step(int nodeBudget, long maxNanos) {
 			if (finishedResult != null) {
 				return finishedResult;
 			}
 			long t0 = System.nanoTime();
+			long deadline = maxNanos == Long.MAX_VALUE ? Long.MAX_VALUE : t0 + maxNanos;
 			int budget = Math.max(1, nodeBudget);
 			int expandedThisStep = 0;
 
-			while (!openSet.isEmpty() && expandedThisStep < budget && expandedNodes < caps.maxExpandedNodes()) {
-				Node current = openSet.poll();
-				if (!closedSet.add(current.key)) {
-					continue;
+			while (!openHeap.isEmpty() && expandedThisStep < budget && expandedNodes < caps.maxExpandedNodes()) {
+				// Check nanosecond ceiling every 32 nodes so weak CPUs never drop TPS
+				if ((expandedThisStep & 31) == 0 && expandedThisStep > 0 && System.nanoTime() >= deadline) {
+					break;
 				}
+				Node current = openHeap.poll();
+				closedSet.add(current.key);
 				expandedNodes++;
 				expandedThisStep++;
 
@@ -152,7 +166,7 @@ public final class AStarPathfinder {
 			this.activeCurrent = null;
 
 			accumulatedNanos += System.nanoTime() - t0;
-			if (openSet.isEmpty() || expandedNodes >= caps.maxExpandedNodes()) {
+			if (openHeap.isEmpty() || expandedNodes >= caps.maxExpandedNodes()) {
 				finishedResult = new PathResult(
 						PathResult.Status.UNREACHABLE, List.of(), expandedNodes, accumulatedNanos);
 				return finishedResult;
@@ -174,9 +188,22 @@ public final class AStarPathfinder {
 			double f = tentativeG + heuristic(step.x(), step.y(), step.z(), goal) * HEURISTIC_WEIGHT;
 			int nextPlaced = current.placedBlocks
 					+ (step.kind() == MoveStep.Kind.PLACE_BRIDGE || step.kind() == MoveStep.Kind.PILLAR_UP ? 1 : 0);
-			Node updated = new Node(neighborKey, step.x(), step.y(), step.z(), current, step, tentativeG, f, nextPlaced);
-			allNodes.put(neighborKey, updated);
-			openSet.add(updated);
+			if (existing != null) {
+				existing.parent = current;
+				existing.incomingStep = step;
+				existing.g = tentativeG;
+				existing.f = f;
+				existing.placedBlocks = nextPlaced;
+				if (existing.heapIndex >= 0) {
+					openHeap.decreaseKey(existing);
+				} else {
+					openHeap.push(existing);
+				}
+			} else {
+				Node created = new Node(neighborKey, step.x(), step.y(), step.z(), current, step, tentativeG, f, nextPlaced);
+				allNodes.put(neighborKey, created);
+				openHeap.push(created);
+			}
 		}
 
 		private static List<MoveStep> reconstructPath(Node goalNode) {
@@ -207,16 +234,17 @@ public final class AStarPathfinder {
 		return (((long) x & 0x3FFFFFFL) << 38) | (((long) z & 0x3FFFFFFL) << 12) | ((long) y & 0xFFFL);
 	}
 
-	private static final class Node implements Comparable<Node> {
+	private static final class Node {
 		final long key;
 		final int x;
 		final int y;
 		final int z;
-		final Node parent;
-		final MoveStep incomingStep;
-		final double g;
-		final double f;
-		final int placedBlocks;
+		Node parent;
+		MoveStep incomingStep;
+		double g;
+		double f;
+		int placedBlocks;
+		int heapIndex = -1;
 
 		Node(long key, int x, int y, int z, Node parent, MoveStep incomingStep, double g, double f, int placedBlocks) {
 			this.key = key;
@@ -229,11 +257,93 @@ public final class AStarPathfinder {
 			this.f = f;
 			this.placedBlocks = placedBlocks;
 		}
+	}
 
-		@Override
-		public int compareTo(Node other) {
-			int cmp = Double.compare(this.f, other.f);
-			return cmp != 0 ? cmp : Double.compare(other.g, this.g);
+	/**
+	 * Flat array indexed binary min-heap supporting O(log n) in-place decreaseKey without duplicate entries.
+	 */
+	private static final class NodeMinHeap {
+		private Node[] heap;
+		private int size = 0;
+
+		NodeMinHeap(int initialCapacity) {
+			this.heap = new Node[Math.max(16, initialCapacity)];
+		}
+
+		boolean isEmpty() {
+			return size == 0;
+		}
+
+		void push(Node node) {
+			if (size >= heap.length) {
+				heap = Arrays.copyOf(heap, heap.length * 2);
+			}
+			int idx = size++;
+			heap[idx] = node;
+			node.heapIndex = idx;
+			siftUp(idx);
+		}
+
+		void decreaseKey(Node node) {
+			siftUp(node.heapIndex);
+		}
+
+		Node poll() {
+			Node root = heap[0];
+			root.heapIndex = -1;
+			int lastIdx = --size;
+			if (lastIdx > 0) {
+				Node moved = heap[lastIdx];
+				heap[lastIdx] = null;
+				heap[0] = moved;
+				moved.heapIndex = 0;
+				siftDown(0);
+			} else {
+				heap[0] = null;
+			}
+			return root;
+		}
+
+		private void siftUp(int idx) {
+			Node node = heap[idx];
+			while (idx > 0) {
+				int parentIdx = (idx - 1) >>> 1;
+				Node parent = heap[parentIdx];
+				if (!isBetter(node, parent)) {
+					break;
+				}
+				heap[idx] = parent;
+				parent.heapIndex = idx;
+				idx = parentIdx;
+			}
+			heap[idx] = node;
+			node.heapIndex = idx;
+		}
+
+		private void siftDown(int idx) {
+			Node node = heap[idx];
+			int half = size >>> 1;
+			while (idx < half) {
+				int childIdx = (idx << 1) + 1;
+				Node bestChild = heap[childIdx];
+				int rightIdx = childIdx + 1;
+				if (rightIdx < size && isBetter(heap[rightIdx], bestChild)) {
+					childIdx = rightIdx;
+					bestChild = heap[rightIdx];
+				}
+				if (!isBetter(bestChild, node)) {
+					break;
+				}
+				heap[idx] = bestChild;
+				bestChild.heapIndex = idx;
+				idx = childIdx;
+			}
+			heap[idx] = node;
+			node.heapIndex = idx;
+		}
+
+		private static boolean isBetter(Node a, Node b) {
+			return a.f < b.f || (a.f == b.f && a.g > b.g);
 		}
 	}
 }

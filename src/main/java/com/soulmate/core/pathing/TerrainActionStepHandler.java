@@ -89,6 +89,11 @@ final class TerrainActionStepHandler {
 		if (step.interactPos() != null) {
 			BlockPos placePos = toBlockPos(step.interactPos());
 			if (level.getBlockState(placePos).getCollisionShape(level, placePos).isEmpty()) {
+				// Look down at the exact bridge placement spot before placing
+				if (!companion.brain().gaze().focusAndAim(
+						placePos.getX() + 0.5, placePos.getY() + 0.5, placePos.getZ() + 0.5, 6L, now)) {
+					return AStarPathExecutor.ExecState.EXECUTING;
+				}
 				if (!placeBlockFromBag(level, placePos, now)) {
 					return AStarPathExecutor.ExecState.NEEDS_REPLAN;
 				}
@@ -121,11 +126,18 @@ final class TerrainActionStepHandler {
 				companion.getMoveControl().setWantedPosition(cx, companion.getY(), cz, moveSpeed);
 				return AStarPathExecutor.ExecState.EXECUTING;
 			}
+			// Look down toward feet where the pillar block will be placed (like a player pillaring up)
 			if (companion.getY() < underPos.getY() + 0.96) {
 				if (companion.onGround()) {
+					// Tilt gaze downward toward feet before jumping to pillar
+					if (!companion.brain().gaze().focusAndAim(cx, underPos.getY() + 0.5, cz, 6L, now)) {
+						return AStarPathExecutor.ExecState.EXECUTING;
+					}
 					companion.getJumpControl().jump();
 					companion.setDeltaMovement(0.0, 0.44, 0.0);
 				} else {
+					companion.brain().gaze().request(
+							GazeController.Priority.WORLD_ACTION, cx, underPos.getY() + 0.5, cz, 4L, now);
 					Vec3 vel = companion.getDeltaMovement();
 					companion.setDeltaMovement(
 							TravelStepHandler.clamp((cx - companion.getX()) * 0.35, -0.12, 0.12),
@@ -215,19 +227,21 @@ final class TerrainActionStepHandler {
 			clearBreakState();
 			return AStarPathExecutor.ExecState.NEEDS_REPLAN;
 		}
+		double gazeX;
+		double gazeY;
+		double gazeZ;
 		if (lookOffsetForward) {
 			double yawRad = Math.toRadians(companion.getYHeadRot());
-			companion.brain().gaze().request(
-					GazeController.Priority.BLOCK_BREAK,
-					target.getX() + 0.5 - Math.sin(yawRad) * 0.30,
-					target.getY() + 0.90,
-					target.getZ() + 0.5 + Math.cos(yawRad) * 0.30,
-					2L, level.getGameTime());
+			gazeX = target.getX() + 0.5 - Math.sin(yawRad) * 0.30;
+			gazeY = target.getY() + 0.90;
+			gazeZ = target.getZ() + 0.5 + Math.cos(yawRad) * 0.30;
 		} else {
-			companion.brain().gaze().request(
-					GazeController.Priority.BLOCK_BREAK,
-					target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5,
-					2L, level.getGameTime());
+			gazeX = target.getX() + 0.5;
+			gazeY = target.getY() + 0.5;
+			gazeZ = target.getZ() + 0.5;
+		}
+		if (!companion.brain().gaze().focusAndAim(gazeX, gazeY, gazeZ, 4L, level.getGameTime())) {
+			return AStarPathExecutor.ExecState.EXECUTING;
 		}
 		companion.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
 		breakProgress += perTick;
@@ -251,6 +265,10 @@ final class TerrainActionStepHandler {
 		if (blockOpt.isEmpty()) {
 			return false;
 		}
+		companion.brain().gaze().request(
+				GazeController.Priority.WORLD_ACTION,
+				pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
+				6L, gameTime);
 		BlockState placed = blockOpt.get();
 		level.setBlock(pos, placed, Block.UPDATE_ALL);
 		level.playSound(null, pos, placed.getSoundType().getPlaceSound(), SoundSource.BLOCKS, 0.8f, 1.0f);

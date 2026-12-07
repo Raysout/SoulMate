@@ -39,6 +39,9 @@ public final class WorldInteractionService {
 		if (state.isAir()) {
 			return false;
 		}
+		entity.brain().gaze().request(
+				GazeController.Priority.WORLD_ACTION,
+				pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 4L, level.getGameTime());
 		ItemStack tool = entity.getMainHandItem();
 		Block.dropResources(state, level, pos, level.getBlockEntity(pos), entity, tool);
 		boolean removed = level.removeBlock(pos, false);
@@ -128,6 +131,9 @@ public final class WorldInteractionService {
 		if (!(state.getBlock() instanceof CropBlock crop) || !crop.isMaxAge(state)) {
 			return false;
 		}
+		entity.brain().gaze().request(
+				GazeController.Priority.WORLD_ACTION,
+				pos.getX() + 0.5, pos.getY() + 0.35, pos.getZ() + 0.5, 8L, level.getGameTime());
 		Block.dropResources(state, level, pos, null, entity, ItemStack.EMPTY);
 		level.setBlock(pos, crop.getStateForAge(0), Block.UPDATE_ALL);
 		entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
@@ -142,6 +148,9 @@ public final class WorldInteractionService {
 		if (entity.distanceToSqr(animal) > 9.0) {
 			return false;
 		}
+		entity.brain().gaze().request(
+				GazeController.Priority.COMBAT,
+				animal.getX(), animal.getEyeY(), animal.getZ(), 10L, level.getGameTime());
 		entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
 		animal.hurtServer(level, level.damageSources().mobAttack(entity), 5.0f);
 		return true;

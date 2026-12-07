@@ -29,6 +29,7 @@ import net.minecraft.world.level.block.PowderSnowBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 
@@ -51,6 +52,8 @@ public final class MinecraftTerrainView implements TerrainView {
 	private int lastChunkX = Integer.MIN_VALUE;
 	private int lastChunkZ = Integer.MIN_VALUE;
 	private LevelChunk lastChunk = null;
+	private int lastSectionIdx = Integer.MIN_VALUE;
+	private LevelChunkSection lastSection = null;
 
 	public MinecraftTerrainView(CompanionEntity companion, ServerLevel level) {
 		this(companion, level, companion.navigationService().scaffolds());
@@ -73,7 +76,25 @@ public final class MinecraftTerrainView implements TerrainView {
 		lastChunkX = cx;
 		lastChunkZ = cz;
 		lastChunk = level.getChunkSource().getChunkNow(cx, cz);
+		lastSectionIdx = Integer.MIN_VALUE;
+		lastSection = null;
 		return lastChunk;
+	}
+
+	private BlockState getBlockStateFast(LevelChunk chunk, int x, int y, int z) {
+		int sectionIdx = chunk.getSectionIndex(y);
+		LevelChunkSection section;
+		if (sectionIdx == lastSectionIdx && lastSection != null) {
+			section = lastSection;
+		} else {
+			section = chunk.getSection(sectionIdx);
+			lastSectionIdx = sectionIdx;
+			lastSection = section;
+		}
+		if (section.hasOnlyAir()) {
+			return Blocks.AIR.defaultBlockState();
+		}
+		return section.getBlockState(x & 15, y & 15, z & 15);
 	}
 
 	@Override
@@ -98,18 +119,50 @@ public final class MinecraftTerrainView implements TerrainView {
 		if (chunk == null) {
 			return CellType.SOLID;
 		}
-		cursor.set(x, y, z);
-		CellType classified = classify(chunk.getBlockState(cursor), cursor);
+		int sectionIdx = chunk.getSectionIndex(y);
+		LevelChunkSection section;
+		if (sectionIdx == lastSectionIdx && lastSection != null) {
+			section = lastSection;
+		} else {
+			section = chunk.getSection(sectionIdx);
+			lastSectionIdx = sectionIdx;
+			lastSection = section;
+		}
+		if (section.hasOnlyAir()) {
+			cache.put(key, (byte) CellType.AIR.ordinal());
+			return CellType.AIR;
+		}
+		BlockState state = section.getBlockState(x & 15, y & 15, z & 15);
+		CellType classified;
+		if (state.isAir()) {
+			classified = CellType.AIR;
+		} else {
+			cursor.set(x, y, z);
+			classified = classify(state, cursor);
+		}
 		cache.put(key, (byte) classified.ordinal());
 		return classified;
 	}
 
 	private CellType classify(BlockState state, BlockPos pos) {
 		FluidState fluid = state.getFluidState();
-		if (fluid.is(FluidTags.LAVA)) {
-			return CellType.HAZARD;
+		if (!fluid.isEmpty()) {
+			if (fluid.is(FluidTags.LAVA)) {
+				return CellType.HAZARD;
+			}
+			if (fluid.is(FluidTags.WATER)) {
+				return CellType.WATER;
+			}
 		}
 		Block block = state.getBlock();
+		// Ultra-fast path for common full opaque solid blocks (stone, dirt, grass, sand, logs, planks)
+		if (state.isSolidRender()
+				&& !(block instanceof MagmaBlock)
+				&& !(block instanceof PowderSnowBlock)
+				&& !(block instanceof DoorBlock)
+				&& !(block instanceof FenceGateBlock)) {
+			return CellType.SOLID;
+		}
 		if (block instanceof FireBlock
 				|| block instanceof CampfireBlock
 				|| block instanceof CactusBlock
@@ -118,9 +171,6 @@ public final class MinecraftTerrainView implements TerrainView {
 				|| block instanceof PowderSnowBlock
 				|| state.is(Blocks.WITHER_ROSE)) {
 			return CellType.HAZARD;
-		}
-		if (fluid.is(FluidTags.WATER)) {
-			return CellType.WATER;
 		}
 		if (block instanceof DoorBlock door) {
 			if (door.isOpen(state)) {
@@ -152,11 +202,11 @@ public final class MinecraftTerrainView implements TerrainView {
 		if (chunk == null) {
 			return Double.POSITIVE_INFINITY;
 		}
-		cursor.set(x, y, z);
-		BlockState state = chunk.getBlockState(cursor);
+		BlockState state = getBlockStateFast(chunk, x, y, z);
 		if (state.isAir()) {
 			return 0.0;
 		}
+		cursor.set(x, y, z);
 		Block block = state.getBlock();
 		if (block instanceof EntityBlock
 				|| block instanceof DoorBlock
