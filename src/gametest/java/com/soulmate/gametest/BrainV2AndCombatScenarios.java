@@ -1,6 +1,7 @@
 package com.soulmate.gametest;
 
 import com.soulmate.SoulMateMod;
+import com.soulmate.ai.mind.WaypointMemory;
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.mind.ChestCategory;
 import com.soulmate.api.mind.CompanionStance;
@@ -368,6 +369,8 @@ final class BrainV2AndCombatScenarios {
 					goapPositions[1].getX(), goapPositions[1].getY(), goapPositions[1].getZ());
 			companion.brain().spatialMemory().rememberAnchor(
 					PointOfInterest.Kind.CHEST, chestAnchor, player.level().getGameTime());
+			companion.asView().mind().memories().get(WaypointMemory.TYPE)
+					.rememberWaypoint("base_camp", chestAnchor, player.level().getGameTime());
 			WorldCompanionManager.get(server).syncRuntimeState(companion, player.level());
 			SoulMateMod.LOGGER.info("[BrainV2_3GameTest] Live Brain+Combat+Memory snapshot ready: {}",
 					companion.brain().describeStateForDialogue());

@@ -82,6 +82,7 @@ public final class CompanionEntity extends PathfinderMob {
 	private static final String KEY_PERSONALITY = "Personality";
 	private static final String KEY_SPATIAL_MEMORY = "SpatialMemory";
 	private static final String KEY_LONG_TERM_MEMORY = "LongTermMemory";
+	private static final String KEY_MEMORY_MODULES = "MemoryModules";
 	private static final int POSITION_SYNC_INTERVAL_TICKS = 40;
 	private static final EntityDataAccessor<Integer> DATA_EXPRESSION_PACKED =
 			SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.INT);
@@ -453,6 +454,10 @@ public final class CompanionEntity extends PathfinderMob {
 				BrainMemoryCodecs.SpatialSnapshot.from(brain.spatialMemory()));
 		output.store(KEY_LONG_TERM_MEMORY, BrainMemoryCodecs.LONG_TERM_MEMORY_CODEC,
 				brain.longTermMemory().snapshot());
+		Map<String, String> encodedModules = brain.memoryStore().encodeAll(false);
+		if (!encodedModules.isEmpty()) {
+			output.store(KEY_MEMORY_MODULES, BrainMemoryCodecs.MODULE_DATA_CODEC, encodedModules);
+		}
 	}
 
 	@Override
@@ -473,5 +478,7 @@ public final class CompanionEntity extends PathfinderMob {
 				.ifPresent(snap -> snap.applyTo(brain.spatialMemory()));
 		input.read(KEY_LONG_TERM_MEMORY, BrainMemoryCodecs.LONG_TERM_MEMORY_CODEC)
 				.ifPresent(snap -> brain.longTermMemory().applySnapshot(snap));
+		input.read(KEY_MEMORY_MODULES, BrainMemoryCodecs.MODULE_DATA_CODEC)
+				.ifPresent(brain::loadMemoryModules);
 	}
 }

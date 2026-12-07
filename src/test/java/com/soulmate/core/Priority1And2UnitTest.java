@@ -1,6 +1,7 @@
 package com.soulmate.core;
 
 import com.google.gson.JsonElement;
+import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
 import com.soulmate.SoulMateMod;
 import com.soulmate.ai.bt.composite.PrioritySelectorNode;
@@ -8,7 +9,9 @@ import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
 import com.soulmate.ai.bt.leaf.FrontierExploreHelper;
 import com.soulmate.ai.mind.EpisodicMemory;
 import com.soulmate.ai.mind.LongTermMemory;
+import com.soulmate.ai.mind.MemoryStore;
 import com.soulmate.ai.mind.SpatialMemory;
+import com.soulmate.ai.mind.WaypointMemory;
 import com.soulmate.ai.mind.impulse.DepositToBaseChestImpulse;
 import com.soulmate.ai.mind.impulse.RideVehicleWithOwnerImpulse;
 import com.soulmate.ai.mind.impulse.SleepNearbyImpulse;
@@ -22,6 +25,10 @@ import com.soulmate.api.bt.CompanionSensor;
 import com.soulmate.api.bt.FoodTarget;
 import com.soulmate.api.mind.ChestCategory;
 import com.soulmate.api.mind.CompanionStance;
+import com.soulmate.api.mind.MemoryEvent;
+import com.soulmate.api.mind.MemoryEventType;
+import com.soulmate.api.mind.MemoryModule;
+import com.soulmate.api.mind.MemoryModuleType;
 import com.soulmate.api.mind.MindState;
 import com.soulmate.api.mind.OwnerActivity;
 import com.soulmate.api.mind.PersonalityProfile;
@@ -704,6 +711,75 @@ final class Priority1And2UnitTest {
 		assertEquals(PersonalityProfile.ADAPTIVE_MIN, p.sociability(), 1e-5f);
 		assertEquals(1.0f, p.playfulness(), 1e-5f);
 		assertEquals(PersonalityProfile.ADAPTIVE_MAX, p.carefulness(), 1e-5f);
+	}
+
+	@Test
+	void pluggableMemoryStorePersistsCustomModulesPreservesUnknownAddonsAndDispatchesEvents() {
+		// Custom addon-style reactive memory module (zero core edits required!)
+		final class CounterMemory implements MemoryModule {
+			int eventCount;
+			String lastDim = "";
+			CounterMemory() {}
+			CounterMemory(int count) { this.eventCount = count; }
+			@Override public void onMemoryEvent(MemoryEvent event) { eventCount++; }
+			@Override public void onDimensionChanged(String dim) { lastDim = dim; }
+			@Override public boolean isEmpty() { return eventCount == 0; }
+			@Override public String describeForDialogue() { return "events=" + eventCount; }
+		}
+		Codec<CounterMemory> counterCodec = Codec.INT.xmap(CounterMemory::new, m -> m.eventCount);
+		MemoryModuleType<CounterMemory> counterType = MemoryModuleType.reactive(
+				SoulMateMod.id("test_counter"), CounterMemory::new, counterCodec);
+		MemoryModuleType<CounterMemory> tempOnDeathType = new MemoryModuleType<>(
+				SoulMateMod.id("test_temp"), CounterMemory::new, counterCodec, false, false);
+		MemoryModuleType<CounterMemory> ramOnlyType = MemoryModuleType.ephemeral(
+				SoulMateMod.id("test_ram"), CounterMemory::new);
+
+		MemoryStore store = new MemoryStore();
+		EpisodicMemory episodic = new EpisodicMemory(16, store::onMemoryEvent);
+		// Preload with unknown uninstalled-addon data + eager init of reactive module
+		store.loadEncoded(Map.of("uninstalled_addon:deals", "{\"trades\":7}"), List.of(WaypointMemory.TYPE, counterType));
+
+		// Reactive module receives events & dimension changes automatically without explicit get()
+		episodic.record(MemoryEvent.of(MemoryEventType.TASK_COMPLETED, "chop", 10L, 5));
+		store.onDimensionChanged("minecraft:the_nether");
+		assertEquals(1, store.get(counterType).eventCount);
+		assertEquals("minecraft:the_nether", store.get(counterType).lastDim);
+
+		// Built-in pluggable WaypointMemory works cleanly per dimension
+		WaypointMemory wp = store.get(WaypointMemory.TYPE);
+		BlockPos3i portalPos = new BlockPos3i(42, 70, -18);
+		wp.rememberWaypoint("fortress_gate", portalPos, 50L);
+		assertEquals(Optional.of(portalPos), wp.getWaypoint("fortress_gate").map(WaypointMemory.Waypoint::pos));
+
+		store.get(tempOnDeathType).eventCount = 3;
+		store.get(ramOnlyType).eventCount = 9;
+		assertTrue(store.compactSummary().contains("waypoints{fortress_gate}"));
+		assertTrue(store.compactSummary().contains("test_counter{events=1}"));
+
+		// World reload encoding keeps persistent + tempOnDeath + unknown addon, omits RAM-only
+		Map<String, String> worldSave = store.encodeAll(false);
+		assertTrue(worldSave.containsKey(WaypointMemory.ID.toString()));
+		assertTrue(worldSave.containsKey(counterType.id().toString()));
+		assertTrue(worldSave.containsKey(tempOnDeathType.id().toString()));
+		assertFalse(worldSave.containsKey(ramOnlyType.id().toString()));
+		assertEquals("{\"trades\":7}", worldSave.get("uninstalled_addon:deals"));
+
+		// Respawn encoding drops persistAcrossRespawn=false module while keeping persistent + unknown addon
+		Map<String, String> respawnSave = store.encodeAll(true);
+		assertFalse(respawnSave.containsKey(tempOnDeathType.id().toString()));
+		assertTrue(respawnSave.containsKey(WaypointMemory.ID.toString()));
+		assertEquals("{\"trades\":7}", respawnSave.get("uninstalled_addon:deals"));
+
+		// Restore into fresh MemoryStore & verify typed round-trip
+		MemoryStore restored = new MemoryStore();
+		restored.loadEncoded(worldSave, List.of(WaypointMemory.TYPE, counterType));
+		restored.onDimensionChanged("minecraft:the_nether");
+		assertEquals(1, restored.get(counterType).eventCount);
+		assertEquals(Optional.of(portalPos),
+				restored.get(WaypointMemory.TYPE).getWaypoint("fortress_gate").map(WaypointMemory.Waypoint::pos));
+		assertEquals(3, restored.get(tempOnDeathType).eventCount);
+		assertEquals(0, restored.get(ramOnlyType).eventCount);
+		assertEquals("{\"trades\":7}", restored.encodeAll(false).get("uninstalled_addon:deals"));
 	}
 
 	private static BtContext simpleCtx(CompanionView view, long gameTime) {

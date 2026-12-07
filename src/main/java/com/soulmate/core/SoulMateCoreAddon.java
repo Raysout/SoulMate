@@ -6,6 +6,7 @@ import com.soulmate.ai.bt.leaf.ActiveTaskBranchNode;
 import com.soulmate.ai.bt.leaf.ReflexBranchNode;
 import com.soulmate.ai.bt.leaf.SurvivalNode;
 import com.soulmate.ai.mind.UtilityBranchNode;
+import com.soulmate.ai.mind.WaypointMemory;
 import com.soulmate.ai.mind.impulse.AmbientIdleImpulse;
 import com.soulmate.ai.mind.impulse.CareForOwnerImpulse;
 import com.soulmate.ai.mind.impulse.CompanionFollowImpulse;
@@ -101,6 +102,9 @@ public final class SoulMateCoreAddon implements SoulMateAddon {
 		// Core pluggable periodic mechanics (hunger/regen, auto-armor)
 		registries.registerMechanic(new HungerMechanic());
 		registries.registerMechanic(new AutoArmorMechanic());
+
+		// Core pluggable memory modules (extendable by addons via SoulMateRegistries#registerMemoryModule)
+		registries.registerMemoryModule(WaypointMemory.TYPE);
 
 		// Reference orders (single source of truth for BT, UI, Skills, and AI Tool Schema)
 		registries.registerTask(ChopWoodTask.definition());

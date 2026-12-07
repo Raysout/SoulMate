@@ -1,6 +1,7 @@
 package com.soulmate.gametest;
 
 import com.soulmate.SoulMateMod;
+import com.soulmate.ai.mind.WaypointMemory;
 import com.soulmate.api.appearance.SkinModelType;
 import com.soulmate.api.appearance.SkinRef;
 import com.soulmate.api.appearance.VoiceEvent;
@@ -154,6 +155,10 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 						"Memory v2 LongTermStats must record real gameplay history: " + restoredStats);
 				assertTrue(!companion.brain().longTermMemory().milestones().isEmpty(),
 						"Memory v2 milestones must be recorded and persisted across world reload");
+				var restoredBaseWp = companion.asView().mind().memories().get(WaypointMemory.TYPE).getWaypoint("base_camp");
+				assertTrue(restoredBaseWp.isPresent() && reloadSnapshot.chestAnchor().equals(restoredBaseWp.get().pos()),
+						"Pluggable WaypointMemory module must persist across world reload: expected="
+								+ reloadSnapshot.chestAnchor() + ", got=" + restoredBaseWp);
 
 				SoulMateMod.LOGGER.info(
 						"[Stage1ClientGameTest] Full modular suite + Brain v2.5 / Memory v2 reload persistence verified: uuid={}, name='{}', trust={}, food={}/20, stance={}, chests={}, longTerm={{{}}}",

@@ -6,6 +6,7 @@ import com.soulmate.ai.bt.engine.BtDebugger;
 import com.soulmate.ai.mind.BrainEventBus;
 import com.soulmate.ai.mind.EpisodicMemory;
 import com.soulmate.ai.mind.LongTermMemory;
+import com.soulmate.ai.mind.MemoryStore;
 import com.soulmate.ai.mind.SpatialMemory;
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.mind.BrainEvent;
@@ -47,9 +48,11 @@ public final class CompanionBrain {
 	private final CompanionNavigationService locomotion;
 	private final GazeController gaze;
 	private final BodyLanguageController bodyLanguage;
-	private final EpisodicMemory memory = new EpisodicMemory();
+	private final MemoryStore memoryStore = new MemoryStore();
+	private final EpisodicMemory memory = new EpisodicMemory(EpisodicMemory.DEFAULT_CAPACITY, memoryStore::onMemoryEvent);
 	private final SpatialMemory spatialMemory = new SpatialMemory();
 	private final LongTermMemory longTermMemory = new LongTermMemory();
+	private boolean eagerModulesInitialized = false;
 	private final WorldSituationSampler.SamplerCache samplerCache = new WorldSituationSampler.SamplerCache();
 	private PersonalityProfile personality = PersonalityProfile.BALANCED;
 	private BrainEventBus eventBus;
@@ -92,6 +95,23 @@ public final class CompanionBrain {
 
 	public LongTermMemory longTermMemory() {
 		return longTermMemory;
+	}
+
+	public MemoryStore memoryStore() {
+		ensureEagerModulesInitialized();
+		return memoryStore;
+	}
+
+	public void loadMemoryModules(Map<String, String> encoded) {
+		memoryStore.loadEncoded(encoded, SoulMateRegistriesImpl.instance().memoryModules().all());
+		eagerModulesInitialized = true;
+	}
+
+	private void ensureEagerModulesInitialized() {
+		if (!eagerModulesInitialized) {
+			eagerModulesInitialized = true;
+			memoryStore.initEager(SoulMateRegistriesImpl.instance().memoryModules().all());
+		}
 	}
 
 	public long lastRangedShotTick() {
@@ -168,7 +188,10 @@ public final class CompanionBrain {
 	public void tick(ServerLevel level) {
 		long gameTime = level.getGameTime();
 		int phase = Math.abs(companion.getId());
-		spatialMemory.setActiveDimension(level.dimension().identifier().toString());
+		String dimId = level.dimension().identifier().toString();
+		spatialMemory.setActiveDimension(dimId);
+		ensureEagerModulesInitialized();
+		memoryStore.onDimensionChanged(dimId);
 
 		// 1. Touch-range passive item pickup (phase-staggered cadence across companions)
 		int pickupInterval = SoulMateConfig.current().passivePickupIntervalTicks();
@@ -294,6 +317,10 @@ public final class CompanionBrain {
 				.append(" | OwnerAfk: ").append(bodyLanguage.ownerTracker().afkTicks()).append("t (")
 				.append(bodyLanguage.ownerTracker().heldCategory()).append(")\n");
 		sb.append("  LongTerm: ").append(longTermMemory.compactSummary(4)).append('\n');
+		String modulesSummary = memoryStore.compactSummary();
+		if (!modulesSummary.isBlank()) {
+			sb.append("  Modules: ").append(modulesSummary).append('\n');
+		}
 		Map<Identifier, String> bb = runner.blackboard().snapshot(gameTime);
 		sb.append("  Blackboard (").append(bb.size()).append("): ").append(bb);
 	}
@@ -307,6 +334,7 @@ public final class CompanionBrain {
 		String task = companion.taskQueue().activeTask().map(t -> t.taskId().toString()).orElse("none");
 		String request = companion.requestQueue().activeRequest()
 				.map(r -> r.instance().requestId().toString()).orElse("none");
+		String modulesSummary = memoryStore.compactSummary();
 		return "branch=" + dbg.activeBranchId() + ", utility=" + utilityDebugSummary
 				+ ", task=" + task + ", request=" + request
 				+ ", mood=" + String.format(Locale.ROOT, "%.2f", mind.mood())
@@ -320,6 +348,7 @@ public final class CompanionBrain {
 				+ ", dim=" + spatialMemory.activeDimension()
 				+ ", chests=" + spatialMemory.rememberedChests().size()
 				+ ", longTerm={" + longTermMemory.compactSummary(3) + "}"
+				+ (modulesSummary.isBlank() ? "" : ", modules=[" + modulesSummary + "]")
 				+ ", ownerAfk=" + bodyLanguage.ownerTracker().afkTicks()
 				+ ", recentMemory=[" + memory.compactSummary(4) + "]"
 				+ ", tactical=" + locomotion.lastTacticalNote()

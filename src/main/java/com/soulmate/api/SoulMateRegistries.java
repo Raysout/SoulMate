@@ -6,6 +6,7 @@ import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.api.bt.CompanionSensor;
 import com.soulmate.api.mind.CompanionMechanic;
+import com.soulmate.api.mind.MemoryModuleType;
 import com.soulmate.api.mind.ReactionRule;
 import com.soulmate.api.mind.UtilityImpulse;
 import com.soulmate.api.pathing.MovementRule;
@@ -43,4 +44,6 @@ public interface SoulMateRegistries {
 	void registerReactionRule(ReactionRule rule);
 
 	void registerMechanic(CompanionMechanic mechanic);
+
+	void registerMemoryModule(MemoryModuleType<?> moduleType);
 }

@@ -51,14 +51,14 @@ src/main/java/com/soulmate/
 ├── core/                                 // Ядро и персистентность
 │   ├── brain/                            // CompanionBrain (6-слойный когнитивный оркестратор + фазовый сдвиг тиков), BodyLanguageController, OwnerBehaviorTracker, GazeController
 │   ├── entity/                           // CompanionEntity (тонкая сущность + NBT + SynchedEntityData ExpressionState), CompanionEntityView, CompanionSubViews, SoulMateEntities
-│   ├── state/                            // WorldCompanionManager (Player UUID -> CompanionRecord{UUID, GlobalPos, profile, mindState, vitals, stance, personality, spatialMemory, longTermMemory})
+│   ├── state/                            // WorldCompanionManager (Player UUID -> CompanionRecord{UUID, GlobalPos, profile, mindState, vitals, stance, personality, spatialMemory, longTermMemory, memoryModules})
 │   ├── component/                        // ProfileComponent, MindStateComponent, VitalsComponent, BrainMemoryCodecs (Memory v2 DFU), InventoryComponent, ItemPolicy (+ ChestCategory + Gift защита), TaskQueueComponent, RequestQueueComponent
 │   ├── mechanics/                        // Pluggable CompanionMechanic модули: HungerMechanic, AutoArmorMechanic
 │   ├── pathing/                          // CompanionNavigationService (переиспользуемый probeTerrain), CompanionSwimController, AStarPathExecutor, Travel/DoorGate/TerrainActionStepHandler, ScaffoldTracker, PathDebugRenderer
 │   ├── world/                            // WorldPerceptionService, WorldInteractionService (3D A* бой + лук/арбалет + физический Mini-GOAP), WorldBaseAndVehicleService (сундук базы, сон, лодки/вагонетки), ReflexPerceptionService, WorldSituationSampler (ChunkSection air-skip + TTL-кэш)
 │   └── util/                             // BudgetedBlockScanner, ServerTaskScheduler, SoulMateTags
 ├── ai/                                   // Гибридный Когнитивный Мозг v2.5 (Memory v2): BT (onPause/Resume) + Utility AI + 3D A* + тактики + рефлексы
-│   ├── mind/                             // Pure-Java когнитивное ядро: EpisodicMemory, Dimension-Aware SpatialMemory (многосундучность, NETHER_PORTAL, DangerZones, ресурсы), LongTermMemory (вехи/статистика/питомцы в NBT), BrainEventBus, UtilityDirector (+ Adaptive Personality/Stance), UtilityBranchNode, pattern/PatternBuilder + impulse/ (12 UtilityImpulse)
+│   ├── mind/                             // Pure-Java когнитивное ядро: EpisodicMemory, Dimension-Aware SpatialMemory (многосундучность, NETHER_PORTAL, DangerZones, ресурсы), LongTermMemory (вехи/статистика/питомцы в NBT), MemoryStore + WaypointMemory (плагинная память), BrainEventBus, UtilityDirector (+ Adaptive Personality/Stance), UtilityBranchNode, pattern/PatternBuilder + impulse/ (12 UtilityImpulse)
 │   ├── pathing/                          // AStarPathfinder (NodeMinHeap + конфигурируемый бюджет + Best-Partial-Path), DynamicPathPenalties (Failure Heatmap + ThreatZones), TerrainAnalyzer, PathCosts + rules/ (5 MovementRule + Water Plunge)
 │   ├── tactical/                         // GatherScaffoldBlocksAdvisor, GatherScaffoldActionNode, PersonalSpaceSolver, ThreatEvaluator
 │   ├── reflex/                           // ExtinguishFireReflex, YieldToBuilderReflex, EscapeEnclosureReflex
@@ -79,6 +79,7 @@ src/main/java/com/soulmate/
 │   ├── UtilityImpulseRegistry.java       // Реестр автономных Utility-импульсов (UtilityBranchNode, priority 400)
 │   ├── ReactionRuleRegistry.java         // Реестр не прерывающих микро-реакций (BrainEventBus)
 │   ├── CompanionMechanicRegistry.java    // Реестр периодических механик (HungerMechanic, AutoArmorMechanic, аддоны)
+│   ├── MemoryModuleRegistry.java         // Реестр плагинных модулей памяти (WaypointMemory и любые модули аддонов — авто-NBT, события, диалог)
 │   ├── MovementRuleRegistry.java         // Приоритетный реестр правил 3D A* (zero-allocation array cache)
 │   ├── GenderProfileRegistry.java        // Реестр полов и привязанных VoicePack
 │   ├── SkinSourceRegistry.java           // Реестр источников скинов (preset, local file, player)

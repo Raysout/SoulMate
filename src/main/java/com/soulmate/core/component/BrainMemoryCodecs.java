@@ -99,6 +99,9 @@ public final class BrainMemoryCodecs {
 			UUIDUtil.STRING_CODEC.listOf().optionalFieldOf("owner_pets", List.of()).forGetter(LongTermMemory.Snapshot::ownerPets)
 	).apply(instance, LongTermMemory.Snapshot::new));
 
+	public static final Codec<Map<String, String>> MODULE_DATA_CODEC =
+			Codec.unboundedMap(Codec.STRING, Codec.STRING);
+
 	private BrainMemoryCodecs() {
 	}
 

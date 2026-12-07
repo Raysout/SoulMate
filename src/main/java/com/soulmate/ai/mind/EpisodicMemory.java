@@ -10,6 +10,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * Pure-Java bounded ring buffer of recent companion experiences.
@@ -22,16 +23,22 @@ public final class EpisodicMemory implements EpisodicMemoryView {
 
 	private final int capacity;
 	private final Deque<MemoryEvent> events = new ArrayDeque<>();
+	private final Consumer<MemoryEvent> onRecordListener;
 
 	public EpisodicMemory() {
-		this(DEFAULT_CAPACITY);
+		this(DEFAULT_CAPACITY, null);
 	}
 
 	public EpisodicMemory(int capacity) {
+		this(capacity, null);
+	}
+
+	public EpisodicMemory(int capacity, Consumer<MemoryEvent> onRecordListener) {
 		if (capacity <= 0) {
 			throw new IllegalArgumentException("capacity must be > 0");
 		}
 		this.capacity = capacity;
+		this.onRecordListener = onRecordListener;
 	}
 
 	@Override
@@ -45,11 +52,17 @@ public final class EpisodicMemory implements EpisodicMemoryView {
 			// Refresh timestamp/importance of the duplicate without wasting a slot
 			events.pollFirst();
 			events.addFirst(event);
+			if (onRecordListener != null) {
+				onRecordListener.accept(event);
+			}
 			return;
 		}
 		events.addFirst(event);
 		while (events.size() > capacity) {
 			events.removeLast();
+		}
+		if (onRecordListener != null) {
+			onRecordListener.accept(event);
 		}
 	}
 

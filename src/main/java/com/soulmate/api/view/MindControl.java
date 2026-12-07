@@ -8,6 +8,9 @@ import com.soulmate.api.mind.LongTermMemoryView;
 import com.soulmate.api.mind.LongTermStats;
 import com.soulmate.api.mind.MemoryEvent;
 import com.soulmate.api.mind.MemoryEventType;
+import com.soulmate.api.mind.MemoryModule;
+import com.soulmate.api.mind.MemoryModuleType;
+import com.soulmate.api.mind.MemoryStoreView;
 import com.soulmate.api.mind.MilestoneRecord;
 import com.soulmate.api.mind.MindState;
 import com.soulmate.api.mind.OwnerHeldCategory;
@@ -68,6 +71,10 @@ public interface MindControl {
 		return NOOP_LONG_TERM;
 	}
 
+	default MemoryStoreView memories() {
+		return NOOP_MEMORIES;
+	}
+
 	default long ownerAfkTicks() {
 		return 0L;
 	}
@@ -116,6 +123,14 @@ public interface MindControl {
 		@Override public boolean isRememberedOwnerPet(UUID entityUuid) { return false; }
 		@Override public Set<UUID> rememberedOwnerPets() { return Set.of(); }
 		@Override public String compactSummary(int maxMilestones) { return "none"; }
+	};
+
+	MemoryStoreView NOOP_MEMORIES = new MemoryStoreView() {
+		@Override public <T extends MemoryModule> T get(MemoryModuleType<T> type) { return type.factory().get(); }
+		@Override public <T extends MemoryModule> Optional<T> peek(MemoryModuleType<T> type) { return Optional.empty(); }
+		@Override public boolean has(MemoryModuleType<?> type) { return false; }
+		@Override public void reset(MemoryModuleType<?> type) { }
+		@Override public String compactSummary() { return ""; }
 	};
 
 	MindControl NOOP = new MindControl() {
