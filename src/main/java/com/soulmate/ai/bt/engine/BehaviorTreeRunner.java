@@ -13,6 +13,7 @@ import java.util.List;
  * Throttled Behavior Tree executor with adaptive LOD interval and scheduled sensor updates.
  */
 public final class BehaviorTreeRunner {
+	private static final int ACTIVE_ORDER_INTERVAL_TICKS = 2;
 	private static final int NEAR_INTERVAL_TICKS = 4;
 	private static final int FAR_INTERVAL_TICKS = 12;
 	private static final double NEAR_OWNER_DIST_SQ = 32.0 * 32.0;
@@ -72,6 +73,10 @@ public final class BehaviorTreeRunner {
 
 	private static int computeLodInterval(CompanionView view) {
 		if (view.isOwnerOnline() && view.isOwnerInSameDimension() && view.distanceToOwnerSq() <= NEAR_OWNER_DIST_SQ) {
+			// Higher responsiveness (10 Hz) while executing an explicit order/request so step transitions feel crisp
+			if (view.activeTask().isPresent() || view.activeRequest().isPresent()) {
+				return ACTIVE_ORDER_INTERVAL_TICKS;
+			}
 			return NEAR_INTERVAL_TICKS;
 		}
 		return FAR_INTERVAL_TICKS;

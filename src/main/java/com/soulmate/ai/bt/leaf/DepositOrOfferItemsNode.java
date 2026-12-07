@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 public final class DepositOrOfferItemsNode implements BtNode {
-	private static final long CATCH_WAIT_TICKS = 16L;
+	private static final long CATCH_WAIT_TICKS = 6L;
 
 	private final int maxStacks;
 	private final String completionPrefix;
@@ -42,7 +42,13 @@ public final class DepositOrOfferItemsNode implements BtNode {
 		CompanionView view = ctx.companion();
 		long now = ctx.gameTime();
 		view.stopNavigation();
-		if (view.isOwnerOnline() && view.isOwnerInSameDimension()) {
+		boolean ownerVisible = view.isOwnerOnline() && view.isOwnerInSameDimension();
+		if (ownerVisible && !tossed) {
+			// Kernel Look-Before-Act: face the owner cleanly before tossing items
+			if (!view.focusWorldAction(view.ownerX(), view.ownerEyeY(), view.ownerZ())) {
+				return BtStatus.RUNNING;
+			}
+		} else if (ownerVisible) {
 			view.lookAt(view.ownerX(), view.ownerEyeY(), view.ownerZ());
 		}
 

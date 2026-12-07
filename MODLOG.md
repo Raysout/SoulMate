@@ -465,3 +465,15 @@
 - **Проверка:**
   - JUnit 5: **68 тестов** (+6 в `CognitiveBrainTest`) — **`BUILD SUCCESSFUL`**.
   - Полный живой прогон Minecraft 26.3 (`.\gradlew.bat build runClientGameTest --no-daemon`): **`BUILD SUCCESSFUL`** (3m 4s, 0 ошибок мода) — подтверждены `[BrainV2GameTest]` (`branch=soulmate:utility_autonomy`, `mood=0.65`, `trust=33.0`, живая `recentMemory`, и сохранение `trust=33.0` через перезаход в мир).
+
+### Хотфикс #19: Устранение многосекундных заминок при рубке/добыче и подборе дропов
+- **Причины (по видео пользователя `00:10–00:13` и `00:21–00:27`):**
+  1. `CollectDropsNode` не обрабатывал `PathStepStatus.ARRIVED` и не фильтровал дропы, лежащие неподвижно на листве выше `entity.getY() + 2.5`, из-за чего Друг мог стоять `75–110` тиков (`3.75–5.5` сек) до таймаута.
+  2. `BudgetedBlockScanner` проверял всего `192` блока за BT-тик (раз в 4 тика), тратя ~80% бюджета на пустой воздух — поиск соседнего дерева в 6–8 блоках занимал 2–5 секунд стояния.
+  3. Между шагами активного приказа `BehaviorTreeRunner` тикал раз в 4 тика (5 Hz), а `DepositOrOfferItemsNode` ждал `16` тиков после броска.
+- **Фикс:**
+  - `BudgetedBlockScanner`: кэш `LevelChunk` + `LevelChunkSection.hasOnlyAir()`, пропуск пустого воздуха без расхода бюджета, `DEFAULT_BUDGET = 1024` непустых блоков с жёстким потолком `0.6 мс` (`600_000 ns`).
+  - `WorldPerceptionService.findNearestCollectibleDrop`: игнорирует неподвижные (`onGround()`) дропы выше `entity.getY() + 2.5`.
+  - `CollectDropsNode`: обрабатывает `ARRIVED`, добавлен детектор простоя (`16` тиков, не срабатывает при спуске по собственному столбу `isStandingOnOwnScaffold`), `WAIT_FOR_FALL_TICKS = 10L`, мгновенный выход `SUCCESS` если больше нет дропов.
+  - `BehaviorTreeRunner`: адаптивный 2-тиковый LOD (`10 Hz`) при активном приказе/просьбе рядом с владельцем; `ChopWoodTask` сразу переходит к доставке при достижении `targetCount`; `DepositOrOfferItemsNode` поворачивается к игроку по Look-Before-Act перед броском и сокращает паузу после броска до `6` тиков.
+- **Проверка:** `.\gradlew.bat build runClientGameTest --no-daemon` — **`BUILD SUCCESSFUL` в 2m 50s** (-24 сек на прогоне!), **69 JUnit 5 тестов** (+1 в `CognitiveBrainTest`) + все живые сценарии MC 26.3, 0 ошибок мода.

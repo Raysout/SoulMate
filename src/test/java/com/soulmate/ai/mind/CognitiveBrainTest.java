@@ -2,6 +2,7 @@ package com.soulmate.ai.mind;
 
 import com.soulmate.SoulMateMod;
 import com.soulmate.ai.bt.engine.Blackboard;
+import com.soulmate.ai.bt.leaf.CollectDropsNode;
 import com.soulmate.ai.mind.impulse.ProtectOwnerImpulse;
 import com.soulmate.ai.sensor.SituationSensor;
 import com.soulmate.api.CompanionView;
@@ -218,6 +219,29 @@ public class CognitiveBrainTest {
 		assertTrue(view.orders().activeTask().isEmpty());
 	}
 
+	@Test
+	void collectDropsNodeSkipsStalledOrArrivedUnreachableDropPromptlyInsteadOfFreezing() {
+		StubCompanionView view = new StubCompanionView();
+		BlockPos3i stuckDrop = new BlockPos3i(3, 64, 0);
+		view.fakeDrop = stuckDrop;
+		view.fakeStepStatus = PathStepStatus.ARRIVED;
+
+		CollectDropsNode node = new CollectDropsNode(8.5, "#minecraft:logs", 1.15, 110L);
+		Blackboard bb = new Blackboard();
+
+		BtStatus status = BtStatus.RUNNING;
+		int ticks = 0;
+		for (long t = 0; t < 30; t += 2) {
+			ticks += 2;
+			status = node.tick(new TestCtx(view, bb, t, 2L));
+			if (status == BtStatus.SUCCESS) {
+				break;
+			}
+		}
+		assertEquals(BtStatus.SUCCESS, status, "Should finish promptly instead of stalling 110 ticks");
+		assertTrue(ticks <= 14, "Expected prompt skip within ~10 ticks, took " + ticks);
+	}
+
 	private record TestCtx(CompanionView companion, BtBlackboard blackboard, long gameTime, long deltaTicks)
 			implements BtContext {
 	}
@@ -229,6 +253,8 @@ public class CognitiveBrainTest {
 		WorldSituation sampledSituation = WorldSituation.EMPTY;
 		boolean hostileEngaged = false;
 		String lastNotification = "";
+		BlockPos3i fakeDrop = null;
+		PathStepStatus fakeStepStatus = PathStepStatus.MOVING;
 
 		private final MindControl mindControl = new MindControl() {
 			@Override public WorldSituation situation() { return situation; }
@@ -266,7 +292,12 @@ public class CognitiveBrainTest {
 		@Override public double distanceToOwnerSq() { return 4.0; }
 		@Override public boolean navigateToOwner(double speedModifier) { return true; }
 		@Override public PathStepStatus stepAStarToBlock(int x, int y, int z, double reach, double speed,
-				boolean los, boolean leaves, boolean modify) { return PathStepStatus.MOVING; }
+				boolean los, boolean leaves, boolean modify) { return fakeStepStatus; }
+		@Override public Optional<BlockPos3i> findNearestCollectibleDrop(
+				double radius, String optionalItemSpec, java.util.Set<BlockPos3i> excluded) {
+			return (fakeDrop != null && (excluded == null || !excluded.contains(fakeDrop)))
+					? Optional.of(fakeDrop) : Optional.empty();
+		}
 		@Override public void stopNavigation() { }
 		@Override public boolean isNavigating() { return false; }
 		@Override public void lookAt(double x, double y, double z) { }

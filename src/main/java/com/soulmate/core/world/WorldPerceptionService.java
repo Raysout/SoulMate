@@ -60,6 +60,11 @@ public final class WorldPerceptionService {
 			if (item.getOwner() == entity && item.getAge() < WorldInteractionService.SELF_THROWN_IGNORE_TICKS) {
 				return false;
 			}
+			// Skip drops resting motionless high overhead (e.g., stuck on top of tree leaves)
+			// so the companion never stands staring beneath a tree waiting for an item that isn't falling.
+			if (item.onGround() && item.getY() > entity.getY() + 2.5) {
+				return false;
+			}
 			return !hasFilter || ItemPolicy.matchesItemSpec(item.getItem(), optionalItemSpec);
 		});
 		if (drops.isEmpty()) {

@@ -78,9 +78,9 @@ public final class ChopWoodTask {
 					new MoveToPosNode(CompanionMemoryKeys.TASK_TARGET_POS, 4.8, 1.12, 240L, true, true),
 					new BreakBlockNode(CompanionMemoryKeys.TASK_TARGET_POS, false, true)
 			));
-			this.collectAfterTreeStep = new CollectDropsNode(8.5, "#minecraft:logs", 1.15, 90L);
+			this.collectAfterTreeStep = new CollectDropsNode(8.5, "#minecraft:logs", 1.15, 70L);
 			this.deliverStep = new SequenceNode(List.of(
-					new CollectDropsNode(8.5, "#minecraft:logs", 1.15, 110L),
+					new CollectDropsNode(8.5, "#minecraft:logs", 1.15, 80L),
 					new ReturnToOwnerNode(2.4, 1.15, 260L),
 					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "#minecraft:logs", "Finished chopping wood")
 			));
@@ -182,7 +182,11 @@ public final class ChopWoodTask {
 				lastChoppedTarget = finishedTarget;
 				ctx.blackboard().set(CompanionMemoryKeys.TASK_PROGRESS_COUNT, choppedCount);
 				scanCursor = null; // Fresh scan near the current tree trunk if trunk finishes
-				if (activeTreeQueue.isEmpty() && choppedCount < targetCount) {
+				if (choppedCount >= targetCount) {
+					delivering = true;
+					return deliverStep.tick(ctx);
+				}
+				if (activeTreeQueue.isEmpty()) {
 					collectingTreeDrops = true;
 				}
 			} else if (finishedTarget != null) {
