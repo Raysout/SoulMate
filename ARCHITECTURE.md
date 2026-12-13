@@ -1,238 +1,304 @@
 # Архитектура мода SoulMate (Minecraft 26.3, Fabric)
 
-> Живой документ (Single Source of Truth). Обновляется при любых изменениях пакетов, реестров, ключей `Blackboard`, сетевых пакетов или контрактов расширений.
+> Живой документ (Single Source of Truth). Актуализирован по состоянию кодовой базы на коммите `6c820db` (2026-12-13). Обновляется при любых изменениях пакетов, реестров, ключей `Blackboard`, сетевых пакетов или контрактов расширений.
 
 ---
 
 ## 1. Главные архитектурные принципы
 
-1. **Thin Entity Pattern:** `CompanionEntity` хранит только ссылки на компоненты (`ProfileComponent`, `InventoryComponent`, `SkillComponent`, `MoodComponent`, `TaskQueueComponent`), `BehaviorTreeRunner` и стандартные хуки сущности Minecraft. Вся бизнес-логика живёт в BT-узлах, сервисах и реестрах.
+1. **Thin Entity Pattern:** `CompanionEntity` хранит только ссылки на компоненты (`ProfileComponent`, `InventoryComponent`, `MindStateComponent`, `VitalsComponent`, `TaskQueueComponent`, `RequestQueueComponent`), `CompanionBrain` (`BehaviorTreeRunner`) и стандартные хуки сущности Minecraft. Вся бизнес-логика живёт в BT-узлах, сервисах и реестрах.
 2. **Behavior Tree (BT) + Typed Blackboard — единственный мозг Друга:**
-   - Решения принимаются только в BT-узлах.
+   - Решения принимаются только в BT-узлах (включая `UtilityBranchNode` и `ReflexBranchNode`).
    - Обмен данными между сенсорами, приказами, запросами, навыками, чатом и BT идёт через типизированный `Blackboard` по ключам `MemoryKey<T>` (с namespace-ID). Никаких скрытых ссылок между узлами.
-3. **Registry-First (Единый источник правды):**
+3. **Open-Closed & Registry-First (Единый источник правды для каждого этапа):**
+   - **Ключевой инвариант всех этапов (0–10):** любая новая фича — новый приказ, просьба, модуль памяти, консолидатор, вкладка UI, HUD-виджет, навык, диалоговый провайдер, клип анимации, импульс, рефлекс или механика — подключается через публичный реестр, SPI-интерфейс или датапак/ресурспак **без переписывания логики ядра**.
    - Описание каждого действия в `CompanionTaskRegistry` одновременно управляет:
      1. построением BT-поддерева выполнения (`buildSubtree`);
      2. отображением кнопки и параметров в UI;
-     3. проверкой требований в дереве навыков;
+     3. проверкой требований в дереве навыков (`requiredSkills`);
      4. генерацией схемы инструментов (Tool Schema) для ИИ-чата.
-   - Добавление нового действия в реестр автоматически делает его доступным в BT, UI и ИИ-чате.
 4. **Addon-Friendly Foundation (в духе Create, без преждевременного мультимодульного Gradle):**
-   - Fabric entrypoint `"soulmate_addon"` → интерфейс `com.soulmate.api.SoulMateAddon`.
-   - `SoulMate` регистрирует свои встроенные фичи через тот же `SoulMateRegistries`, что и внешние аддоны (dogfooding).
-   - Везде используются namespace-идентификаторы (`soulmate:...`), пакет `com.soulmate.api.*` полностью изолирован от внутренних реализаций (`core/`, `feature/`, `client/`).
-   - Data-driven контент загружается из `data/<namespace>/soulmate/...`, а задачи опираются на теги Minecraft (`#minecraft:logs`, `#soulmate:companion_edible` и т.п.) для автоматической совместимости с другими модами.
+   - Common entrypoint `"soulmate_addon"` → `com.soulmate.api.SoulMateAddon` (и запланированный клиентский `"soulmate_client_addon"` → `com.soulmate.api.client.SoulMateClientAddon`).
+   - `SoulMate` регистрирует свои встроенные фичи через тот же `SoulMateRegistries`, что и внешние аддоны (`SoulMateCoreAddon` — dogfooding).
+   - Везде используются namespace-идентификаторы (`soulmate:...`), пакет `com.soulmate.api.*` полностью изолирован от внутренних реализаций (`core/`, `ai/`, `feature/`, `client/`).
+   - Data-driven контент загружается из `data/<namespace>/soulmate/...`, а задачи опираются на теги Minecraft (`#minecraft:logs`, `#soulmate:companion_edible`, `#soulmate:companion_forbidden_food`, `#soulmate:path_breakable`, `#soulmate:mine_denylist`).
 5. **Строгое разделение `common` / `client` / `compat`:**
-   - Серверная и общая логика не ссылаются на клиентские классы.
-   - Клиент ↔ сервер общаются через версионированные `CustomPacketPayload` (с явной версией протокола).
-   - Опциональные интеграции (`compat/gender`) полностью изолированы.
+   - Серверная и общая логика не ссылаются на клиентские классы (`splitEnvironmentSourceSets()` в Loom).
+   - Клиент ↔ сервер общаются через версионированные `CustomPacketPayload` (`PROTOCOL_VERSION = 4`) с rate-limiting (`PacketRateLimiter`).
+   - Опциональные интеграции (`compat/gender`) полностью изолированы и не требуют compile-time зависимостей.
 
 ---
 
-## 2. Структура пакетов
+## 2. Актуальная структура пакетов (`6c820db`)
 
 ```text
 src/main/java/com/soulmate/
-├── SoulMateMod.java                      // Common entrypoint: реестры, сущность, пакеты, события, загрузка soulmate_addon
-├── api/                                  // ПУБЛИЧНЫЕ КОНТРАКТЫ ДЛЯ АДДОНОВ (без ссылок на core/feature/client)
-│   ├── SoulMateAddon.java                // Точка входа для аддонов (Fabric entrypoint "soulmate_addon")
-│   ├── SoulMateRegistries.java           // Публичный фасад регистрации для ядра и сторонних аддонов
-│   ├── event/                            // SoulMateEvents (спавн, до/после задачи, XP, до/после ответа ИИ)
-│   ├── bt/                               // BtNode, BtStatus, BtContext, MemoryKey<T>, BehaviorBranch, CompanionSensor
-│   ├── mind/                             // WorldSituation, OwnerActivity, PointOfInterest, CompanionEmote, ExpressionState (Posture/Gesture/ExpressionMood), MindState, CompanionVitals, CompanionStance, CompanionMechanic, BrainEvent, ReactionRule, PersonalityProfile, ImpulseCategory, SpatialMemoryView, OwnerHeldCategory, MemoryEvent, EpisodicMemoryView, ImpulseScore, UtilityImpulse
-│   ├── view/                             // Читабельные доменные суб-фасады CompanionView: Body/Motor/World/Bag/Social/Mind/OrderControl
-│   ├── pathing/                          // MoveStep, MovementRule (pluggable A* rules), PathCapabilities, TerrainView
-│   ├── tactical/                         // TacticalAdvisor, TacticalContext, TacticalPlan (BtNode), CompanionReflex
-│   ├── skill/                            // SkillModifierQuery (Этап 5 seam; SkillDefinition/SkillEffect — Roadmap Stage 5)
+├── SoulMateMod.java                      // Common entrypoint: конфиг, звуки, сущность, сеть, soulmate_addon, серверные хуки
+├── api/                                  // ПУБЛИЧНЫЕ КОНТРАКТЫ ДЛЯ АДДОНОВ (0 импортов из core/ai/feature/client)
+│   ├── SoulMateAddon.java                // Fabric entrypoint "soulmate_addon"
+│   ├── SoulMateRegistries.java           // Публичный фасад регистрации (14 реестров)
+│   ├── CompanionView.java                // Единый фасад Друга (суб-фасады + 26 @Deprecated методов на удаление в Этапе 10)
+│   ├── event/                            // SoulMateEvents (AutoCloseable подписки; Pre/Cancellable — Этап 10)
+│   ├── bt/                               // BtNode, BtStatus, BtContext, BtBlackboard, MemoryKey<T>, BehaviorBranch, CompanionSensor, BlockPos3i, BudgetedScanCursor, FoodTarget
+│   ├── mind/                             // WorldSituation, OwnerActivity, PointOfInterest, CompanionEmote, ExpressionState (Posture/Gesture/ExpressionMood), MindState, CompanionVitals, CompanionStance, CompanionMechanic, BrainEvent, ReactionRule, PersonalityProfile, ImpulseCategory, ImpulseScore, UtilityImpulse, EpisodicMemoryView, MemoryEvent, MemoryEventType, SpatialMemoryView, ChestCategory, ChestRecord, DangerZone, LongTermMemoryView, LongTermStats, MilestoneRecord, MemoryModule, MemoryModuleType, MemoryStoreView, OwnerHeldCategory
+│   ├── view/                             // Доменные суб-фасады: BodyControl, MotorControl, WorldControl, BagControl, SocialControl, MindControl, OrderControl
+│   ├── pathing/                          // CellType, MoveStep, MovementRule, PathCapabilities, PathResult, PathStepStatus, TerrainView
+│   ├── tactical/                         // TacticalAdvisor, TacticalContext, TacticalPlan, CompanionReflex
+│   ├── skill/                            // SkillModifierQuery (Этап 7 seam; SkillDefinition/SkillEffect — Этап 7)
 │   ├── task/                             // CompanionTaskDefinition, TaskParamSpec, TaskInstance
-│   ├── request/                          // CompanionRequestHandler, RequestContext, RequestResult
-│   ├── dialogue/                         // (Roadmap Stage 6) DialogueProvider, DialogueContext, DialogueResponse, ActionIntent
-│   └── appearance/                       // GenderProfile, VoicePack, SkinSource
-├── core/                                 // Ядро и персистентность
-│   ├── brain/                            // CompanionBrain (6-слойный когнитивный оркестратор + фазовый сдвиг тиков), BodyLanguageController, OwnerBehaviorTracker, GazeController
-│   ├── entity/                           // CompanionEntity (тонкая сущность + NBT + SynchedEntityData ExpressionState), CompanionEntityView, CompanionSubViews, SoulMateEntities
-│   ├── state/                            // WorldCompanionManager (Player UUID -> CompanionRecord{UUID, GlobalPos, profile, mindState, vitals, stance, personality, spatialMemory, longTermMemory, memoryModules})
-│   ├── component/                        // ProfileComponent, MindStateComponent, VitalsComponent, BrainMemoryCodecs (Memory v2 DFU), InventoryComponent, ItemPolicy (+ ChestCategory + Gift защита), TaskQueueComponent, RequestQueueComponent
-│   ├── mechanics/                        // Pluggable CompanionMechanic модули: HungerMechanic, AutoArmorMechanic
-│   ├── pathing/                          // CompanionNavigationService (переиспользуемый probeTerrain), CompanionSwimController, AStarPathExecutor, Travel/DoorGate/TerrainActionStepHandler, ScaffoldTracker, PathDebugRenderer
-│   ├── world/                            // WorldPerceptionService, WorldInteractionService (3D A* бой + лук/арбалет + физический Mini-GOAP), WorldBaseAndVehicleService (сундук базы, сон, лодки/вагонетки), ReflexPerceptionService, WorldSituationSampler (ChunkSection air-skip + TTL-кэш)
-│   └── util/                             // BudgetedBlockScanner, ServerTaskScheduler, SoulMateTags
-├── ai/                                   // Гибридный Когнитивный Мозг v2.5 (Memory v2): BT (onPause/Resume) + Utility AI + 3D A* + тактики + рефлексы
-│   ├── mind/                             // Pure-Java когнитивное ядро: EpisodicMemory, Dimension-Aware SpatialMemory (многосундучность, NETHER_PORTAL, DangerZones, ресурсы), LongTermMemory (вехи/статистика/питомцы в NBT), MemoryStore + WaypointMemory (плагинная память), BrainEventBus, UtilityDirector (+ Adaptive Personality/Stance), UtilityBranchNode, pattern/PatternBuilder + impulse/ (12 UtilityImpulse)
-│   ├── pathing/                          // AStarPathfinder (NodeMinHeap + конфигурируемый бюджет + Best-Partial-Path), DynamicPathPenalties (Failure Heatmap + ThreatZones), TerrainAnalyzer, PathCosts + rules/ (5 MovementRule + Water Plunge)
+│   ├── request/                          // CompanionRequestHandler, RequestContext, RequestInstance, RequestResult, ActiveRequest
+│   ├── dialogue/                         // (Этап 8) DialogueProvider, DialogueContext, DialogueResponse, ActionIntent
+│   └── appearance/                       // GenderProfile, VoicePack, VoiceEvent, SkinModelType, SkinRef, SkinSource
+├── core/                                 // Ядро, сущность, персистентность, сервисы мира и навигации
+│   ├── SoulMateCoreAddon.java            // Встроенная регистрация всех фич через публичный SoulMateRegistries
+│   ├── audio/                            // CompanionVoiceService, CustomVoicePackLoader, SoulMateSounds
+│   ├── brain/                            // CompanionBrain (6-слойный оркестратор + фазовый сдвиг), BodyLanguageController, OwnerBehaviorTracker, GazeController
+│   ├── entity/                           // CompanionEntity (Thin Entity + NBT + SynchedEntityData ownerUuid & ExpressionState), CompanionEntityView, CompanionSubViews, SoulMateEntities
+│   ├── state/                            // WorldCompanionManager (SavedData + gen-ID + STATE_ALIVE/RESPAWNING/DISMISSED + taskQueues), CompanionRecord, CompanionItemsSnapshot
+│   ├── component/                        // ProfileComponent, MindStateComponent, VitalsComponent, BrainMemoryCodecs (Memory v2 DFU), InventoryComponent, CompanionInventoryContainer (27-слот -> 32-слот в Этапе 6), ItemPolicy (+ ChestCategory + Gift защита), TaskQueueComponent, RequestQueueComponent
+│   ├── mechanics/                        // Pluggable CompanionMechanic: HungerMechanic, AutoArmorMechanic
+│   ├── pathing/                          // CompanionNavigationService, GlobalPathingBudget (2.5ms/tick), CompanionSwimController, AStarPathExecutor, MinecraftTerrainView, TravelStepHandler, DoorGateStepHandler, TerrainActionStepHandler, ScaffoldTracker, PathDebugRenderer
+│   ├── skin/                             // ServerSkinStorage (async + квоты), SkinValidator (ImageReader anti-PNG-bomb)
+│   ├── world/                            // WorldPerceptionService, WorldInteractionService (3D A* бой + лук/арбалет), WorldBaseAndVehicleService, WorldChestToolService (Mini-GOAP + возврат инструмента), WorldPermissionService (mobGriefing/spawn/PlayerBlockBreakEvents), WorldSituationSampler, ReflexPerceptionService, DeathLootProtectionTracker, LivestockEnclosureDetector, TerrainSafetyHelper
+│   └── util/                             // BudgetedBlockScanner, BuildingStructureGuard, TreeStructureClassifier, ServerTaskScheduler, SoulMateTags
+├── ai/                                   // Гибридный Когнитивный Мозг v2.5 (Memory v2): BT + Utility AI + 3D A* + тактики + рефлексы
+│   ├── mind/                             // EpisodicMemory, Dimension-Aware SpatialMemory, LongTermMemory, MemoryStore, WaypointMemory, BrainEventBus, UtilityDirector, UtilityBranchNode, pattern/PatternBuilder, impulse/ (12 UtilityImpulse)
+│   ├── pathing/                          // AStarPathfinder (NodeMinHeap + placedBlocks + Best-Partial-Path), DynamicPathPenalties, TerrainAnalyzer, PathCosts, rules/ (5 MovementRule + Water Plunge)
 │   ├── tactical/                         // GatherScaffoldBlocksAdvisor, GatherScaffoldActionNode, PersonalSpaceSolver, ThreatEvaluator
 │   ├── reflex/                           // ExtinguishFireReflex, YieldToBuilderReflex, EscapeEnclosureReflex
 │   ├── bt/
-│   │   ├── engine/                       // BehaviorTreeRunner (LOD-троттлинг + phase-aligned staggering + delta-time), Blackboard, BtDebugger
+│   │   ├── engine/                       // BehaviorTreeRunner (LOD + staggering + wakeUp + delta-time), Blackboard, BtDebugger
 │   │   ├── composite/                    // SelectorNode, SequenceNode, ParallelNode, PrioritySelectorNode
 │   │   ├── decorator/                    // CooldownNode, TimeoutNode
-│   │   ├── leaf/                         // Атомарные листья: MoveToPosNode, BreakBlockNode, CollectDropsNode, ReturnToOwnerNode, DepositOrOfferItemsNode, FollowOwnerNode, FrontierExploreHelper...
+│   │   ├── leaf/                         // ActiveRequestBranchNode, ActiveTaskBranchNode, ReflexBranchNode, SurvivalNode, MoveToPosNode, BreakBlockNode, CollectDropsNode, CoverOwnerNode, DepositOrOfferItemsNode, FollowOwnerNode, FrontierExploreHelper, GiveRequestedItemNode, IdleLookAroundNode, ReturnToOwnerNode
 │   │   └── RootCompanionTreeFactory.java // Динамическая сборка главного дерева из BehaviorBranchRegistry
-│   └── sensor/                           // Периодические сенсоры мира (обновляют Blackboard по расписанию)
-├── registry/                             // Центральные реестры (ключи — namespace ID)
-│   ├── BehaviorBranchRegistry.java       // Ветки главного BT с числовым приоритетом
-│   ├── SensorRegistry.java               // Сенсоры мира
-│   ├── CompanionTaskRegistry.java        // Реестр приказов (BT + UI + будущие Skills/AI schema)
-│   ├── RequestHandlerRegistry.java       // Реестр сценариев функции «Попросить»
-│   ├── TacticalAdvisorRegistry.java      // Приоритетный реестр тактических советников (возвращают исполняемый BtNode)
-│   ├── ReflexRegistry.java               // Приоритетный реестр проактивных рефлексов (ReflexBranchNode, priority 80)
-│   ├── UtilityImpulseRegistry.java       // Реестр автономных Utility-импульсов (UtilityBranchNode, priority 400)
-│   ├── ReactionRuleRegistry.java         // Реестр не прерывающих микро-реакций (BrainEventBus)
-│   ├── CompanionMechanicRegistry.java    // Реестр периодических механик (HungerMechanic, AutoArmorMechanic, аддоны)
-│   ├── MemoryModuleRegistry.java         // Реестр плагинных модулей памяти (WaypointMemory и любые модули аддонов — авто-NBT, события, диалог)
-│   ├── MovementRuleRegistry.java         // Приоритетный реестр правил 3D A* (zero-allocation array cache)
-│   ├── GenderProfileRegistry.java        // Реестр полов и привязанных VoicePack
-│   ├── SkinSourceRegistry.java           // Реестр источников скинов (preset, local file, player)
-│   └── (Roadmap Stage 5) SkillRegistry   // Запланировано на Этап 5 (seam: SkillModifierQuery)
+│   └── sensor/                           // CompanionMemoryKeys, OwnerSensor, SituationSensor
+├── registry/                             // 14 центральных реестров + SoulMateRegistriesImpl (с freeze())
 ├── feature/                              // Изолированные реализации фич
-│   ├── tasks/                            // ChopWoodTask, FindFoodTask, MineBlocksTask (физический Mini-GOAP + активная разведка 50–100 блоков)
+│   ├── tasks/                            // ChopWoodTask, FindFoodTask, MineBlocksTask
 │   ├── requests/                         // AskForItemRequest, AskForHelpRequest, AskToGatherRequest
-│   └── (Roadmap Stage 5-6) skills/, dialogue/ // Запланированы на Этапы 5 и 6
-├── network/                              // Payloads C2S и S2C (PROTOCOL_VERSION = 4)
-├── config/                               // SoulMateConfig (config/soulmate.json: A* лимиты, телепорт, голод, автоброня, кэши, радиус разведки)
-├── command/                              // Команды (/companion debug, recall, menu, stance, pathdebug, voices)
-├── compat/                               // Изолированная опциональная совместимость (common)
-│   └── gender/                           // WildfireGenderCompat (mod_id "female_gender_mod"), FemaleGenderCompatConfig (JSON)
+│   └── (Этапы 7–8) skills/, dialogue/    // Data-driven навыки и чат/LLM
+├── network/                              // 15 payloads C2S/S2C + SoulMateNetworking (PROTOCOL_VERSION = 4) + PacketRateLimiter
+├── config/                               // SoulMateConfig (config/soulmate.json)
+├── command/                              // CompanionCommands (/companion debug, recall, menu, stance, pathdebug, voices, dismiss, summon, ask)
+└── compat/gender/                        // WildfireGenderCompat, FemaleGenderCompatConfig
 
-src/client/java/com/soulmate/client/      // Строго клиентский код (splitEnvironmentSourceSets() в Loom!)
+src/client/java/com/soulmate/client/      // Строго клиентский код (splitEnvironmentSourceSets())
 ├── SoulMateClientMod.java
 ├── audio/                                // CustomVoiceAudioPlayer
-├── compat/gender/                        // WildfireGenderBridge (zero-compile-dep MethodHandle мост к Female Gender Mod 5.0.0+)
+├── compat/gender/                        // WildfireGenderBridge (zero-compile-dep MethodHandle мост к FGM 5.0.0+)
 ├── network/                              // SoulMateClientNetworking
-├── render/
-│   ├── CompanionEntityRenderer.java      // Базовый рендер гуманоида (classic + slim + все внешние слои)
-│   ├── CompanionModel.java               // HumanoidModel с поддержкой slim/wide и поз
-│   ├── CompanionVisualLayerRegistry.java // Расширяемый реестр слоёв модели
-│   └── layers/
-│       ├── BuiltinFemaleChestLayer.java  // Встроенный настраиваемый женский слой (уступает при активном мосте FGM)
-│       └── FemaleGenderCompatLayer.java  // Делегирует рендер нативным GenderLayer + GenderArmorLayer мода Female Gender Mod
-├── skin/                                 // AsyncSkinManager (кэш DynamicTexture по SHA-256, валидация 64x64, slim/wide)
-└── screen/                               // OnboardingScreen, FemaleGenderCompatScreen, CompanionMenuScreen (скролл + 100% i18n)
+├── render/                               // CompanionEntityRenderer, CompanionModel, CompanionRenderState, CompanionVisualLayerRegistry, layers/{BuiltinFemaleChestLayer, FemaleGenderCompatLayer}
+├── skin/                                 // AsyncSkinManager (кэш DynamicTexture по SHA-256, 10s TTL)
+└── screen/                               // OnboardingScreen, FemaleGenderCompatScreen, CompanionMenuScreen (в Этапе 6 -> модульный хост вкладок + EquipmentScreen)
 
 src/gametest/java/com/soulmate/gametest/  // Модульный живой ClientGameTest (MC 26.3)
-├── Stage1ClientGameTest.java             // Тонкий оркестратор + Stage 1-2 + World Reload Persistence
-├── GameTestSupport.java                  // Общие хелперы, команды, скины/голос
-├── OrdersAndRequestsScenarios.java       // Stage 3 приказы + Stage 4 просьбы + 27-slot GUI
-├── NavigationAndSwimmingScenarios.java   // 3D A* препятствия, тактики, рефлексы, плавание
-└── BrainV2AndCombatScenarios.java        // Brain v2-v2.4, физический Mini-GOAP, живой бой (Зомби/Крипер/Лук), сундук, лодка, активная разведка
+├── Stage1ClientGameTest.java
+├── GameTestSupport.java
+├── OrdersAndRequestsScenarios.java
+├── NavigationAndSwimmingScenarios.java
+└── BrainV2AndCombatScenarios.java
 ```
 
 ---
 
 ## 3. Приоритетная структура главного BT (`RootCompanionTreeFactory`)
 
-Главное дерево собирается динамически из `BehaviorBranchRegistry` в `PrioritySelectorNode`, отсортированный по числовому приоритету. Верхние ветки могут прерывать нижние при появлении критического события с обязательным вызовом `onStop()` у прерванного узла. Интервалы `100..500` оставляют место для сторонних аддонов:
+Главное дерево собирается динамически из `BehaviorBranchRegistry` в `PrioritySelectorNode`, отсортированный по числовому приоритету. Верхние ветки могут прерывать нижние при появлении критического события с обязательным вызовом `onPause()` / `onStop()` у прерванного узла. Интервалы `80..500` оставляют место для сторонних аддонов:
 
 | Приоритет | Ветка | Назначение |
 |---:|---|---|
-| **80** | Проактивные рефлексы (`ReflexBranchNode`) | Мгновенные рефлексы из `ReflexRegistry` (тушение огня, шаг в сторону при стройке владельца, выход из ямы). |
-| **100** | Самосохранение (`Survival`) | Уклонение от лавы/утопления, поедание еды при низком HP, телепорт/возврат к игроку при критической дистанции. |
-| **200** | Срочный запрос (`ActiveRequest`) | Обработка активного запроса «Попросить» (подойти, передать предмет, прикрыть). |
-| **300** | Активный приказ (`ActiveTask`) | Динамически запускает BT-поддерево из `CompanionTaskRegistry.buildSubtree(activeTask)`. |
-| **400** | Когнитивная автономия (`UtilityBranchNode`) | `UtilityDirector` оценивает все импульсы из `UtilityImpulseRegistry` (`0.0..1.0` + гистерезис + `minCommit` + кулдауны): защита владельца (`≤ 8` блоков), сопровождение, спокойное ожидание и любые будущие привычки/реакции. |
+| **80** | Проактивные рефлексы (`ReflexBranchNode`) | Мгновенные рефлексы из `ReflexRegistry` (`ExtinguishFireReflex`, `YieldToBuilderReflex`, `EscapeEnclosureReflex`). |
+| **100** | Самосохранение (`SurvivalNode`) | Уклонение от лавы/утопления, поедание еды при низком HP, безопасный телепорт/возврат к игроку (с защитой `STAY`/элитр/`SPECTATOR`). |
+| **200** | Срочный запрос (`ActiveRequestBranchNode`) | Обработка активного запроса «Попросить» (подойти, передать предмет, прикрыть). |
+| **300** | Активный приказ (`ActiveTaskBranchNode`) | Динамически запускает BT-поддерево из `CompanionTaskRegistry.buildSubtree(activeTask)` с поддержкой паузы/возобновления. |
+| **400** | Когнитивная автономия (`UtilityBranchNode`) | `UtilityDirector` оценивает все импульсы из `UtilityImpulseRegistry` (`0.0..1.0` + гистерезис + `minCommit` + кулдауны). |
 
 ---
 
 ## 4. Жизненный цикл Друга и краевые случаи (Lifecycle & Edge Cases)
 
-Чтобы избежать дублирования сущностей, потери компаньона и багов в мультиплеере/переходах, зафиксированы следующие контракты:
-
-1. **Привязка и защита от дублирования (`WorldCompanionManager`):**
-   - Хранит на уровне мира (`SavedData`) запись `CompanionRecord` для каждого `Player UUID`: `companionUuid`, последнее известное `GlobalPos` (измерение + координаты чанка), сериализованную резервную копию профиля/навыков/инвентаря и статус (`ALIVE`, `RESPAWNING`).
-   - Если `level.getEntity(companionUuid)` возвращает `null` — это **не** повод сразу спавнить нового Друга (чанк может быть просто выгружен!). Сначала проверяется `GlobalPos` / загрузка чанка или выполняется безопасный перенос/пересоздание со снятием старой сущности при её загрузке (проверка актуальности UUID/generation ID).
+1. **Привязка, анти-дюп и отказ (`WorldCompanionManager`):**
+   - Хранит в `SavedData` запись `CompanionRecord` на `Player UUID`: `companionUuid`, `generation`, последнее `GlobalPos`, `stayAnchor`, резервные копии профиля, `CompanionItemsSnapshot` (рюкзак + 6 слотов экипировки), `mindState`, `vitals`, `stance`, `personality`, `spatialMemory`, `longTermMemory`, `memoryModules`, `taskQueues`, и статус (`ALIVE`, `RESPAWNING`, `DISMISSED`).
+   - Игрок может отказаться от Друга (`DismissCompanionC2SPayload` / `/companion dismiss`) или призвать его позже (`/companion summon`); сервер может отключить автоспавн через `autoSpawnOnJoin = false`.
 2. **Смена измерения (Overworld ↔ Nether ↔ End):**
-   - При переходе игрока в другое измерение Друг безопасно переносится рядом с игроком (с короткой задержкой после смены измерения, если он не в режиме ожидания/оставлен на базе).
+   - При переходе игрока Друг переносится вслед за ним (если не в режиме `STAY` и не `DISMISSED`). *(Требует хотфикса #6 из раздела 7 для случая `record == null` при `autoSpawnOnJoin = false`.)*
 3. **Смерть Друга (по умолчанию — не перманентная):**
-   - При гибели Друг **не** теряется навсегда: его профиль, навыки и (по умолчанию) инвентарь сохраняются в `WorldCompanionManager`, а сам Друг возрождается рядом с игроком после короткого кулдауна (настраивается в конфиге; при желании позже можно включить дроп инвентаря).
-4. **Перезаход в мир и очередь приказов (`TaskQueueComponent`):**
-   - Профиль, навыки, настроение, инвентарь и **очередь приказов (`TaskQueueComponent.Snapshot`)** персистентны (сохраняются в `CompanionEntity` через DFU `Codec` и восстанавливаются при перезаходе/перезапуске сервера).
-   - Срочные запросы (`RequestQueueComponent`) остаются эфемерными (не переживают перезапуск сервера).
-5. **Хранение и синхронизация скинов (`AsyncSkinManager`):**
-   - Пресеты хранятся в ресурсах мода (`assets/soulmate/textures/entity/skins/...`).
-   - Пользовательские локальные скины валидируются и пережимаются на клиенте в `64×64` PNG (≤ 24 КБ), отправляются на сервер, сохраняются на сервере по хешу SHA-256 (`<world>/soulmate/skins/<hash>.png`) и рассылаются клиентам по запросу/хешу с локальным кэшированием `DynamicTexture`.
+   - Профиль, память, навыки и инвентарь (`CompanionItemsSnapshot`) сохраняются в `WorldCompanionManager`, Друг возрождается рядом с игроком после кулдауна. *(Требует хотфикса #7 для очистки фатального приказа при смерти.)*
+4. **Перезаход в мир и персистентность задач:**
+   - Профиль, память, инвентарь и `TaskQueueComponent.Snapshot` персистентны через DFU `Codec` в `CompanionEntity` и `WorldCompanionManager`. `RequestQueueComponent` эфемерен.
+5. **Хранение и синхронизация скинов (`AsyncSkinManager` + `ServerSkinStorage`):**
+   - Пользовательские PNG проверяются на PNG-бомбы через `ImageReader` до декодирования (`SkinValidator`), пережимаются в `64×64` (≤ 24 КБ), асинхронно сохраняются по SHA-256 (`<world>/soulmate/skins/`) с дисковыми квотами и рассылаются `PlayerLookup.tracking(companion)` + владельцу.
 6. **Женская модель и броня:**
-   - `BuiltinFemaleChestLayer` берёт UV-текстуру прямо с текущего скина Друга, корректно анимируется с торсом и автоматически скрывается/упрощается при надетом нагруднике (`EquipmentSlot.CHEST`), чтобы исключить клиппинг.
+   - `BuiltinFemaleChestLayer` берёт UV со скина, скрывается под нагрудником; при установленном Wildfire's Female Gender Mod 5.0.0+ автоматически уступает `FemaleGenderCompatLayer` (через `MethodHandle` без compile-time зависимости).
 
 ---
 
 ## 5. Платформенные особенности Minecraft 26.3 Fabric (Java 25)
 
-> Все конкретные версии (`fabric-loom`, `fabric-loader`, `fabric-api`) и точные имена классов **обязательно проверяются на Этапе 0** и фиксируются в `MODLOG.md` и в этом разделе.
-
 1. **Java 25 и необфусцированный Minecraft (26.1+):**
-   - Начиная с 26.1+, Minecraft поставляется без обфускации с официальными именами Mojang.
-   - Используй актуальный `fabric-loom` под 26.3 из свежего шаблона `https://fabricmc.net/develop/template/`.
-   - **НЕ добавляй блок `mappings`** (иначе Gradle упадёт), используй стандартные `implementation` / `compileOnly` вместо устаревших `modImplementation` и стандартную задачу `jar` вместо `remapJar` (перепроверить по шаблону 26.3 на Этапе 0).
-   - Целевой тулчейн Gradle: **Java 25**.
-2. **Уточнение имени класса namespace-идентификатора:**
-   - На Этапе 0 проверь в зависимостях Minecraft 26.3 точное имя класса (`net.minecraft.resources.Identifier` vs `net.minecraft.resources.ResourceLocation`), зафиксируй его в `MODLOG.md` и используй единообразно по всей кодовой базе.
-3. **Известная ловушка события `JOIN` в Fabric на 26.3:**
-   - Событие входа игрока срабатывает до полной инициализации игрока в списке сервера. Спавн/проверку Друга и отправку пакета `Onboarding UI` **откладывай на ~10 тиков** через `ServerTaskScheduler`.
-4. **Сетевые лимиты:**
-   - Максимальный размер C2S `CustomPacketPayload` в Minecraft — 32 КБ (`32767` байт). Проектируй пакеты скинов и конфигов с учётом этого лимита (≤ 24 КБ).
-5. **Звуки:**
-   - Только **mono `.ogg`** для корректного 3D-позиционирования и затухания.
+   - Поставляется без обфускации с официальными именами Mojang; **нет блока `mappings`**, используются стандартные `implementation` / `compileOnly` и задача `jar`.
+2. **Namespace-ID:** `net.minecraft.resources.Identifier` (`Identifier.fromNamespaceAndPath`).
+3. **Задержка `JOIN` на 26.3:** спавн/проверка Друга и отправка `OpenOnboardingS2CPayload` откладываются на `10` тиков через `ServerTaskScheduler`.
+4. **Сетевые лимиты:** C2S `CustomPacketPayload` ≤ 32 КБ (`32767` байт); пакеты скинов ограничены ≤ 24 КБ.
+5. **Звуки:** только **mono `.ogg`** для корректного 3D-позиционирования и затухания.
 
 ---
 
-## 6. Живые таблицы реестров и ключей Blackboard
+## 6. Живые таблицы реестров, ключей Blackboard и сети
 
-*(Заполняется и обновляется агентом начиная с Этапа 1)*
-
-### Зафиксированные версии (Этап 0, подтверждено 2026-12-06)
+### Зафиксированные версии (подтверждено 2026-12-13)
 - Minecraft: `26.3` (unobfuscated, Mojang names)
 - Fabric Loader: `0.20.1`
 - Fabric API: `0.169.0+26.3`
 - Fabric Loom: `1.19.7` (`net.fabricmc.fabric-loom`, `splitEnvironmentSourceSets()`)
 - Gradle Wrapper: `9.8.2`
-- Java Toolchain: `Java 25` (проверено на OpenJDK `25.0.5.1+2`)
-- Класс ID: `net.minecraft.resources.Identifier` (`Identifier.fromNamespaceAndPath`)
+- Java Toolchain: `Java 25` (`OpenJDK 25`)
+- Сетевой протокол: `PROTOCOL_VERSION = 4`
+- Автотесты: `113` JUnit 5 тестов (17 наборов, `.\gradlew.bat test` — PASS) + модульный `ClientGameTest`.
 
-### Ключи `Blackboard` (`MemoryKey<T>`)
-- `soulmate:owner_present` (`Boolean`, TTL 20 тиков) — онлайн ли владелец и находится ли в том же измерении (`OwnerSensor`).
-- `soulmate:owner_distance_sq` (`Double`, TTL 20 тиков) — квадрат расстояния до владельца (`OwnerSensor`).
-- `soulmate:owner_pos` (`String`, TTL 20 тиков) — округлённые координаты владельца для диагностики (`OwnerSensor`).
-- `soulmate:companion_pos` (`String`, TTL 20 тиков) — округлённые координаты Друга для диагностики (`OwnerSensor`).
-- `soulmate:task_target_pos` (`BlockPos3i`) — текущая целевая позиция блока/ресурса для переиспользуемых листьев `MoveToPosNode` и `BreakBlockNode`.
-- `soulmate:task_chest_pos` (`BlockPos3i`) — целевая позиция базового сундука для физического Mini-GOAP подхода за инструментом.
+### Ключи `Blackboard` (`CompanionMemoryKeys`)
+- `soulmate:owner_present` (`Boolean`, TTL 20t) — онлайн ли владелец и в том же измерении (`OwnerSensor`).
+- `soulmate:owner_distance_sq` (`Double`, TTL 20t) — квадрат расстояния до владельца (`OwnerSensor`).
+- `soulmate:owner_pos` (`String`, TTL 20t) — координаты владельца (`OwnerSensor`).
+- `soulmate:companion_pos` (`String`, TTL 20t) — координаты Друга (`OwnerSensor`).
+- `soulmate:task_target_pos` (`BlockPos3i`) — текущая целевая позиция блока/ресурса.
+- `soulmate:task_chest_pos` (`BlockPos3i`) — позиция сундука базы для физического Mini-GOAP.
 - `soulmate:task_progress_count` (`Integer`) — счётчик прогресса активного приказа.
 
-### Зарегистрированные точки расширения
-- **Fabric entrypoint `"soulmate_addon"`** → `com.soulmate.api.SoulMateAddon` (встроенный `com.soulmate.core.SoulMateCoreAddon` использует те же публичные контракты — dogfooding).
-- **Публичные интерфейсы `com.soulmate.api.*`:**
-  - `CompanionView`, `SoulMateRegistries`, `SoulMateEvents` (`onCompanionSpawned`, `onCompanionDied`, `onTaskStarted`, `onTaskCompleted`, `onTaskFailed`, `onRequestHandled`)
-  - `bt`: `BtNode`, `BtContext`, `BtBlackboard`, `MemoryKey<T>`, `BehaviorBranch`, `CompanionSensor`, `BlockPos3i`, `BudgetedScanCursor`, `FoodTarget`
-  - `pathing`: `CellType`, `MoveStep` (13 явных типов переходов), `PathCapabilities`, `PathResult`, `PathStepStatus`, `TerrainView`
-  - `task`: `CompanionTaskDefinition`, `TaskParamSpec`, `TaskInstance`
-  - `request`: `CompanionRequestHandler`, `RequestContext`, `RequestInstance`, `RequestResult`, `ActiveRequest`
-  - `appearance`: `GenderProfile`, `VoicePack`, `VoiceEvent`, `SkinModelType`, `SkinRef`, `SkinSource`
-- **Ядровая 3D A* навигация (`com.soulmate.ai.pathing.*` + `com.soulmate.core.pathing.*`):**
-  - Pure-Java ядро: `PathCosts`, `TerrainAnalyzer` (анализ 2-блочного роста, углов, обрывов ≤ 3, опасностей, дверей/калиток/кнопок/рычагов, мостов, столбов, проламывания), `AStarPathfinder` + `BudgetedJob` (64 узла/серверный тик, 3D Octile-эвристика, `long`-упаковка координат).
-  - Интеграция в ядро: `MinecraftTerrainView` (кэш + `MutableBlockPos`), `AStarPathExecutor` (плавное 20 Hz исполнение, авто-закрытие дверей/калиток/рычагов за собой), `CompanionNavigationService` (основная навигация для `MoveToPosNode`, `FollowOwnerNode`, `ReturnToOwnerNode`, `FindFoodTask`, диагностика в `/companion debug` и частицы `/companion pathdebug`).
-- **Реестр `BehaviorBranchRegistry`:**
-  - `soulmate:reflex` (приоритет `80`, `ReflexBranchNode`)
-  - `soulmate:survival` (приоритет `100`, `SurvivalNode`)
-  - `soulmate:active_request` (приоритет `200`, `ActiveRequestBranchNode`)
-  - `soulmate:active_task` (приоритет `300`, `ActiveTaskBranchNode`)
-  - `soulmate:utility_autonomy` (приоритет `400`, `UtilityBranchNode` → `UtilityDirector`)
-- **Реестр `UtilityImpulseRegistry` (12 подключаемых автономных привычек и реакций без правки ядра):**
-  - `soulmate:protect_owner` (`ProtectOwnerImpulse`, строгий защитный радиус `≤ 8` блоков, 3D A* преследование/отход, щит с фиксацией взгляда против крипера/скелета, дальний бой из лука/арбалета)
-  - `soulmate:eat_when_hungry` (`EatWhenHungryImpulse`, самообслуживание шкалы голода из инвентаря)
-  - `soulmate:sleep_nearby` (`SleepNearbyImpulse`, совместный сон в ближайшей свободной кровати или караул рядом с спящим владельцем)
-  - `soulmate:ride_vehicle` (`RideVehicleWithOwnerImpulse`, совместная посадка в лодку/вагонетку за игроком и авто-высадка)
-  - `soulmate:social_greeting` (`SocialGreetingImpulse`, ответ на двойной `Shift-Shift` владельца + эмоции + рост доверия)
-  - `soulmate:care_for_owner` (`CareForOwnerImpulse`, проактивно делится едой с раненым/голодным владельцем)
-  - `soulmate:deposit_base_chest` (`DepositToBaseChestImpulse`, авто-разгрузка переполненного рюкзака (`≥ 80%`) в базовый сундук с сохранением экипировки и резерва)
-  - `soulmate:shelter_from_rain` (`ShelterImpulse`, укрывается под ближайшей крышей в дождь, не отставая от владельца)
-  - `soulmate:curiosity` (`CuriosityImpulse`, спокойный интерес к костру/верстаку/сундуку/кровати/цветку с длинным кулдауном)
-  - `soulmate:follow_owner` (`CompanionFollowImpulse`)
-  - `soulmate:stay_near_anchor` (`StayNearAnchorImpulse`, удержание позиции в режиме `STAY`)
-  - `soulmate:ambient_idle` (`AmbientIdleImpulse`)
-- **Реестр `SensorRegistry`:** `soulmate:owner_sensor` (интервал `4` тика, `OwnerSensor`), `soulmate:situation_sensor` (интервал `10` тиков, `SituationSensor` → `WorldSituation` + `EpisodicMemory`).
-- **Реестр `CompanionMechanicRegistry`:** `soulmate:hunger` (`HungerMechanic`), `soulmate:auto_armor` (`AutoArmorMechanic` + авто-щит в `OFFHAND`).
-- **Реестр `GenderProfileRegistry`:** `soulmate:male` (WIDE), `soulmate:female` (SLIM, `femaleModel=true`).
-- **Реестр `VoicePackRegistry`:** встроенные `soulmate:voice_male_default` / `soulmate:voice_female_default` + авто-сканирование пользовательских паков в `config/soulmate/voices/<pack_id>/`.
-- **Реестр `SkinSourceRegistry`:** `soulmate:preset`, `soulmate:file` (валидируемый PNG ≤ 24 КБ по SHA-256), `soulmate:player`.
+### Зарегистрированные точки расширения (14 common-реестров + 1 client-реестр)
+- **Fabric entrypoint `"soulmate_addon"`** → `com.soulmate.api.SoulMateAddon` (встроенный `SoulMateCoreAddon`).
+- **`BehaviorBranchRegistry` (5):** `soulmate:reflex` (80), `soulmate:survival` (100), `soulmate:active_request` (200), `soulmate:active_task` (300), `soulmate:utility_autonomy` (400).
+- **`SensorRegistry` (2):** `soulmate:owner_sensor` (4t), `soulmate:situation_sensor` (10t).
+- **`UtilityImpulseRegistry` (12):** `protect_owner`, `eat_when_hungry`, `sleep_nearby`, `ride_vehicle`, `social_greeting`, `care_for_owner`, `deposit_base_chest`, `shelter_from_rain`, `curiosity`, `follow_owner`, `stay_near_anchor`, `ambient_idle`.
+- **`ReflexRegistry` (3):** `extinguish_fire`, `yield_to_builder`, `escape_enclosure`.
+- **`TacticalAdvisorRegistry` (1):** `gather_scaffold_blocks`.
+- **`MovementRuleRegistry` (5):** `walk_and_diagonal`, `vertical_parkour`, `fluid_and_climb`, `door_and_gate`, `terrain_modify`.
+- **`CompanionMechanicRegistry` (2):** `soulmate:hunger`, `soulmate:auto_armor`.
+- **`MemoryModuleRegistry` (1):** `soulmate:waypoints` (`WaypointMemory.TYPE`).
+- **`ReactionRuleRegistry` (0):** движок подключён, встроенные правила добавляются на Этапе 5.
+- **`CompanionTaskRegistry` (3):** `soulmate:chop_wood`, `soulmate:find_food`, `soulmate:mine_blocks`.
+- **`RequestHandlerRegistry` (3):** `soulmate:ask_for_item`, `soulmate:ask_for_help`, `soulmate:ask_to_gather`.
+- **`GenderProfileRegistry` (2):** `soulmate:male` (WIDE), `soulmate:female` (SLIM, `femaleModel=true`).
+- **`VoicePackRegistry` (2+):** `soulmate:voice_male_default`, `soulmate:voice_female_default` + пользовательские паки из `config/soulmate/voices/<pack_id>/`.
+- **`SkinSourceRegistry` (3):** `soulmate:preset`, `soulmate:file` (PNG ≤ 24 КБ по SHA-256), `soulmate:player`.
+- **Клиентский `CompanionVisualLayerRegistry` (2):** `soulmate:builtin_female_chest` + условный `soulmate:wildfire_gender_compat`.
 - **Датапак-теги:** `#soulmate:companion_edible`, `#soulmate:companion_forbidden_food`, `#soulmate:path_breakable`, `#soulmate:mine_denylist`.
-- **Клиентский реестр `CompanionVisualLayerRegistry`:** `soulmate:builtin_female_chest` (`BuiltinFemaleChestLayer`) + условный `soulmate:wildfire_gender_compat`.
-- **Сетевые пакеты (`PROTOCOL_VERSION = 4`):** `open_onboarding`, `open_menu` (включая `stance` и `foodLevel`), `open_inventory`, `profile_sync`, `save_profile`, `upload_skin` (≤ 24 КБ), `request_skin`, `skin_data`, `skin_request_status`, `play_voice`, `issue_task`, `cancel_task`, `submit_request`, `set_stance`.
+- **Сетевые пакеты (`PROTOCOL_VERSION = 4`, 6 S2C + 9 C2S):**
+  - *S2C:* `open_onboarding`, `open_menu`, `profile_sync`, `skin_data`, `skin_request_status`, `play_voice`.
+  - *C2S:* `save_profile`, `upload_skin`, `request_skin`, `issue_task`, `cancel_task`, `submit_request`, `open_inventory`, `set_stance`, `dismiss_companion`.
+
+---
+
+## 7. Аудит текущего состояния и критичные/высокие баги (на `6c820db`)
+
+### 7.1 Матрица готовности подсистем
+
+| Подсистема | Статус | Реальное состояние на `6c820db` |
+|---|---|---|
+| **BT Engine, Thin Entity, `WorldCompanionManager`** | **Выполнено (95%)** | Работают gen-ID анти-дюп, `onPause`/`onStop`, `CompanionItemsSnapshot`. Остались баги #6 и #7. |
+| **3D A* + Плавание + Двери/Леса + Бюджет** | **Выполнено (98%)** | Работают `GlobalPathingBudget`, heatmap, threat zones, water plunge. Нет `UseBlockCallback` (#2). |
+| **Онбординг, Скины, Голоса, FGM 5.0.0+** | **Выполнено (92%)** | Работают `SkinValidator`, `ServerSkinStorage`, FGM `MethodHandle`. Остались баги #5, #8, #9. |
+| **Приказы (Этап 3) и Просьбы (Этап 4)** | **Выполнено (95%)** | 3 приказа, возврат инструмента Mini-GOAP, разведка, 3 просьбы. Остались баги #1 и #11. |
+| **Мозг v2.1–v2.5 (Импульсы, Рефлексы, Механики)** | **Частично (85%)** | 12 импульсов, 3 рефлекса, голод/автоброня работают. В `ReactionRuleRegistry` 0 правил (#4). |
+| **Память v2 (`MemoryStore`, `LongTerm`, `Waypoint`)** | **Частично (60%)** | Кодеки и версионирование готовы, но `WaypointMemory`, `favoredFoodId`, `soulmate_gift` не доподключены + баги `MemoryStore` (#3, #4). |
+| **Интерфейс и контейнер инвентаря** | **Частично (45%)** | 2 захардкоженные вкладки (`Orders`, `Ask`) + 27-слотовый `ChestMenu` без доступа к 5 слотам брони/offhand (#10, #11). |
+| **Ветка навыков (`SkillRegistry`)** | **Запланировано (10%)** | Есть только `SkillModifierQuery.IDENTITY` и неиспользуемое поле `requiredSkills`. |
+| **Чат / ИИ / `IntentBridge`** | **Запланировано (5%)** | Есть только строковый хелпер `CompanionBrain.describeStateForDialogue()`. |
+| **Процедурные анимации (Clean-Room)** | **Запланировано (15%)** | `ExpressionState` синхронизируется по сети, но ещё не управляет анимацией конечностей в `CompanionModel`. |
+| **Addon API (`com.soulmate.api.*`)** | **Частично (70%)** | Чистые импорты и dogfooding, но 26 `@Deprecated` методов, write-only реестры, нет pre/cancellable событий и client addon SPI (#12). |
+
+### 7.2 Подтверждённые открытые баги (приоритет к исправлению на Этапе 5)
+
+1. **[HIGH] Бесконечный цикл подхода к защищённому дропу (`WorldPerceptionService:65-78, 112-122` vs `WorldInteractionService:108`):** `pickupNearbyItems` фильтрует чужой/посмертный/воронковый дроп через `isSafeForPassivePickup`, а сенсоры `findNearestCollectibleDrop` и `findSafeFoodTarget` — нет. В результате `FindFoodTask` и `CollectDropsNode` циклически подходят к запрещённому предмету и зависают на 30с.
+2. **[HIGH] Обход приватов при взаимодействии с блоками (`WorldPermissionService:70-80`, `DoorGateStepHandler:147-240`):** `UseBlockCallback` отсутствует в кодовой базе (несмотря на запись в `STATUS.md`). Двери/калитки/кнопки/рычаги проверяют только `mayInteract` и spawn protection, обходя Fabric-моды приватов.
+3. **[HIGH] Слепота и утечка ленивых модулей в `MemoryStore` (`MemoryStore:153-169, 175-214`):** `compactSummary()` обходит только `entries` (после перезахода ленивый `WaypointMemory` не виден в `/companion debug` и диалогах), а `encodeAll(forRespawn=true)` безусловно копирует `preservedRawData`, игнорируя `persistAcrossRespawn = false`.
+4. **[HIGH] Неподключённые фичи Memory v2:** `WaypointMemory` не имеет ни одного прод-писателя/читателя; `LongTermMemory.favoredFoodId` только пишется (раз в 100 тиков при длительности еды 32 тика — теряется ~70% приёмов пищи) и нигде не читается; тег `soulmate_gift` проверяется в `ItemPolicy`, но нигде не выставляется; `ReactionRuleRegistry` пуст (0 правил).
+5. **[HIGH] Гонка `UploadSkinC2SPayload` vs `SaveProfileC2SPayload` (`OnboardingScreen:304-314`, `SoulMateNetworking:61-119`, `AsyncSkinManager:54,100-106`):** профиль рассылается синхронно раньше завершения асинхронной записи PNG на диск → клиенты получают `STATUS_NOT_FOUND` и блокируют скин в 30-секундном бэкоффе.
+6. **[HIGH] Смена измерения и `SaveProfile` обходят `autoSpawnOnJoin = false` (`WorldCompanionManager:370-375, 531-546`):** при `record == null` переход в Незер/Энд вызывает `recallCompanion` → `spawnNewGeneration` и принудительно спавнит Друга.
+7. **[HIGH] Воскрешение отменённого/фатального `TaskQueue` (`CompanionEntity:324-341`, `WorldCompanionManager:503-529`):** `cancelOrders` не сбрасывает `WorldCompanionManager.taskQueues`, а `onCompanionDied` оставляет старую задачу активной при возрождении.
+8. **[MEDIUM-HIGH] Дыры сетевого протокола (`SoulMateNetworking:155-235, 277-288`, `PlayCompanionVoiceS2CPayload`):** 6 C2S-хендлеров молча дропают пакет при несовпадении версии вместо `checkProtocolVersion`; `PlayCompanionVoiceS2CPayload` не имеет `protocolVersion` и не проверяет `canSend`; `broadcastProfileSync` шлёт всем `level.players()` вместо `PlayerLookup.tracking(companion)` (+ владелец).
+9. **[MEDIUM-HIGH] Гонка мутации `VoicePackRegistry` после `freeze()` (`VoicePackRegistry:13`, `OnboardingScreen:248-255`, `CompanionCommands:369-383`):** несинхронизированная `LinkedHashMap` изменяется в рантайме.
+10. **[HIGH] Недоступны 5 слотов экипировки + тяжёлая сериализация на каждый клик (`CompanionInventoryContainer:16-117`):** видны только `MAINHAND` и рюкзак (броню и щит нельзя снять/увидеть); каждый `setChanged()` на главном потоке перекодирует 32 `ItemStack` и весь `MemoryStore` в JSON.
+11. **[MEDIUM-HIGH] Дефекты `CompanionMenuScreen` (`CompanionMenuScreen:21-22, 130, 164-167, 238-252, 300-304`):** дубль импорта `Identifier`; `rebuildWidgets()` сбрасывает введённый текст в `EditBox`; ≥ 3 параметра перекрывают нижнюю панель; `requiredSkills` не проверяются; `openInventory` молча ничего не делает на дистанции > 10 блоков; статы в шапке статичны.
+12. **[MEDIUM-HIGH] Техдолг `api/`:** 26 `@Deprecated` методов в `CompanionView` (часть всё ещё вызывается из ядра), write-only `SoulMateRegistries`, отсутствие `try/catch` и cancellable pre-хуков в `SoulMateEvents`, отсутствие клиентского entrypoint `soulmate_client_addon`.
+
+---
+
+## 8. Архитектура следующих этапов (Этапы 5–10, Open-Closed / Registry-First)
+
+Порядок этапов выстроен так, чтобы минимизировать переделки: сначала закрываются баги и достраивается **Память v3** (данные для UI и ИИ), затем строится **Модульный UI** (чтобы Навыки и Чат сразу подключались как вкладки без временных экранов), затем **Навыки**, **Чат/ИИ**, **Анимации** и финальное **Допиливание Addon API v1.0**.
+
+### Этап 5: Хотфиксы аудита и Память Друга v3 (Когнитивное завершение)
+> **Инвариант расширяемости:** любой новый тип памяти или правило консолидации подключается через `MemoryModuleRegistry` + `MemoryConsolidatorRegistry` без изменения `CompanionEntity`, `CompanionRecord` или `BrainMemoryCodecs`.
+
+1. **Закрытие всех P0/P1 багов раздела 7.2** (#1–#9): фильтрация `isSafeForPassivePickup` в `WorldPerceptionService`, `UseBlockCallback` в `WorldPermissionService`, ack-последовательность загрузки скина, охрана `autoSpawnOnJoin` при смене измерения, синхронная очистка `TaskQueue` при отмене/смерти, `PlayerLookup.tracking` в `broadcastProfileSync`, единый `checkProtocolVersion`, потокобезопасный `VoicePackRegistry`.
+2. **Умный `MemoryStore` (грязный кэш + ленивая гидратация):**
+   - Исправление `encodeAll(forRespawn)` для неактивированных модулей в `preservedRawData`.
+   - Помодульный флаг `dirty` + кэш сериализованного JSON в `MemoryStore.Entry` (`O(1)` на тике синхронизации без изменений).
+   - Ленивая гидратация зарегистрированных модулей при вызове `compactSummary()` и `MemoryQueryFacade`.
+3. **Расширенный SPI `MemoryModule` (`com.soulmate.api.mind.*`):**
+   - Default-методы: `onBrainEvent(BrainEvent, WorldSituation)`, `onConsolidate(MemoryConsolidationContext, long gameTime)`, `exportFacts(MemoryFactQuery) -> List<MemoryFact>`.
+   - Новый реестр **`MemoryConsolidatorRegistry`** (`SoulMateRegistries#registerMemoryConsolidator`): конвейер консолидации памяти запускается раз в `200` тиков и на граничных событиях (сон, завершение приказа, гибель) — превращает кратковременный опыт (`EpisodicMemory`, `OwnerBehaviorTracker`, `SpatialMemory`) в долговременные знания.
+4. **Что дополняем поверх уже реализованного (4 подключаемых модуля + фасад):**
+   - **`WaypointMemory` v2 + `WaypointGraphRouter`:** авто-регистрация ориентиров (дом, кровать, портал, богатые жилы) через `LandmarkConsolidator` + `/companion waypoint set|remove|list|goto <name>` + закрепление из UI. Хранит разреженный граф рёбер `Edge(from, to, cost, reliability)` внутри измерения; для дальних целей (`> 32` блоков или при `PARTIAL` от A*) строит цепочку сегментов через микро-Дейкстру (≤ 16 узлов) поверх 3D A*.
+   - **`OwnerPreferenceMemory` (`soulmate:owner_preferences`):** скользящие веса стиля игрока (`MINER/BUILDER/FARMER/EXPLORER/COMBATANT`), топ-5 любимых блюд с персистентными счётчиками (фиксация по событию доедания/10-тиковому сэмплеру; реально читается `CareForOwnerImpulse`, `AskForItemRequest`, `FindFoodTask`), предпочтительная стойка и часто отменяемые цели.
+   - **`RelationshipMemory` (`soulmate:relationship`):** уровни близости (`STRANGER → PARTNER → BEST_FRIEND → SOULMATE`), реестр личных подарков (авто-метка `soulmate_gift` при передаче/экипировке от владельца + защита от разгрузки и предупреждение о поломке `< 15%`), совместные ритуалы и баланс благодарности.
+   - **`SemanticFactMemory` (`soulmate:semantic_facts`):** до 48 структурированных фактов (`subject/key → value + tags + salience`) для детерминированной выборки top-K в журнале UI (Этап 6) и контексте ИИ-диалогов (Этап 8).
+   - **`MemoryQueryFacade` (`companion.mind().query()`) + 5 встроенных `ReactionRule`:** единая точка чтения памяти для BT, UI и диалогов; 5 dogfood-правил микро-реакций в `SoulMateCoreAddon` (дождь, низкое HP владельца, новая веха, подарок, опасная зона).
+
+### Этап 6: Полный модульный интерфейс и 32-слотовый контейнер экипировки
+> **Инвариант расширяемости:** `CompanionMenuScreen` становится тонким хостом вкладок. Будущие этапы (Навыки, Чат) и сторонние аддоны добавляют вкладки, синхронизируемые серверные секции и HUD-виджеты исключительно через реестры без правки кода `CompanionMenuScreen`.
+
+1. **Расширяемая live-синхронизация Сервер → Клиент (`CompanionDataSectionRegistry`):**
+   - Общий реестр `SoulMateRegistries#registerUiSection(CompanionUiSectionType<T>)` (`id`, `StreamCodec`, `extractor`).
+   - Пакет `CompanionMenuSyncS2CPayload` (заголовок + `Map<Identifier, byte[]>` секций) отправляется при открытии и обновляется каждые `10` тиков (или по dirty-флагу) для игроков в `OpenMenuSessionTracker` (закрытие через `CloseCompanionMenuC2SPayload` / disconnect).
+2. **Клиентские UI-реестры (`com.soulmate.api.client.ui.*`):**
+   - **`CompanionUiTabRegistry`:** `CompanionUiTab(id, order, title, icon, visiblePredicate, controllerFactory)`. `CompanionTabController` сохраняет черновики форм (`Map<String, String>`) при ресайзе, скролле и смене стойки.
+   - **`CompanionHudWidgetRegistry`:** подключаемые компактные HUD-карточки (встроенная карточка: имя Друга, HP/Голод, стойка, прогресс задачи `4/6`, вкл/выкл по хоткею/конфигу).
+   - **`CompanionOverlayRegistry`:** быстрое радиальное меню по удержанию клавиши (Стойка / Позвать / Отмена / Любимый приказ).
+3. **Единая дизайн-система (`SoulMateTheme`, `ScrollListWidget`, `ParamFormWidget`):**
+   - Единые цвета/отступы/тултипы, скроллируемая форма `ParamFormWidget` (исключает перекрытие кнопок при `3..N` параметрах).
+4. **Полноценный 32-слотовый `CompanionEquipmentMenu` (`AbstractContainerMenu`):**
+   - Заменяет 27-слотовый `ChestMenu`: все **6 слотов экипировки** (`HEAD`, `CHEST`, `LEGS`, `FEET`, `MAINHAND`, `OFFHAND` с иконками и валидацией брони) + **26 слотов рюкзака** + переключатель **«Личный подарок» (`soulmate_gift`)** + живой 3D-рендер Друга.
+   - Синхронизация с `WorldCompanionManager` выполняется по dirty-флагу/при закрытии меню, а не на каждый клик.
+5. **5 встроенных вкладок (+ готовые швы для Этапов 7 и 8):**
+   - `soulmate:overview` (3D-модель, виталы/настроение/доверие/характер, быстрая стойка, кнопка «Экипировка и сумка» с индикатором дистанции ≤ 10 бл.),
+   - `soulmate:orders` (поиск, скроллируемые параметры, живая очередь задач, бейджи требований навыков),
+   - `soulmate:requests` (список просьб + 1-клик принятие предложенного приказа),
+   - `soulmate:journal` (вехи, статистика, путевые точки `goto`/удалить, сундуки/опасности, отношения и предпочтения из Этапа 5),
+   - `soulmate:appearance` (профиль, пол/FGM, голоса, **ack-синхронизированная** загрузка скина).
+
+### Этап 7: Data-Driven Ветка навыков (`SkillRegistry`)
+> **Инвариант расширяемости:** новые ветки и узлы добавляются через JSON-датапаки `data/<namespace>/soulmate/skills/`, а новые эффекты — через `SkillEffectRegistry` без правки `SkillComponent` или UI.
+
+- `SkillEventBus` (совместный XP от действий игрока и Друга), `SkillRegistry` + `SkillEffectRegistry`, `SkillComponent` (персистентность + синхронизация через `SkillUiSection`), реальное подключение `SkillModifierQuery` в BT/навигации/добыче, проверка `requiredSkills` через `BEFORE_TASK_START`, и вкладка **`SkillsUiTab`** (регистрируется в `CompanionUiTabRegistry` из Этапа 6 без правки `CompanionMenuScreen`).
+
+### Этап 8: Чат, легковесный ИИ и `IntentBridge`
+> **Инвариант расширяемости:** новые LLM-провайдеры подключаются через `DialogueProviderRegistry`, а новые инструменты ИИ автоматически генерируются из `CompanionTaskRegistry` и `RequestHandlerRegistry`.
+
+- Асинхронный `DialogueService` (daemon-пул, таймауты, rate-limit, чистый shutdown), `LocalLlmProvider` / `OpenAiCompatProvider` / `OfflineFallbackProvider`, устойчивый `IntentBridge` с JUnit-тестами, потребление `MemoryQueryFacade` (Этап 5) и открытых навыков (Этап 7) в `DialogueContext`, ввод через `@<Имя>`, `/sm` и вкладку **`ChatUiTab`** (регистрируется в `CompanionUiTabRegistry` из Этапа 6).
+
+### Этап 9: Встроенный движок плавных анимаций (Clean-Room)
+> **Инвариант расширяемости:** новые клипы поз/жестов и процедурные слои подключаются через `CompanionAnimationClipRegistry` и опциональные JSON-клипы ресурс-паков без переписывания `CompanionModel`.
+
+- Процедурная база в `CompanionModel` (дыхание, наклон при разгоне/поворотах, прыжок/приземление, переходы *стойка ↔ ходьба ↔ присед ↔ плавание*, замахи), слой поз и эмоций из `ExpressionState`/`Gesture`/`Posture`, 100% совместимость с `BuiltinFemaleChestLayer` и `FemaleGenderCompatLayer`.
+
+### Этап 10: Полное допиливание Addon API v1.0, профилирование и финализация
+> **Инвариант расширяемости:** строгая compile-time и runtime граница `com.soulmate.api.**` (проверяется автоматически в CI) + единая версионированная точка входа для common и client аддонов.
+
+1. **Очистка `CompanionView`:** перевод всех внутренних вызовов на суб-фасады (`body/motor/world/bag/social/mind/orders/skills`), удаление 26 `@Deprecated` методов, zero-allocation `NOOP`-синглтоны.
+2. **Читаемые реестры и версионирование (`SoulMateApi` + `SoulMateApiVersion`):**
+   - Read-only `RegistryView<T>` (`get(id)`, `all()`, `contains(id)`) поверх всех реестров через `SoulMateApi.registries()`.
+   - `SoulMateApiVersion(1, 0, 0)` для проверки совместимости аддонов при старте.
+3. **Клиентский entrypoint аддонов (`"soulmate_client_addon"` → `com.soulmate.api.client.SoulMateClientAddon`):**
+   - В `src/client/java/com/soulmate/api/client/*` (строго в рамках `splitEnvironmentSourceSets()`).
+   - `SoulMateClientRegistries`: `registerUiTab`, `registerHudWidget`, `registerOverlay`, `registerVisualLayer`, `registerAnimationClip` (с `freeze()` после загрузки клиентских аддонов).
+4. **Безопасные Pre/Post события `SoulMateEvents` v2:**
+   - Изоляция `try/catch` с логированием проблемного аддона на каждом диспетчере.
+   - Cancellable pre-хуки (`EventResult.allow() / deny(Component)`): `BEFORE_TASK_START`, `BEFORE_REQUEST_EVALUATE`, `BEFORE_DIALOGUE_TURN`, а также lifecycle-события `COMPANION_DISMISSED`, `COMPANION_SUMMONED`, `COMPANION_RESPAWNED`, `STANCE_CHANGED`, `MEMORY_MILESTONE_RECORDED`, `SKILL_XP_GAINING`, `SKILL_UNLOCKED`, `AFTER_DIALOGUE_TURN`.
+5. **Data-driven reloaders, публикация и контрактные тесты:**
+   - `ResourceManagerHelper` JSON-перезагрузка из `data/<ns>/soulmate/{skills,personalities,dialogue}/`.
+   - Gradle-задача `CheckApiIsolationTask` (валит сборку при любом импорте внутренних пакетов из `api/**`).
+   - Настроенный `maven-publish` (`soulmate` + `sourcesJar`) и эталонный тестовый `SampleAddon`, покрывающий все common и client SPI.
+   - Профилирование MSPT/TPS (10–20 Друзей), полная регрессия `ClientGameTest`, актуализация `EXTENDING.md` и `README.md`, проверка `LICENSE` и метаданных `fabric.mod.json`.
