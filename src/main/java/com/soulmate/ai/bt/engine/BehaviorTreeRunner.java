@@ -67,6 +67,14 @@ public final class BehaviorTreeRunner {
 		root.onStop(ctx);
 	}
 
+	/**
+	 * Immediately wakes the throttled BT so urgent events (e.g. taking damage) are processed on the very next tick
+	 * instead of waiting for {@code FAR_INTERVAL_TICKS}.
+	 */
+	public void wakeUp() {
+		this.nextAllowedGameTime = 0L;
+	}
+
 	private void runDueSensors(BtContext ctx, long gameTime) {
 		for (int i = 0; i < sensors.size(); i++) {
 			CompanionSensor sensor = sensors.get(i);

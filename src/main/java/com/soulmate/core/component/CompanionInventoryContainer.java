@@ -82,25 +82,28 @@ public final class CompanionInventoryContainer implements Container {
 		ItemStack safe = stack != null ? stack : ItemStack.EMPTY;
 		if (slot == 0) {
 			companion.setItemSlot(EquipmentSlot.MAINHAND, safe);
+			setChanged();
 			return;
 		}
 		int bagIndex = slot - 1;
 		if (bagIndex >= 0 && bagIndex < InventoryComponent.SIZE) {
 			companion.inventory().setSlot(bagIndex, safe);
+			setChanged();
 		}
 	}
 
 	@Override
 	public void setChanged() {
-		// Persisted directly on CompanionEntity NBT
+		companion.syncStateToManagerNow();
 	}
 
 	@Override
 	public boolean stillValid(Player player) {
 		return companion.isAlive()
+				&& player.level() == companion.level()
 				&& companion.ownerUuid() != null
 				&& companion.ownerUuid().equals(player.getUUID())
-				&& player.distanceToSqr(companion) <= 64.0 * 64.0;
+				&& player.distanceToSqr(companion) <= 10.0 * 10.0;
 	}
 
 	@Override
@@ -109,5 +112,6 @@ public final class CompanionInventoryContainer implements Container {
 		for (int i = 0; i < InventoryComponent.SIZE; i++) {
 			companion.inventory().setSlot(i, ItemStack.EMPTY);
 		}
+		setChanged();
 	}
 }

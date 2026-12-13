@@ -3,6 +3,7 @@ package com.soulmate.ai.mind;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
@@ -15,10 +16,12 @@ import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -37,9 +40,13 @@ import java.util.Optional;
 public final class MemoryStore implements MemoryStoreView {
 	private static final Logger LOGGER = LoggerFactory.getLogger("soulmate/memory");
 	private static final Gson COMPACT_GSON = new GsonBuilder().disableHtmlEscaping().create();
+	private static final int MAX_REENTRANT_EVENTS = 64;
 
 	private final Map<Identifier, Entry<?>> entries = new LinkedHashMap<>();
 	private final Map<String, String> preservedRawData = new HashMap<>();
+	private final Map<String, String> failedRawData = new HashMap<>();
+	private final ArrayDeque<MemoryEvent> pendingEvents = new ArrayDeque<>();
+	private boolean dispatchingEvent = false;
 	private String activeDimension = SpatialMemoryView.DEFAULT_DIMENSION;
 
 	private record Entry<T extends MemoryModule>(MemoryModuleType<T> type, T instance) {
@@ -87,7 +94,9 @@ public final class MemoryStore implements MemoryStoreView {
 			return;
 		}
 		entries.remove(type.id());
-		preservedRawData.remove(type.id().toString());
+		String key = type.id().toString();
+		preservedRawData.remove(key);
+		failedRawData.remove(key);
 	}
 
 	public void initEager(Collection<MemoryModuleType<?>> registeredTypes) {
@@ -105,8 +114,25 @@ public final class MemoryStore implements MemoryStoreView {
 		if (event == null || entries.isEmpty()) {
 			return;
 		}
-		for (Entry<?> entry : entries.values()) {
-			entry.instance().onMemoryEvent(event);
+		if (dispatchingEvent) {
+			if (pendingEvents.size() < MAX_REENTRANT_EVENTS) {
+				pendingEvents.addLast(event);
+			}
+			return;
+		}
+		dispatchingEvent = true;
+		try {
+			MemoryEvent current = event;
+			int processed = 0;
+			while (current != null && processed++ <= MAX_REENTRANT_EVENTS) {
+				for (Entry<?> entry : List.copyOf(entries.values())) {
+					entry.instance().onMemoryEvent(current);
+				}
+				current = pendingEvents.pollFirst();
+			}
+		} finally {
+			pendingEvents.clear();
+			dispatchingEvent = false;
 		}
 	}
 
@@ -147,28 +173,41 @@ public final class MemoryStore implements MemoryStoreView {
 	 * into a compact {@code Identifier -> JSON} map ready for NBT and {@code CompanionRecord} persistence.
 	 */
 	public Map<String, String> encodeAll(boolean forRespawn) {
-		if (entries.isEmpty() && preservedRawData.isEmpty()) {
+		if (entries.isEmpty() && preservedRawData.isEmpty() && failedRawData.isEmpty()) {
 			return Map.of();
+		}
+		if (entries.isEmpty() && failedRawData.isEmpty()) {
+			return Collections.unmodifiableMap(new LinkedHashMap<>(preservedRawData));
 		}
 		Map<String, String> out = new LinkedHashMap<>();
 		if (!preservedRawData.isEmpty()) {
 			out.putAll(preservedRawData);
 		}
+		if (!failedRawData.isEmpty()) {
+			out.putAll(failedRawData);
+		}
 		for (Entry<?> entry : entries.values()) {
 			String key = entry.type().id().toString();
-			out.remove(key);
 			if (!entry.type().isPersistent()) {
+				out.remove(key);
 				continue;
 			}
 			if (forRespawn && !entry.type().persistAcrossRespawn()) {
+				out.remove(key);
 				continue;
 			}
 			if (entry.instance().isEmpty()) {
+				// Preserve failed raw payload if decode failed so transient codec bugs never wipe saved data
+				if (!failedRawData.containsKey(key)) {
+					out.remove(key);
+				}
 				continue;
 			}
 			String encoded = encodeEntry(entry);
 			if (encoded != null && !encoded.isBlank()) {
 				out.put(key, encoded);
+			} else if (!failedRawData.containsKey(key)) {
+				out.remove(key);
 			}
 		}
 		return out.isEmpty() ? Map.of() : Collections.unmodifiableMap(out);
@@ -177,6 +216,7 @@ public final class MemoryStore implements MemoryStoreView {
 	public void loadEncoded(Map<String, String> rawData, Collection<MemoryModuleType<?>> registeredTypes) {
 		entries.clear();
 		preservedRawData.clear();
+		failedRawData.clear();
 		if (rawData != null && !rawData.isEmpty()) {
 			for (var e : rawData.entrySet()) {
 				if (e.getKey() != null && !e.getKey().isBlank() && e.getValue() != null && !e.getValue().isBlank()) {
@@ -190,6 +230,7 @@ public final class MemoryStore implements MemoryStoreView {
 	public void clear() {
 		entries.clear();
 		preservedRawData.clear();
+		failedRawData.clear();
 	}
 
 	private <T extends MemoryModule> T decodeOrCreate(MemoryModuleType<T> type) {
@@ -197,16 +238,35 @@ public final class MemoryStore implements MemoryStoreView {
 		String raw = preservedRawData.remove(key);
 		if (raw != null && type.codec() != null) {
 			try {
-				JsonElement json = JsonParser.parseString(raw);
-				var parsed = type.codec().parse(JsonOps.INSTANCE, json);
+				JsonElement parsedJson = JsonParser.parseString(raw);
+				int storedVersion = 0;
+				JsonElement payload = parsedJson;
+				if (parsedJson.isJsonObject()) {
+					JsonObject obj = parsedJson.getAsJsonObject();
+					if (obj.size() == 2 && obj.has("v") && obj.has("d")
+							&& obj.get("v").isJsonPrimitive() && obj.get("v").getAsJsonPrimitive().isNumber()) {
+						storedVersion = obj.get("v").getAsInt();
+						payload = obj.get("d");
+					}
+				}
+				if (storedVersion < type.schemaVersion() && type.migrator() != null) {
+					payload = type.migrator().apply(storedVersion, payload);
+				}
+				var parsed = type.codec().parse(JsonOps.INSTANCE, payload);
 				Optional<T> decoded = parsed.result();
 				if (decoded.isPresent()) {
+					failedRawData.remove(key);
 					return decoded.get();
 				}
-				parsed.error().ifPresent(err -> LOGGER.warn(
-						"Failed to decode memory module '{}', falling back to fresh instance: {}", key, err.message()));
+				failedRawData.put(key, raw);
+				parsed.error().ifPresent(err -> LOGGER.error(
+						"Failed to decode memory module '{}', preserving raw payload and falling back to fresh instance: {}",
+						key, err.message()));
 			} catch (Exception ex) {
-				LOGGER.warn("Corrupt JSON for memory module '{}', falling back to fresh instance: {}", key, ex.getMessage());
+				failedRawData.put(key, raw);
+				LOGGER.error(
+						"Corrupt JSON for memory module '{}', preserving raw payload and falling back to fresh instance: {}",
+						key, ex.getMessage());
 			}
 		}
 		return Objects.requireNonNull(type.factory().get(), "MemoryModuleType factory returned null for " + key);
@@ -220,7 +280,14 @@ public final class MemoryStore implements MemoryStoreView {
 		var result = codec.encodeStart(JsonOps.INSTANCE, entry.instance());
 		Optional<JsonElement> json = result.result();
 		if (json.isPresent()) {
-			return COMPACT_GSON.toJson(json.get());
+			JsonElement out = json.get();
+			if (entry.type().schemaVersion() > 0) {
+				JsonObject envelope = new JsonObject();
+				envelope.addProperty("v", entry.type().schemaVersion());
+				envelope.add("d", out);
+				out = envelope;
+			}
+			return COMPACT_GSON.toJson(out);
 		}
 		result.error().ifPresent(err -> LOGGER.warn(
 				"Failed to encode memory module '{}': {}", entry.type().id(), err.message()));

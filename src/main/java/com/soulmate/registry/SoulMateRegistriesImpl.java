@@ -33,78 +33,108 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 	private final ReactionRuleRegistry reactionRules = new ReactionRuleRegistry();
 	private final CompanionMechanicRegistry mechanics = new CompanionMechanicRegistry();
 	private final MemoryModuleRegistry memoryModules = new MemoryModuleRegistry();
+	private volatile boolean frozen = false;
 
 	public static SoulMateRegistriesImpl instance() {
 		return INSTANCE;
 	}
 
+	public void freeze() {
+		this.frozen = true;
+	}
+
+	public boolean isFrozen() {
+		return frozen;
+	}
+
+	private void checkMutable(String registryName) {
+		if (frozen) {
+			throw new IllegalStateException(
+					"SoulMate registries are frozen after addon initialization (attempted registration to " + registryName + ")");
+		}
+	}
+
 	@Override
 	public void registerBehaviorBranch(BehaviorBranch branch) {
+		checkMutable("behaviorBranches");
 		behaviorBranches.register(branch);
 	}
 
 	@Override
 	public void registerSensor(CompanionSensor sensor) {
+		checkMutable("sensors");
 		sensors.register(sensor);
 	}
 
 	@Override
 	public void registerGenderProfile(GenderProfile genderProfile) {
+		checkMutable("genderProfiles");
 		genderProfiles.register(genderProfile);
 	}
 
 	@Override
 	public void registerVoicePack(VoicePack voicePack) {
+		checkMutable("voicePacks");
 		voicePacks.register(voicePack);
 	}
 
 	@Override
 	public void registerSkinSource(SkinSource skinSource) {
+		checkMutable("skinSources");
 		skinSources.register(skinSource);
 	}
 
 	@Override
 	public void registerTask(CompanionTaskDefinition taskDefinition) {
+		checkMutable("tasks");
 		tasks.register(taskDefinition);
 	}
 
 	@Override
 	public void registerRequestHandler(CompanionRequestHandler requestHandler) {
+		checkMutable("requests");
 		requests.register(requestHandler);
 	}
 
 	@Override
 	public void registerTacticalAdvisor(TacticalAdvisor advisor) {
+		checkMutable("tacticalAdvisors");
 		tacticalAdvisors.register(advisor);
 	}
 
 	@Override
 	public void registerReflex(CompanionReflex reflex) {
+		checkMutable("reflexes");
 		reflexes.register(reflex);
 	}
 
 	@Override
 	public void registerMovementRule(MovementRule rule) {
+		checkMutable("movementRules");
 		movementRules.register(rule);
 	}
 
 	@Override
 	public void registerUtilityImpulse(UtilityImpulse impulse) {
+		checkMutable("utilityImpulses");
 		utilityImpulses.register(impulse);
 	}
 
 	@Override
 	public void registerReactionRule(ReactionRule rule) {
+		checkMutable("reactionRules");
 		reactionRules.register(rule);
 	}
 
 	@Override
 	public void registerMechanic(CompanionMechanic mechanic) {
+		checkMutable("mechanics");
 		mechanics.register(mechanic);
 	}
 
 	@Override
 	public void registerMemoryModule(MemoryModuleType<?> moduleType) {
+		checkMutable("memoryModules");
 		memoryModules.register(moduleType);
 	}
 

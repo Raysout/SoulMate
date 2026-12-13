@@ -82,17 +82,21 @@ public final class CompanionNavigationService {
 	 */
 	public void tickSteering(ServerLevel level) {
 		if (activeJob != null) {
-			long timeBudget = SoulMateConfig.current().astarTimeBudgetNanos();
-			PathResult result = activeJob.step(NODES_PER_SERVER_TICK, timeBudget);
-			lastResult = result;
-			if (result.status() != PathResult.Status.IN_PROGRESS) {
-				activeJob = null;
-				if (result.hasUsablePath()) {
-					lastJobFailed = false;
-					executor.setPath(result.steps(), activeSpeed, level.getGameTime());
-				} else if (!result.isFound()) {
-					lastJobFailed = true;
-					executor.clearPath();
+			long timeBudget = GlobalPathingBudget.allocateForStep(SoulMateConfig.current().astarTimeBudgetNanos());
+			if (timeBudget > 0L) {
+				long t0 = System.nanoTime();
+				PathResult result = activeJob.step(NODES_PER_SERVER_TICK, timeBudget);
+				GlobalPathingBudget.recordSpent(System.nanoTime() - t0);
+				lastResult = result;
+				if (result.status() != PathResult.Status.IN_PROGRESS) {
+					activeJob = null;
+					if (result.hasUsablePath()) {
+						lastJobFailed = false;
+						executor.setPath(result.steps(), activeSpeed, level.getGameTime());
+					} else if (!result.isFound()) {
+						lastJobFailed = true;
+						executor.clearPath();
+					}
 				}
 			}
 		}
@@ -151,8 +155,13 @@ public final class CompanionNavigationService {
 		}
 
 		if (activeJob != null) {
-			long timeBudget = SoulMateConfig.current().astarTimeBudgetNanos();
+			long timeBudget = GlobalPathingBudget.allocateForStep(SoulMateConfig.current().astarTimeBudgetNanos());
+			if (timeBudget <= 0L) {
+				return PathStepStatus.PLANNING;
+			}
+			long t0 = System.nanoTime();
 			PathResult result = activeJob.step(INITIAL_BURST_NODES, timeBudget);
+			GlobalPathingBudget.recordSpent(System.nanoTime() - t0);
 			lastResult = result;
 			if (result.status() == PathResult.Status.IN_PROGRESS) {
 				return PathStepStatus.PLANNING;
@@ -212,18 +221,25 @@ public final class CompanionNavigationService {
 				return activeJob != null ? PathStepStatus.PLANNING : PathStepStatus.MOVING;
 			}
 		}
-		return stepNavigateToGoalInternal(level, goal, speed, true);
+		return stepNavigateToGoalInternal(level, goal, speed, SoulMateConfig.current().allowTerrainModification());
 	}
 
 	private record OwnerTarget(BlockPos3i pos, double reach) {
 	}
 
 	public boolean isReachable(ServerLevel level, int targetX, int targetY, int targetZ, double reachRadius, boolean allowBreak) {
+		long timeBudget = GlobalPathingBudget.allocateForStep(SoulMateConfig.current().astarTimeBudgetNanos());
+		if (timeBudget <= 0L) {
+			return false;
+		}
 		MinecraftTerrainView terrain = new MinecraftTerrainView(companion, level);
 		PathCapabilities caps = buildCapabilities(allowBreak).withBudget(600, 600);
 		BlockPos3i start = resolveStartPos(level);
 		AStarPathfinder.Goal goal = AStarPathfinder.Goal.blockReach(targetX, targetY, targetZ, reachRadius, false, true);
-		PathResult res = AStarPathfinder.findPath(terrain, start, goal, caps);
+		AStarPathfinder.BudgetedJob probe = new AStarPathfinder.BudgetedJob(terrain, start, goal, caps);
+		long t0 = System.nanoTime();
+		PathResult res = probe.step(600, timeBudget);
+		GlobalPathingBudget.recordSpent(System.nanoTime() - t0);
 		lastResult = res;
 		return res.isFound();
 	}

@@ -310,8 +310,9 @@ public final class WorldSituationSampler {
 		int yStart = Math.max(minY, origin.getY() - 1);
 		int yEnd = Math.min(maxY, origin.getY() + 2);
 
-		for (int cx = minX >> 4; cx <= maxX >> 4; cx++) {
-			for (int cz = minZ >> 4; cz <= maxZ >> 4; cz++) {
+		int nonAirChecks = 0;
+		for (int cx = minX >> 4; cx <= maxX >> 4 && nonAirChecks < 256; cx++) {
+			for (int cz = minZ >> 4; cz <= maxZ >> 4 && nonAirChecks < 256; cz++) {
 				LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
 				if (chunk == null) {
 					continue;
@@ -321,7 +322,7 @@ public final class WorldSituationSampler {
 				int zFrom = Math.max(minZ, cz << 4);
 				int zTo = Math.min(maxZ, (cz << 4) + 15);
 
-				for (int y = yStart; y <= yEnd; y++) {
+				for (int y = yStart; y <= yEnd && nonAirChecks < 256; y++) {
 					int sectionIdx = chunk.getSectionIndex(y);
 					LevelChunkSection[] sections = chunk.getSections();
 					if (sectionIdx < 0 || sectionIdx >= sections.length) {
@@ -333,16 +334,20 @@ public final class WorldSituationSampler {
 					}
 					int dy = y - origin.getY();
 					int localY = y & 15;
-					for (int x = xFrom; x <= xTo; x++) {
+					for (int x = xFrom; x <= xTo && nonAirChecks < 256; x++) {
 						int dx = x - origin.getX();
 						int localX = x & 15;
-						for (int z = zFrom; z <= zTo; z++) {
+						for (int z = zFrom; z <= zTo && nonAirChecks < 256; z++) {
 							int dz = z - origin.getZ();
 							int dSq = dx * dx + dy * dy + dz * dz;
 							if (dSq < 2) {
 								continue;
 							}
 							BlockState state = section.getBlockState(localX, localY, z & 15);
+							if (state.isAir()) {
+								continue;
+							}
+							nonAirChecks++;
 							PointOfInterest.Kind kind = classifyPoi(state);
 							if (kind != null) {
 								if (kind == PointOfInterest.Kind.CHEST) {

@@ -180,12 +180,14 @@ public final class WorldPerceptionService {
 		}
 		BlockPos.MutableBlockPos check = new BlockPos.MutableBlockPos();
 		int ax = animal.getBlockX(), ay = animal.getBlockY(), az = animal.getBlockZ();
-		for (int dx = -2; dx <= 2; dx++) {
-			for (int dz = -2; dz <= 2; dz++) {
-				check.set(ax + dx, ay, az + dz);
-				BlockState st = level.getBlockState(check);
-				if (st.is(BlockTags.FENCES) || st.is(BlockTags.FENCE_GATES)) {
-					return false;
+		for (int dy = -1; dy <= 1; dy++) {
+			for (int dx = -4; dx <= 4; dx++) {
+				for (int dz = -4; dz <= 4; dz++) {
+					check.set(ax + dx, ay + dy, az + dz);
+					BlockState st = level.getBlockState(check);
+					if (st.is(BlockTags.FENCES) || st.is(BlockTags.FENCE_GATES) || st.is(BlockTags.WALLS)) {
+						return false;
+					}
 				}
 			}
 		}
@@ -264,33 +266,37 @@ public final class WorldPerceptionService {
 		BlockPos3i best = null;
 		double bestDistSq = Double.POSITIVE_INFINITY;
 
-		for (int dy = 1; dy >= -2; dy--) {
-			int y = by + dy;
-			if (y <= level.getMinY() + 1 || y >= level.getMaxY() - 2) {
-				continue;
-			}
-			for (int dx = -r; dx <= r; dx++) {
-				for (int dz = -r; dz <= r; dz++) {
-					if (dx == 0 && dz == 0 && dy == -1) {
-						continue;
-					}
-					int x = bx + dx, z = bz + dz;
-					pos.set(x, y, z);
-					if (!level.isLoaded(pos) || !isSafeNaturalEarth(level.getBlockState(pos))) {
-						continue;
-					}
-					check.set(x, y + 1, z);
-					BlockState above = level.getBlockState(check);
-					if (!above.getCollisionShape(level, check).isEmpty() || !above.getFluidState().isEmpty()) {
-						continue;
-					}
-					if (hasAdjacentFluid(level, pos, check) || isPlayerStandingAbove(level, pos)) {
-						continue;
-					}
-					double dSq = entity.distanceToSqr(x + 0.5, y + 0.5, z + 0.5);
-					if (dSq < bestDistSq) {
-						bestDistSq = dSq;
-						best = new BlockPos3i(x, y, z);
+		int checks = 0;
+		for (int ring = 1; ring <= r && checks < 256; ring++) {
+			for (int dy = 1; dy >= -2 && checks < 256; dy--) {
+				int y = by + dy;
+				if (y <= level.getMinY() + 1 || y >= level.getMaxY() - 2) {
+					continue;
+				}
+				for (int dx = -ring; dx <= ring && checks < 256; dx++) {
+					for (int dz = -ring; dz <= ring && checks < 256; dz++) {
+						if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) {
+							continue;
+						}
+						checks++;
+						int x = bx + dx, z = bz + dz;
+						pos.set(x, y, z);
+						if (!level.isLoaded(pos) || !isSafeNaturalEarth(level.getBlockState(pos))) {
+							continue;
+						}
+						check.set(x, y + 1, z);
+						BlockState above = level.getBlockState(check);
+						if (!above.getCollisionShape(level, check).isEmpty() || !above.getFluidState().isEmpty()) {
+							continue;
+						}
+						if (hasAdjacentFluid(level, pos, check) || isPlayerStandingAbove(level, pos)) {
+							continue;
+						}
+						double dSq = entity.distanceToSqr(x + 0.5, y + 0.5, z + 0.5);
+						if (dSq < bestDistSq) {
+							bestDistSq = dSq;
+							best = new BlockPos3i(x, y, z);
+						}
 					}
 				}
 			}
@@ -339,7 +345,8 @@ public final class WorldPerceptionService {
 						}
 						BlockPos3i next = new BlockPos3i(nx, ny, nz);
 						check.set(nx, ny, nz);
-						if (!visited.contains(next) && level.isLoaded(check) && level.getBlockState(check).is(species)) {
+						if (!visited.contains(next) && level.isLoaded(check) && level.getBlockState(check).is(species)
+								&& BudgetedBlockScanner.isNaturalTreeLog(level, check)) {
 							visited.add(next);
 							queue.add(next);
 						}

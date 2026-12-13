@@ -24,28 +24,40 @@ public final class SoulMateEvents {
 	private SoulMateEvents() {
 	}
 
-	public static void onCompanionSpawned(Consumer<CompanionView> listener) {
-		COMPANION_SPAWNED.add(Objects.requireNonNull(listener, "listener"));
+	public static AutoCloseable onCompanionSpawned(Consumer<CompanionView> listener) {
+		Objects.requireNonNull(listener, "listener");
+		COMPANION_SPAWNED.add(listener);
+		return () -> COMPANION_SPAWNED.remove(listener);
 	}
 
-	public static void onCompanionDied(Consumer<CompanionView> listener) {
-		COMPANION_DIED.add(Objects.requireNonNull(listener, "listener"));
+	public static AutoCloseable onCompanionDied(Consumer<CompanionView> listener) {
+		Objects.requireNonNull(listener, "listener");
+		COMPANION_DIED.add(listener);
+		return () -> COMPANION_DIED.remove(listener);
 	}
 
-	public static void onTaskStarted(BiConsumer<CompanionView, TaskInstance> listener) {
-		TASK_STARTED.add(Objects.requireNonNull(listener, "listener"));
+	public static AutoCloseable onTaskStarted(BiConsumer<CompanionView, TaskInstance> listener) {
+		Objects.requireNonNull(listener, "listener");
+		TASK_STARTED.add(listener);
+		return () -> TASK_STARTED.remove(listener);
 	}
 
-	public static void onTaskCompleted(BiConsumer<CompanionView, TaskInstance> listener) {
-		TASK_COMPLETED.add(Objects.requireNonNull(listener, "listener"));
+	public static AutoCloseable onTaskCompleted(BiConsumer<CompanionView, TaskInstance> listener) {
+		Objects.requireNonNull(listener, "listener");
+		TASK_COMPLETED.add(listener);
+		return () -> TASK_COMPLETED.remove(listener);
 	}
 
-	public static void onTaskFailed(BiConsumer<CompanionView, TaskInstance> listener) {
-		TASK_FAILED.add(Objects.requireNonNull(listener, "listener"));
+	public static AutoCloseable onTaskFailed(BiConsumer<CompanionView, TaskInstance> listener) {
+		Objects.requireNonNull(listener, "listener");
+		TASK_FAILED.add(listener);
+		return () -> TASK_FAILED.remove(listener);
 	}
 
-	public static void onRequestHandled(BiConsumer<CompanionView, RequestInstance> listener) {
-		REQUEST_HANDLED.add(Objects.requireNonNull(listener, "listener"));
+	public static AutoCloseable onRequestHandled(BiConsumer<CompanionView, RequestInstance> listener) {
+		Objects.requireNonNull(listener, "listener");
+		REQUEST_HANDLED.add(listener);
+		return () -> REQUEST_HANDLED.remove(listener);
 	}
 
 	public static void fireCompanionSpawned(CompanionView view) {

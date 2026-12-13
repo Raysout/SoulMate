@@ -8,7 +8,9 @@ import com.soulmate.api.pathing.CellType;
 import com.soulmate.api.pathing.TerrainView;
 import com.soulmate.core.component.InventoryComponent;
 import com.soulmate.core.entity.CompanionEntity;
+import com.soulmate.core.util.SoulMateTags;
 import com.soulmate.core.world.WorldPerceptionService;
+import com.soulmate.core.world.WorldPermissionService;
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -271,18 +273,29 @@ public final class MinecraftTerrainView implements TerrainView {
 			return 0.0;
 		}
 		cursor.set(x, y, z);
-		Block block = state.getBlock();
-		if (block instanceof EntityBlock
-				|| block instanceof DoorBlock
-				|| block instanceof FenceGateBlock
-				|| block instanceof ButtonBlock
-				|| block instanceof LeverBlock
-				|| state.is(BlockTags.BEDS)
-				|| state.is(BlockTags.FENCES)
-				|| state.is(BlockTags.WALLS)
-				|| state.is(Blocks.NETHER_PORTAL)
-				|| state.is(Blocks.END_PORTAL)) {
+		boolean isScaffold = scaffolds != null && scaffolds.contains(x, y, z, gameTime);
+		boolean isLeaves = state.is(BlockTags.LEAVES);
+		// Anti-griefing fast path: navigation may only break own scaffolds, leaves, or #soulmate:path_breakable
+		if (!isScaffold && !isLeaves && !state.is(SoulMateTags.PATH_BREAKABLE)) {
 			return Double.POSITIVE_INFINITY;
+		}
+		if (!WorldPermissionService.canBreakBlock(companion, level, cursor, state)) {
+			return Double.POSITIVE_INFINITY;
+		}
+		// Companion's own temporary pillar/bridge blocks are heavily discounted so it cleans up behind itself
+		if (isScaffold) {
+			return PathCosts.SCAFFOLD_BREAK_COST;
+		}
+		// Never dig through blocks near the remembered home base (except own scaffolds / leaves)
+		if (!isLeaves) {
+			Optional<BlockPos3i> homeOpt = companion.brain().spatialMemory().homeAnchor();
+			if (homeOpt.isPresent()) {
+				BlockPos3i home = homeOpt.get();
+				int dx = x - home.x(), dy = y - home.y(), dz = z - home.z();
+				if (dx * dx + dy * dy + dz * dz <= 36) {
+					return Double.POSITIVE_INFINITY;
+				}
+			}
 		}
 		float hardness = state.getDestroySpeed(level, cursor);
 		if (hardness < 0.0f || hardness > 12.0f) {
@@ -291,12 +304,7 @@ public final class MinecraftTerrainView implements TerrainView {
 		if (state.requiresCorrectToolForDrops() && !hasHarvestTool(state)) {
 			return Double.POSITIVE_INFINITY;
 		}
-		// Companion's own temporary pillar/bridge blocks are heavily discounted so it cleans up behind itself
-		if (scaffolds != null && scaffolds.contains(x, y, z, gameTime)) {
-			return PathCosts.SCAFFOLD_BREAK_COST;
-		}
-		// Leaves/foliage are fast and safe to clear when walking through dense forests/jungles
-		if (state.is(BlockTags.LEAVES)) {
+		if (isLeaves) {
 			return 0.5;
 		}
 		return 1.5 + hardness * 2.0;

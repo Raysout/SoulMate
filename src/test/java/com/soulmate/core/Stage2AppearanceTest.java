@@ -62,6 +62,35 @@ class Stage2AppearanceTest {
 	}
 
 	@Test
+	void skinValidatorRejectsPngDecompressionBombBeforeDecoding() {
+		byte[] bombHeader = makePngBombHeader(30000, 30000);
+		IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+				() -> SkinValidator.validateAndNormalize(bombHeader, SkinValidator.MAX_DISK_BYTES));
+		assertTrue(ex.getMessage().contains("30000x30000"), "Unexpected error: " + ex.getMessage());
+	}
+
+	private static byte[] makePngBombHeader(int width, int height) {
+		java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(33);
+		// PNG magic
+		buf.put(new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A});
+		// IHDR chunk length = 13
+		buf.putInt(13);
+		int crcStart = buf.position();
+		buf.put(new byte[] {'I', 'H', 'D', 'R'});
+		buf.putInt(width);
+		buf.putInt(height);
+		buf.put((byte) 8); // bit depth
+		buf.put((byte) 6); // color type RGBA
+		buf.put((byte) 0); // compression
+		buf.put((byte) 0); // filter
+		buf.put((byte) 0); // interlace
+		java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+		crc.update(buf.array(), crcStart, 17);
+		buf.putInt((int) crc.getValue());
+		return buf.array();
+	}
+
+	@Test
 	void customVoicePackLoaderDiscoversPacksAndPreventsTraversal(@TempDir Path tempDir) throws Exception {
 		Path packDir = tempDir.resolve("my_anime_voice");
 		Files.createDirectories(packDir);

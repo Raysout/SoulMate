@@ -5,6 +5,7 @@ import com.soulmate.api.pathing.MoveStep;
 import com.soulmate.core.brain.GazeController;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.world.WorldInteractionService;
+import com.soulmate.core.world.WorldPermissionService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -261,6 +262,9 @@ final class TerrainActionStepHandler {
 	}
 
 	private boolean placeBlockFromBag(ServerLevel level, BlockPos pos, long gameTime) {
+		if (!WorldPermissionService.canPlaceBlock(companion, level, pos)) {
+			return false;
+		}
 		Optional<BlockState> blockOpt = companion.inventory().consumePlaceableBlock(companion);
 		if (blockOpt.isEmpty()) {
 			return false;

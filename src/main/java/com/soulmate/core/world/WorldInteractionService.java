@@ -58,13 +58,16 @@ public final class WorldInteractionService {
 
 	public static boolean breakBlockWithDrops(CompanionEntity entity, ServerLevel level, BlockPos pos) {
 		BlockState state = level.getBlockState(pos);
-		if (state.isAir()) {
+		if (state.isAir() || !WorldPermissionService.canBreakBlock(entity, level, pos, state)) {
+			return false;
+		}
+		ItemStack tool = entity.getMainHandItem();
+		if (state.requiresCorrectToolForDrops() && !tool.isCorrectToolForDrops(state)) {
 			return false;
 		}
 		entity.brain().gaze().request(
 				GazeController.Priority.WORLD_ACTION,
 				pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 4L, level.getGameTime());
-		ItemStack tool = entity.getMainHandItem();
 		Block.dropResources(state, level, pos, level.getBlockEntity(pos), entity, tool);
 		boolean removed = level.removeBlock(pos, false);
 		level.levelEvent(2001, pos, Block.getId(state));
@@ -93,6 +96,9 @@ public final class WorldInteractionService {
 		for (int i = 0; i < drops.size(); i++) {
 			ItemEntity itemEntity = drops.get(i);
 			if (respectPickupDelay && itemEntity.hasPickUpDelay()) {
+				continue;
+			}
+			if (respectPickupDelay && !WorldPermissionService.isSafeForPassivePickup(entity, level, itemEntity)) {
 				continue;
 			}
 			if (itemEntity.getOwner() == entity && itemEntity.getAge() < SELF_THROWN_IGNORE_TICKS) {
@@ -157,6 +163,9 @@ public final class WorldInteractionService {
 	public static boolean harvestRipeCropAndReplant(CompanionEntity entity, ServerLevel level, BlockPos pos) {
 		BlockState state = level.getBlockState(pos);
 		if (!(state.getBlock() instanceof CropBlock crop) || !crop.isMaxAge(state)) {
+			return false;
+		}
+		if (!WorldPermissionService.canBreakBlock(entity, level, pos, state)) {
 			return false;
 		}
 		entity.brain().gaze().request(
@@ -589,123 +598,21 @@ public final class WorldInteractionService {
 				|| block instanceof PowderSnowBlock;
 	}
 
-	private static final double CHEST_PHYSICAL_REACH_SQ = 4.5 * 4.5;
-
-	/**
-	 * Physically honest Mini-GOAP step 1: locates a remembered base chest (up to 16 blocks) or local unlocked
-	 * container (within 6 blocks) holding a valid harvest tool for {@code targetPos}, WITHOUT moving any items yet.
-	 */
 	public static Optional<BlockPos3i> findChestWithHarvestTool(
 			CompanionEntity entity, ServerLevel level, BlockPos targetPos) {
-		BlockState targetState = level.getBlockState(targetPos);
-		if (targetState.isAir()) {
-			return Optional.empty();
-		}
-		long now = level.getGameTime();
-		BlockPos3i myPos = new BlockPos3i(entity.getBlockX(), entity.getBlockY(), entity.getBlockZ());
-		List<BlockPos3i> rememberedToolChests = entity.brain().spatialMemory().findToolChests(myPos, 16.0, now);
-		for (int i = 0; i < rememberedToolChests.size(); i++) {
-			BlockPos3i c = rememberedToolChests.get(i);
-			BlockPos chestPos = new BlockPos(c.x(), c.y(), c.z());
-			if (findBestToolSlot(level, chestPos, targetState) >= 0) {
-				WorldBaseAndVehicleService.inspectAndRememberChest(entity, level, chestPos);
-				return Optional.of(c);
-			}
-		}
-		BlockPos origin = entity.blockPosition();
-		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-		for (int dy = -2; dy <= 2; dy++) {
-			for (int dx = -6; dx <= 6; dx++) {
-				for (int dz = -6; dz <= 6; dz++) {
-					cursor.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
-					if (level.isLoaded(cursor) && findBestToolSlot(level, cursor, targetState) >= 0) {
-						BlockPos foundPos = cursor.immutable();
-						WorldBaseAndVehicleService.inspectAndRememberChest(entity, level, foundPos);
-						return Optional.of(new BlockPos3i(foundPos.getX(), foundPos.getY(), foundPos.getZ()));
-					}
-				}
-			}
-		}
-		return Optional.empty();
+		return WorldChestToolService.findChestWithHarvestTool(entity, level, targetPos);
 	}
 
-	/**
-	 * Physically honest Mini-GOAP step 2: once standing within physical reach ({@code <= 4.5} blocks) of
-	 * {@code containerPos}, opens it, borrows the best matching tool for {@code targetPos}, and equips it.
-	 */
 	public static boolean takeHarvestToolFromChest(
 			CompanionEntity entity, ServerLevel level, BlockPos containerPos, BlockPos targetPos) {
-		if (entity.distanceToSqr(containerPos.getX() + 0.5, containerPos.getY() + 0.5, containerPos.getZ() + 0.5)
-				> CHEST_PHYSICAL_REACH_SQ) {
-			return false;
-		}
-		BlockState targetState = level.getBlockState(targetPos);
-		if (targetState.isAir()) {
-			return false;
-		}
-		return tryPullBestToolFromContainer(entity, level, containerPos, targetState);
+		return WorldChestToolService.takeHarvestToolFromChest(entity, level, containerPos, targetPos);
 	}
 
-	/**
-	 * Legacy convenience wrapper: only succeeds if a matching container is already within physical reach.
-	 */
 	public static boolean tryAcquireToolFromNearbyChest(
 			CompanionEntity entity, ServerLevel level, BlockPos targetPos) {
 		Optional<BlockPos3i> chest = findChestWithHarvestTool(entity, level, targetPos);
 		return chest.isPresent()
 				&& takeHarvestToolFromChest(
 						entity, level, new BlockPos(chest.get().x(), chest.get().y(), chest.get().z()), targetPos);
-	}
-
-	private static int findBestToolSlot(ServerLevel level, BlockPos containerPos, BlockState targetState) {
-		if (!level.isLoaded(containerPos) || !(level.getBlockEntity(containerPos) instanceof Container container)) {
-			return -1;
-		}
-		int bestSlot = -1;
-		float bestScore = 0.0f;
-		int size = container.getContainerSize();
-		for (int i = 0; i < size; i++) {
-			ItemStack stack = container.getItem(i);
-			if (stack.isEmpty()) {
-				continue;
-			}
-			if (targetState.requiresCorrectToolForDrops() && !stack.isCorrectToolForDrops(targetState)) {
-				continue;
-			}
-			float score = ItemPolicy.scoreTool(stack, targetState);
-			if (score > bestScore && score > 1.5f) {
-				bestScore = score;
-				bestSlot = i;
-			}
-		}
-		return bestSlot;
-	}
-
-	private static boolean tryPullBestToolFromContainer(
-			CompanionEntity entity, ServerLevel level, BlockPos containerPos, BlockState targetState) {
-		int bestSlot = findBestToolSlot(level, containerPos, targetState);
-		if (bestSlot < 0 || !(level.getBlockEntity(containerPos) instanceof Container container)) {
-			return false;
-		}
-		ItemStack taken = container.removeItem(bestSlot, 1);
-		if (taken.isEmpty()) {
-			return false;
-		}
-		container.setChanged();
-		ItemStack leftover = entity.inventory().addItem(taken);
-		if (!leftover.isEmpty()) {
-			// Bag completely full: swap directly with current main hand
-			ItemStack oldMain = entity.getMainHandItem();
-			entity.setItemSlot(EquipmentSlot.MAINHAND, leftover);
-			if (!oldMain.isEmpty()) {
-				container.setItem(bestSlot, oldMain);
-				container.setChanged();
-			}
-		} else {
-			entity.inventory().equipBestToolFor(entity, targetState);
-		}
-		entity.navigationService().setLastTacticalNote("acquired_tool_from_chest");
-		level.playSound(null, containerPos, SoundEvents.CHEST_OPEN, SoundSource.NEUTRAL, 0.45f, 1.05f);
-		return true;
 	}
 }

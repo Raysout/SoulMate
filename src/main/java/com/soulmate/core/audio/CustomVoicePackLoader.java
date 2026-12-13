@@ -17,6 +17,7 @@ import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Discovers user-added custom mono OGG voice packs from {@code config/soulmate/voices/<pack_id>/}.
@@ -26,6 +27,7 @@ import java.util.Optional;
  */
 public final class CustomVoicePackLoader {
 	public static final String CUSTOM_PREFIX = "custom_voice/";
+	private static final Map<Identifier, Path> RESOLVED_PACK_DIRS = new ConcurrentHashMap<>();
 	private static final String README_TEXT = """
 			SoulMate Custom Voice Packs
 			===========================
@@ -52,6 +54,7 @@ public final class CustomVoicePackLoader {
 	public static int scanAndRegister(Path voicesRootDir, VoicePackRegistry registry) {
 		ensureDirectoryAndReadme(voicesRootDir);
 		registry.clearUserCustomPacks();
+		RESOLVED_PACK_DIRS.clear();
 
 		int loaded = 0;
 		try (DirectoryStream<Path> dirs = Files.newDirectoryStream(voicesRootDir, Files::isDirectory)) {
@@ -59,6 +62,7 @@ public final class CustomVoicePackLoader {
 				Optional<VoicePack> pack = loadPackFromDir(packDir);
 				if (pack.isPresent()) {
 					registry.registerOrReplace(pack.get());
+					RESOLVED_PACK_DIRS.put(pack.get().id(), packDir.toAbsolutePath().normalize());
 					loaded++;
 				}
 			}
@@ -76,13 +80,17 @@ public final class CustomVoicePackLoader {
 		if (!SoulMateMod.MOD_ID.equals(voicePackId.getNamespace()) || !path.startsWith(CUSTOM_PREFIX)) {
 			return Optional.empty();
 		}
-		String folderName = sanitizeFolderId(path.substring(CUSTOM_PREFIX.length()));
-		if (folderName.isEmpty()) {
-			return Optional.empty();
-		}
-		Path packDir = voicesRootDir.resolve(folderName).normalize();
-		if (!packDir.startsWith(voicesRootDir.normalize())) {
-			return Optional.empty();
+		Path normalizedRoot = voicesRootDir.toAbsolutePath().normalize();
+		Path packDir = RESOLVED_PACK_DIRS.get(voicePackId);
+		if (packDir == null || !packDir.startsWith(normalizedRoot) || !Files.isDirectory(packDir)) {
+			String folderName = sanitizeFolderId(path.substring(CUSTOM_PREFIX.length()));
+			if (folderName.isEmpty()) {
+				return Optional.empty();
+			}
+			packDir = normalizedRoot.resolve(folderName).normalize();
+			if (!packDir.startsWith(normalizedRoot)) {
+				return Optional.empty();
+			}
 		}
 		Path exact = packDir.resolve(event.key() + ".ogg");
 		if (Files.isRegularFile(exact)) {

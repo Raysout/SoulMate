@@ -25,6 +25,7 @@ public final class SoulMateClientMod implements ClientModInitializer {
 		registerVisualLayers();
 		EntityRendererRegistry.register(SoulMateEntities.COMPANION, CompanionEntityRenderer::new);
 		SoulMateClientNetworking.registerClient();
+		ClientTickEvents.END_CLIENT_TICK.register(CustomVoiceAudioPlayer::onClientTick);
 
 		if (WildfireGenderCompat.isBridgeActive()) {
 			ClientTickEvents.END_CLIENT_TICK.register(WildfireGenderBridge::onClientTick);

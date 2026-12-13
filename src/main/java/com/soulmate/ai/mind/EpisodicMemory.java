@@ -7,6 +7,7 @@ import com.soulmate.api.mind.MemoryEventType;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -14,12 +15,13 @@ import java.util.function.Consumer;
 
 /**
  * Pure-Java bounded ring buffer of recent companion experiences.
- * Automatically deduplicates back-to-back identical events within a short window to stay concise
- * for both offline behavior decisions and future LLM dialogue prompts.
+ * Deduplicates matching events within a short window and protects high-importance memories
+ * ({@code importance >= 7}) from premature FIFO eviction.
  */
 public final class EpisodicMemory implements EpisodicMemoryView {
-	public static final int DEFAULT_CAPACITY = 16;
+	public static final int DEFAULT_CAPACITY = 32;
 	private static final long DEDUP_WINDOW_TICKS = 40L;
+	private static final int HIGH_IMPORTANCE_THRESHOLD = 7;
 
 	private final int capacity;
 	private final Deque<MemoryEvent> events = new ArrayDeque<>();
@@ -44,26 +46,37 @@ public final class EpisodicMemory implements EpisodicMemoryView {
 	@Override
 	public void record(MemoryEvent event) {
 		Objects.requireNonNull(event, "event");
-		MemoryEvent latest = events.peekFirst();
-		if (latest != null
-				&& latest.type() == event.type()
-				&& latest.summary().equals(event.summary())
-				&& event.gameTime() - latest.gameTime() <= DEDUP_WINDOW_TICKS) {
-			// Refresh timestamp/importance of the duplicate without wasting a slot
-			events.pollFirst();
-			events.addFirst(event);
-			if (onRecordListener != null) {
-				onRecordListener.accept(event);
+		Iterator<MemoryEvent> it = events.iterator();
+		while (it.hasNext()) {
+			MemoryEvent existing = it.next();
+			if (event.gameTime() - existing.gameTime() > DEDUP_WINDOW_TICKS) {
+				break;
 			}
-			return;
+			if (existing.type() == event.type() && existing.summary().equals(event.summary())) {
+				it.remove();
+				break;
+			}
 		}
 		events.addFirst(event);
 		while (events.size() > capacity) {
-			events.removeLast();
+			evictOne();
 		}
 		if (onRecordListener != null) {
 			onRecordListener.accept(event);
 		}
+	}
+
+	private void evictOne() {
+		// Evict oldest low/normal-importance event first so critical memories (>= 7) survive longer
+		Iterator<MemoryEvent> rev = events.descendingIterator();
+		while (rev.hasNext()) {
+			MemoryEvent candidate = rev.next();
+			if (candidate.importance() < HIGH_IMPORTANCE_THRESHOLD) {
+				rev.remove();
+				return;
+			}
+		}
+		events.removeLast();
 	}
 
 	@Override

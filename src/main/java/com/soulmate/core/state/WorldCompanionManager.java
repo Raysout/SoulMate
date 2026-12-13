@@ -12,6 +12,7 @@ import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.api.mind.CompanionVitals;
 import com.soulmate.api.mind.MindState;
 import com.soulmate.api.mind.PersonalityProfile;
+import com.soulmate.config.SoulMateConfig;
 import com.soulmate.core.audio.CompanionVoiceService;
 import com.soulmate.core.audio.CustomVoicePackLoader;
 import com.soulmate.core.component.BrainMemoryCodecs;
@@ -29,6 +30,15 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CactusBlock;
+import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.block.FireBlock;
+import net.minecraft.world.level.block.MagmaBlock;
+import net.minecraft.world.level.block.PowderSnowBlock;
+import net.minecraft.world.level.block.SweetBerryBushBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 import net.minecraft.world.phys.Vec3;
@@ -88,7 +98,7 @@ public final class WorldCompanionManager extends SavedData {
 
 	public boolean isCurrentGeneration(UUID ownerUuid, UUID entityUuid, int generationId) {
 		CompanionRecord record = records.get(ownerUuid);
-		if (record == null || record.isRespawning()) {
+		if (record == null || record.isRespawning() || record.isDismissed()) {
 			return false;
 		}
 		return record.companionUuid().equals(entityUuid) && record.generationId() == generationId;
@@ -96,7 +106,7 @@ public final class WorldCompanionManager extends SavedData {
 
 	public void updateLastKnownPosition(UUID ownerUuid, GlobalPos pos) {
 		CompanionRecord existing = records.get(ownerUuid);
-		if (existing == null || existing.isRespawning()) {
+		if (existing == null || existing.isRespawning() || existing.isDismissed()) {
 			return;
 		}
 		if (existing.lastPos().isPresent() && existing.lastPos().get().equals(pos)) {
@@ -112,7 +122,8 @@ public final class WorldCompanionManager extends SavedData {
 			return;
 		}
 		CompanionRecord existing = records.get(ownerUuid);
-		if (existing == null || existing.isRespawning() || !existing.companionUuid().equals(companion.getUUID())) {
+		if (existing == null || existing.isRespawning() || existing.isDismissed()
+				|| !existing.companionUuid().equals(companion.getUUID())) {
 			return;
 		}
 		GlobalPos pos = GlobalPos.of(level.dimension(), companion.blockPosition());
@@ -123,40 +134,61 @@ public final class WorldCompanionManager extends SavedData {
 				BrainMemoryCodecs.SpatialSnapshot.from(companion.brain().spatialMemory());
 		LongTermMemory.Snapshot longTermSnap = companion.brain().longTermMemory().snapshot();
 		Map<String, String> modulesSnap = companion.brain().memoryStore().encodeAll(false);
+		CompanionItemsSnapshot itemsSnap = CompanionItemsSnapshot.capture(companion);
+		Optional<BlockPos> stayAnchorSnap = companion.stance() == CompanionStance.STAY
+				? companion.stayAnchor().map(a -> new BlockPos(a.x(), a.y(), a.z()))
+				: Optional.empty();
 		if (existing.lastPos().isPresent() && existing.lastPos().get().equals(pos)
 				&& existing.mindState().equals(mindSnap)
 				&& existing.vitals().equals(vitalsSnap)
 				&& existing.stance() == companion.stance()
+				&& existing.stayAnchor().equals(stayAnchorSnap)
 				&& existing.personality().equals(personality)
 				&& existing.spatialMemory().equals(spatialSnap)
 				&& existing.longTermMemory().equals(longTermSnap)
-				&& existing.memoryModules().equals(modulesSnap)) {
+				&& existing.memoryModules().equals(modulesSnap)
+				&& CompanionItemsSnapshot.sameContents(existing.items(), itemsSnap)) {
 			return;
 		}
 		records.put(ownerUuid, existing
 				.withLastPos(pos)
 				.withMindState(mindSnap)
 				.withVitals(vitalsSnap)
-				.withStance(companion.stance())
-				.withBrainMemory(personality, spatialSnap, longTermSnap, modulesSnap));
+				.withStance(companion.stance(), stayAnchorSnap)
+				.withBrainMemory(personality, spatialSnap, longTermSnap, modulesSnap)
+				.withItems(itemsSnap));
 		setDirty();
 	}
 
-	public void updateStance(UUID ownerUuid, CompanionStance stance) {
+	public void onCompanionUnloaded(CompanionEntity companion, ServerLevel level) {
+		UUID ownerUuid = companion.ownerUuid();
+		if (ownerUuid == null || companion.isDeadOrDying()) {
+			return;
+		}
+		if (!isCurrentGeneration(ownerUuid, companion.getUUID(), companion.generationId())) {
+			return;
+		}
+		syncRuntimeState(companion, level);
+	}
+
+	public void updateStance(UUID ownerUuid, CompanionStance stance, Optional<BlockPos> stayAnchor) {
 		CompanionRecord existing = records.get(ownerUuid);
 		if (existing == null || stance == null) {
 			return;
 		}
-		if (existing.stance() == stance) {
+		Optional<BlockPos> resolvedAnchor = stance == CompanionStance.STAY
+				? (stayAnchor != null ? stayAnchor : existing.stayAnchor())
+				: Optional.empty();
+		if (existing.stance() == stance && existing.stayAnchor().equals(resolvedAnchor)) {
 			return;
 		}
-		records.put(ownerUuid, existing.withStance(stance));
+		records.put(ownerUuid, existing.withStance(stance, resolvedAnchor));
 		setDirty();
 	}
 
 	public Optional<CompanionEntity> findLoadedCompanion(MinecraftServer server, UUID playerUuid) {
 		CompanionRecord record = records.get(playerUuid);
-		if (record == null || record.isRespawning()) {
+		if (record == null || record.isRespawning() || record.isDismissed()) {
 			return Optional.empty();
 		}
 		Entity entity = server.overworld().getEntityInAnyDimension(record.companionUuid());
@@ -166,7 +198,28 @@ public final class WorldCompanionManager extends SavedData {
 		return Optional.empty();
 	}
 
+	private Optional<CompanionEntity> findOrLoadCompanion(MinecraftServer server, CompanionRecord record) {
+		Optional<CompanionEntity> loaded = findLoadedCompanion(server, record.playerUuid());
+		if (loaded.isPresent() || record.lastPos().isEmpty()) {
+			return loaded;
+		}
+		GlobalPos savedPos = record.lastPos().get();
+		ServerLevel savedLevel = server.getLevel(savedPos.dimension());
+		if (savedLevel != null) {
+			savedLevel.getChunk(savedPos.pos());
+			return findLoadedCompanion(server, record.playerUuid());
+		}
+		return Optional.empty();
+	}
+
 	public CompanionEntity onPlayerJoinDelayed(ServerPlayer player) {
+		CompanionRecord existing = records.get(player.getUUID());
+		if (existing != null && existing.isDismissed()) {
+			return null;
+		}
+		if (existing == null && !SoulMateConfig.current().autoSpawnOnJoin()) {
+			return null;
+		}
 		CompanionEntity companion = ensureCompanionForPlayer(player);
 		if (companion != null && !companion.profile().configured()) {
 			SoulMateNetworking.sendOpenOnboarding(player, companion);
@@ -174,39 +227,106 @@ public final class WorldCompanionManager extends SavedData {
 		return companion;
 	}
 
+	public boolean dismissCompanion(ServerPlayer player) {
+		MinecraftServer server = player.level().getServer();
+		UUID playerUuid = player.getUUID();
+		CompanionRecord existing = records.get(playerUuid);
+		if (existing != null && existing.isDismissed()) {
+			return false;
+		}
+		if (existing != null) {
+			findOrLoadCompanion(server, existing).ifPresent(companion -> {
+				if (companion.level() instanceof ServerLevel sl) {
+					syncRuntimeState(companion, sl);
+				}
+				companion.discard();
+			});
+			CompanionRecord refreshed = records.get(playerUuid);
+			if (refreshed != null) {
+				records.put(playerUuid, refreshed.asDismissed());
+				setDirty();
+			}
+			return true;
+		}
+		CompanionRecord dismissed = new CompanionRecord(
+				playerUuid, UUID.randomUUID(), 0, Optional.empty(), CompanionRecord.STATE_DISMISSED, 0L,
+				ProfileComponent.DEFAULT_UNCONFIGURED, MindState.DEFAULT, CompanionVitals.DEFAULT,
+				CompanionStance.FOLLOW, PersonalityProfile.BALANCED,
+				BrainMemoryCodecs.SpatialSnapshot.EMPTY, LongTermMemory.Snapshot.EMPTY, Map.of(),
+				CompanionItemsSnapshot.EMPTY, Optional.empty());
+		records.put(playerUuid, dismissed);
+		setDirty();
+		return true;
+	}
+
+	public CompanionEntity summonCompanion(ServerPlayer player) {
+		UUID playerUuid = player.getUUID();
+		CompanionRecord record = records.get(playerUuid);
+		if (record != null && record.isDismissed()) {
+			CompanionEntity companion = spawnNewGeneration(
+					player, record.generationId() + 1, record.profile(), record.mindState(), record.vitals(),
+					record.stance(), record.personality(), record.spatialMemory(),
+					record.longTermMemory(), record.memoryModules(),
+					record.items(), record.stayAnchor(), null, null);
+			SoulMateNetworking.sendProfileSync(player, companion);
+			return companion;
+		}
+		return ensureCompanionForPlayer(player);
+	}
+
 	public CompanionEntity ensureCompanionForPlayer(ServerPlayer player) {
 		MinecraftServer server = player.level().getServer();
 		UUID playerUuid = player.getUUID();
 		CompanionRecord record = records.get(playerUuid);
+		if (record != null && record.isDismissed()) {
+			return null;
+		}
 		long gameTime = server.overworld().getGameTime();
 
 		CompanionEntity companion;
+		if (record != null && record.isDismissed()) {
+			return null;
+		}
 		if (record == null) {
 			companion = spawnNewGeneration(
 					player, 1, ProfileComponent.DEFAULT_UNCONFIGURED, MindState.DEFAULT, CompanionVitals.DEFAULT,
 					CompanionStance.FOLLOW, PersonalityProfile.BALANCED,
-					BrainMemoryCodecs.SpatialSnapshot.EMPTY, LongTermMemory.Snapshot.EMPTY, Map.of());
+					BrainMemoryCodecs.SpatialSnapshot.EMPTY, LongTermMemory.Snapshot.EMPTY, Map.of(),
+					CompanionItemsSnapshot.EMPTY, Optional.empty(), null, null);
 		} else if (record.isRespawning()) {
 			if (gameTime >= record.respawnAtGameTime()) {
 				companion = spawnNewGeneration(
 						player, record.generationId() + 1, record.profile(), record.mindState(), CompanionVitals.DEFAULT,
 						record.stance(), record.personality(), record.spatialMemory(),
-						record.longTermMemory(), record.memoryModules());
+						record.longTermMemory(), record.memoryModules(),
+						record.items(), record.stayAnchor(), null, null);
 			} else {
 				int remaining = (int) Math.min(Integer.MAX_VALUE, record.respawnAtGameTime() - gameTime);
 				scheduleRespawn(playerUuid, remaining);
 				return null;
 			}
 		} else {
-			Optional<CompanionEntity> loaded = findLoadedCompanion(server, playerUuid);
+			Optional<CompanionEntity> loaded = findOrLoadCompanion(server, record);
 			if (loaded.isPresent()) {
 				companion = loaded.get();
 				companion.applyProfile(record.profile());
 			} else {
+				ServerLevel stayLevel = null;
+				Vec3 stayPos = null;
+				if (record.stance() == CompanionStance.STAY && record.lastPos().isPresent()) {
+					GlobalPos saved = record.lastPos().get();
+					ServerLevel candidateLevel = server.getLevel(saved.dimension());
+					if (candidateLevel != null) {
+						BlockPos anchorPos = record.stayAnchor().orElse(saved.pos());
+						stayLevel = candidateLevel;
+						stayPos = new Vec3(anchorPos.getX() + 0.5, anchorPos.getY(), anchorPos.getZ() + 0.5);
+					}
+				}
 				companion = spawnNewGeneration(
 						player, record.generationId() + 1, record.profile(), record.mindState(), record.vitals(),
 						record.stance(), record.personality(), record.spatialMemory(),
-						record.longTermMemory(), record.memoryModules());
+						record.longTermMemory(), record.memoryModules(),
+						record.items(), record.stayAnchor(), stayLevel, stayPos);
 			}
 		}
 
@@ -263,20 +383,31 @@ public final class WorldCompanionManager extends SavedData {
 		CompanionRecord record = records.get(playerUuid);
 		Vec3 safePos = findSafeSpawnPosition(player);
 
+		if (record != null && record.isDismissed()) {
+			return null;
+		}
 		if (record == null) {
 			return spawnNewGeneration(
 					player, 1, ProfileComponent.DEFAULT_UNCONFIGURED, MindState.DEFAULT, CompanionVitals.DEFAULT,
 					CompanionStance.FOLLOW, PersonalityProfile.BALANCED,
-					BrainMemoryCodecs.SpatialSnapshot.EMPTY, LongTermMemory.Snapshot.EMPTY, Map.of());
+					BrainMemoryCodecs.SpatialSnapshot.EMPTY, LongTermMemory.Snapshot.EMPTY, Map.of(),
+					CompanionItemsSnapshot.EMPTY, Optional.empty(), null, null);
 		}
 		if (record.isRespawning()) {
+			long gameTime = server.overworld().getGameTime();
+			if (gameTime < record.respawnAtGameTime()) {
+				return null;
+			}
 			return spawnNewGeneration(
 					player, record.generationId() + 1, record.profile(), record.mindState(), CompanionVitals.DEFAULT,
 					record.stance(), record.personality(), record.spatialMemory(),
-					record.longTermMemory(), record.memoryModules());
+					record.longTermMemory(), record.memoryModules(),
+					record.items(),
+					record.stance() == CompanionStance.STAY ? Optional.of(BlockPos.containing(safePos)) : Optional.empty(),
+					null, null);
 		}
 
-		Optional<CompanionEntity> loaded = findLoadedCompanion(server, playerUuid);
+		Optional<CompanionEntity> loaded = findOrLoadCompanion(server, record);
 		if (loaded.isPresent()) {
 			CompanionEntity companion = loaded.get();
 			ServerLevel targetLevel = player.level();
@@ -291,6 +422,7 @@ public final class WorldCompanionManager extends SavedData {
 				BlockPos recalledBlock = BlockPos.containing(safePos);
 				companion.applyStance(CompanionStance.STAY,
 						new BlockPos3i(recalledBlock.getX(), recalledBlock.getY(), recalledBlock.getZ()));
+				updateStance(playerUuid, CompanionStance.STAY, Optional.of(recalledBlock));
 			}
 			updateLastKnownPosition(playerUuid, GlobalPos.of(targetLevel.dimension(), BlockPos.containing(safePos)));
 			SoulMateNetworking.broadcastProfileSync(companion);
@@ -300,7 +432,10 @@ public final class WorldCompanionManager extends SavedData {
 		return spawnNewGeneration(
 				player, record.generationId() + 1, record.profile(), record.mindState(), record.vitals(),
 				record.stance(), record.personality(), record.spatialMemory(),
-				record.longTermMemory(), record.memoryModules());
+				record.longTermMemory(), record.memoryModules(),
+				record.items(),
+				record.stance() == CompanionStance.STAY ? Optional.of(BlockPos.containing(safePos)) : Optional.empty(),
+				null, null);
 	}
 
 	public void onCompanionDied(CompanionEntity companion, ServerLevel level) {
@@ -313,15 +448,19 @@ public final class WorldCompanionManager extends SavedData {
 			return;
 		}
 		long respawnAt = level.getServer().overworld().getGameTime() + RESPAWN_COOLDOWN_TICKS;
+		Optional<BlockPos> stayAnchorSnap = companion.stance() == CompanionStance.STAY
+				? companion.stayAnchor().map(a -> new BlockPos(a.x(), a.y(), a.z()))
+				: Optional.empty();
 		records.put(ownerUuid, existing
 				.withProfile(companion.profile())
 				.withMindState(companion.mindState().snapshot())
-				.withStance(companion.stance())
+				.withStance(companion.stance(), stayAnchorSnap)
 				.withBrainMemory(
 						companion.brain().personality(),
 						BrainMemoryCodecs.SpatialSnapshot.from(companion.brain().spatialMemory()),
 						companion.brain().longTermMemory().snapshot(),
 						companion.brain().memoryStore().encodeAll(true))
+				.withItems(CompanionItemsSnapshot.capture(companion))
 				.asRespawning(respawnAt));
 		setDirty();
 		scheduleRespawn(ownerUuid, RESPAWN_COOLDOWN_TICKS);
@@ -330,14 +469,14 @@ public final class WorldCompanionManager extends SavedData {
 	public void onPlayerChangedDimension(ServerPlayer player) {
 		UUID playerUuid = player.getUUID();
 		CompanionRecord existing = records.get(playerUuid);
-		if (existing != null && existing.stance() == CompanionStance.STAY) {
+		if (existing != null && (existing.stance() == CompanionStance.STAY || existing.isDismissed())) {
 			return;
 		}
 		ServerTaskScheduler.schedule(5, server -> {
 			ServerPlayer current = server.getPlayerList().getPlayer(playerUuid);
 			if (current != null && !current.isRemoved()) {
 				CompanionRecord latest = records.get(playerUuid);
-				if (latest == null || latest.stance() != CompanionStance.STAY) {
+				if (latest == null || (latest.stance() != CompanionStance.STAY && !latest.isDismissed())) {
 					recallCompanion(current);
 				}
 			}
@@ -376,9 +515,13 @@ public final class WorldCompanionManager extends SavedData {
 			PersonalityProfile personality,
 			BrainMemoryCodecs.SpatialSnapshot spatialMemory,
 			LongTermMemory.Snapshot longTermMemory,
-			Map<String, String> memoryModules) {
-		ServerLevel level = player.level();
-		Vec3 spawnPos = findSafeSpawnPosition(player);
+			Map<String, String> memoryModules,
+			CompanionItemsSnapshot items,
+			Optional<BlockPos> stayAnchor,
+			ServerLevel overrideLevel,
+			Vec3 overridePos) {
+		ServerLevel level = overrideLevel != null ? overrideLevel : player.level();
+		Vec3 spawnPos = overridePos != null ? overridePos : findSafeSpawnPosition(player);
 		CompanionStance resolvedStance = stance != null ? stance : CompanionStance.FOLLOW;
 		PersonalityProfile resolvedPersonality = personality != null ? personality : PersonalityProfile.BALANCED;
 		BrainMemoryCodecs.SpatialSnapshot resolvedSpatial =
@@ -387,6 +530,7 @@ public final class WorldCompanionManager extends SavedData {
 				longTermMemory != null ? longTermMemory : LongTermMemory.Snapshot.EMPTY;
 		Map<String, String> resolvedModules =
 				memoryModules != null ? Map.copyOf(memoryModules) : Map.of();
+		CompanionItemsSnapshot resolvedItems = items != null ? items : CompanionItemsSnapshot.EMPTY;
 
 		CompanionEntity companion = new CompanionEntity(SoulMateEntities.COMPANION, level);
 		companion.bindToOwner(player.getUUID(), generationId);
@@ -397,13 +541,15 @@ public final class WorldCompanionManager extends SavedData {
 		resolvedSpatial.applyTo(companion.brain().spatialMemory());
 		companion.brain().longTermMemory().applySnapshot(resolvedLongTerm);
 		companion.brain().loadMemoryModules(resolvedModules);
+		resolvedItems.applyTo(companion);
 		companion.snapTo(spawnPos.x, spawnPos.y, spawnPos.z, player.getYRot(), 0.0f);
 		BlockPos spawnBlock = BlockPos.containing(spawnPos);
+		Optional<BlockPos> resolvedAnchor = resolvedStance == CompanionStance.STAY
+				? Optional.of(stayAnchor != null && stayAnchor.isPresent() ? stayAnchor.get() : spawnBlock)
+				: Optional.empty();
 		companion.applyStance(
 				resolvedStance,
-				resolvedStance == CompanionStance.STAY
-						? new BlockPos3i(spawnBlock.getX(), spawnBlock.getY(), spawnBlock.getZ())
-						: null);
+				resolvedAnchor.map(a -> new BlockPos3i(a.getX(), a.getY(), a.getZ())).orElse(null));
 
 		CompanionRecord record = new CompanionRecord(
 				player.getUUID(),
@@ -419,7 +565,9 @@ public final class WorldCompanionManager extends SavedData {
 				resolvedPersonality,
 				resolvedSpatial,
 				resolvedLongTerm,
-				resolvedModules);
+				resolvedModules,
+				resolvedItems,
+				resolvedAnchor);
 		records.put(player.getUUID(), record);
 		setDirty();
 
@@ -435,20 +583,53 @@ public final class WorldCompanionManager extends SavedData {
 	private static Vec3 findSafeSpawnPosition(ServerPlayer player) {
 		ServerLevel level = player.level();
 		BlockPos base = player.blockPosition();
-		int[][] offsets = {{2, 0}, {-2, 0}, {0, 2}, {0, -2}, {2, 2}, {-2, -2}, {1, 0}, {0, 1}};
+		int[][] offsets = {
+				{2, 0}, {-2, 0}, {0, 2}, {0, -2}, {2, 2}, {-2, -2}, {1, 0}, {0, 1}, {0, 0},
+				{3, 0}, {-3, 0}, {0, 3}, {0, -3}, {4, 0}, {-4, 0}, {0, 4}, {0, -4},
+				{5, 0}, {-5, 0}, {0, 5}, {0, -5}
+		};
 		for (int[] offset : offsets) {
 			BlockPos candidate = base.offset(offset[0], 0, offset[1]);
-			for (int dy = 1; dy >= -2; dy--) {
+			for (int dy = 2; dy >= -3; dy--) {
 				BlockPos feet = candidate.offset(0, dy, 0);
-				BlockPos head = feet.above();
-				BlockPos floor = feet.below();
-				if (level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
-						&& level.getBlockState(head).getCollisionShape(level, head).isEmpty()
-						&& !level.getBlockState(floor).getCollisionShape(level, floor).isEmpty()) {
+				if (isSafeSpawnCell(level, feet)) {
 					return new Vec3(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5);
 				}
 			}
 		}
 		return player.position();
+	}
+
+	private static boolean isSafeSpawnCell(ServerLevel level, BlockPos feet) {
+		if (feet.getY() <= level.getMinY() + 1 || feet.getY() >= level.getMaxY() - 2 || !level.isLoaded(feet)) {
+			return false;
+		}
+		BlockPos head = feet.above();
+		BlockPos floor = feet.below();
+		BlockState feetState = level.getBlockState(feet);
+		BlockState headState = level.getBlockState(head);
+		BlockState floorState = level.getBlockState(floor);
+		if (!feetState.getFluidState().isEmpty()
+				|| !headState.getFluidState().isEmpty()
+				|| !floorState.getFluidState().isEmpty()) {
+			return false;
+		}
+		if (!feetState.getCollisionShape(level, feet).isEmpty()
+				|| !headState.getCollisionShape(level, head).isEmpty()
+				|| floorState.getCollisionShape(level, floor).isEmpty()) {
+			return false;
+		}
+		return !isSpawnHazard(feetState) && !isSpawnHazard(headState) && !isSpawnHazard(floorState);
+	}
+
+	private static boolean isSpawnHazard(BlockState state) {
+		Block block = state.getBlock();
+		return block instanceof FireBlock
+				|| block instanceof CampfireBlock
+				|| block instanceof MagmaBlock
+				|| block instanceof CactusBlock
+				|| block instanceof SweetBerryBushBlock
+				|| block instanceof PowderSnowBlock
+				|| state.is(Blocks.WITHER_ROSE);
 	}
 }

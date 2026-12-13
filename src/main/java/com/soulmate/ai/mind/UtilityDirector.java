@@ -38,7 +38,9 @@ public final class UtilityDirector {
 	private long activeStartedTick = -1L;
 	private int activeMinCommitTicks = 0;
 	private int activeCooldownTicks = 0;
+	private List<ScoredCandidate> lastSnapshot = List.of();
 	private String lastDebugSummary = "idle";
+	private boolean debugSummaryDirty = false;
 
 	public UtilityDirector(List<UtilityImpulse> impulses) {
 		this.impulses = List.copyOf(Objects.requireNonNull(impulses, "impulses"));
@@ -119,7 +121,8 @@ public final class UtilityDirector {
 			}
 		}
 
-		updateDebugSummary(snapshot);
+		this.lastSnapshot = snapshot;
+		this.debugSummaryDirty = true;
 
 		if (activeNode == null) {
 			return BtStatus.FAILURE;
@@ -141,6 +144,10 @@ public final class UtilityDirector {
 	}
 
 	public String debugSummary() {
+		if (debugSummaryDirty) {
+			updateDebugSummary(lastSnapshot);
+			debugSummaryDirty = false;
+		}
 		return lastDebugSummary;
 	}
 

@@ -90,6 +90,7 @@ public final class SoulMateClientNetworking {
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			SYNCED_PROFILES.clear();
 			AsyncSkinManager.clearSessionCache();
+			CustomVoiceAudioPlayer.stopAll();
 		});
 	}
 }

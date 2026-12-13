@@ -25,6 +25,7 @@
   "screen.soulmate.onboarding.skin_preset": "Preset: %s",
   "screen.soulmate.onboarding.skin_input": "Skin path (.png) or Minecraft username",
   "screen.soulmate.onboarding.save": "Save & Continue",
+  "screen.soulmate.onboarding.dismiss": "Not Now",
   "subtitles.soulmate.voice.greeting": "Companion greets you",
   "subtitles.soulmate.voice.agree": "Companion agrees",
   "subtitles.soulmate.voice.task_done": "Companion finished a task",
@@ -52,5 +53,19 @@
   "screen.soulmate.menu.status_line": "Status: %s  |  Bag: %s  |  Food: %s/20",
   "stance.soulmate.follow": "Follow",
   "stance.soulmate.stay": "Stay",
-  "stance.soulmate.assist": "Assist"
+  "stance.soulmate.assist": "Assist",
+  "screen.soulmate.bag.title": "%s — Bag (1=Hand)",
+  "message.soulmate.invalid_skin": "[SoulMate] Invalid skin: %s",
+  "command.soulmate.player_only": "This command must be run by a player.",
+  "command.soulmate.no_record": "[SoulMate] No companion record found for you yet.",
+  "command.soulmate.recalled": "[SoulMate] Recalled companion %s (gen %s) to your position.",
+  "command.soulmate.respawning": "[SoulMate] Companion is respawning, please wait.",
+  "command.soulmate.dismissed": "[SoulMate] Companion dismissed (items and profile saved). Use /companion summon to bring them back.",
+  "command.soulmate.already_dismissed": "[SoulMate] Companion is already dismissed.",
+  "command.soulmate.summoned": "[SoulMate] Summoned companion %s.",
+  "command.soulmate.pathdebug": "[SoulMate] A* path debug particles: %s",
+  "command.soulmate.invalid_task_id": "[SoulMate] Invalid task ID: %s",
+  "command.soulmate.unknown_task": "[SoulMate] Unknown task: %s",
+  "command.soulmate.invalid_request_id": "[SoulMate] Invalid request ID: %s",
+  "command.soulmate.unknown_request": "[SoulMate] Unknown request: %s"
 }

@@ -25,6 +25,7 @@
   "screen.soulmate.onboarding.skin_preset": "Пресет: %s",
   "screen.soulmate.onboarding.skin_input": "Путь к .png или ник игрока",
   "screen.soulmate.onboarding.save": "Сохранить",
+  "screen.soulmate.onboarding.dismiss": "Не сейчас",
   "subtitles.soulmate.voice.greeting": "Друг приветствует вас",
   "subtitles.soulmate.voice.agree": "Друг соглашается",
   "subtitles.soulmate.voice.task_done": "Друг выполнил задачу",
@@ -52,5 +53,19 @@
   "screen.soulmate.menu.status_line": "Статус: %s  |  Рюкзак: %s  |  Сытость: %s/20",
   "stance.soulmate.follow": "Рядом",
   "stance.soulmate.stay": "Жди здесь",
-  "stance.soulmate.assist": "Свободный"
+  "stance.soulmate.assist": "Свободный",
+  "screen.soulmate.bag.title": "%s — Рюкзак (1=Рука)",
+  "message.soulmate.invalid_skin": "[SoulMate] Некорректный скин: %s",
+  "command.soulmate.player_only": "Эту команду может выполнить только игрок.",
+  "command.soulmate.no_record": "[SoulMate] У вас пока нет записи компаньона.",
+  "command.soulmate.recalled": "[SoulMate] Компаньон %s (поколение %s) призван к вам.",
+  "command.soulmate.respawning": "[SoulMate] Компаньон возрождается, подождите немного.",
+  "command.soulmate.dismissed": "[SoulMate] Компаньон скрыт (вещи и профиль сохранены). Вернуть: /companion summon.",
+  "command.soulmate.already_dismissed": "[SoulMate] Компаньон уже скрыт.",
+  "command.soulmate.summoned": "[SoulMate] Компаньон %s возвращён.",
+  "command.soulmate.pathdebug": "[SoulMate] Отладочные частицы A*: %s",
+  "command.soulmate.invalid_task_id": "[SoulMate] Некорректный ID приказа: %s",
+  "command.soulmate.unknown_task": "[SoulMate] Неизвестный приказ: %s",
+  "command.soulmate.invalid_request_id": "[SoulMate] Некорректный ID запроса: %s",
+  "command.soulmate.unknown_request": "[SoulMate] Неизвестный запрос: %s"
 }

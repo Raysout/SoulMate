@@ -14,6 +14,7 @@ import com.soulmate.core.audio.CustomVoicePackLoader;
 import com.soulmate.core.audio.SoulMateSounds;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.skin.SkinValidator;
+import com.soulmate.network.DismissCompanionC2SPayload;
 import com.soulmate.network.SaveProfileC2SPayload;
 import com.soulmate.network.SoulMateNetworking;
 import com.soulmate.network.UploadSkinC2SPayload;
@@ -142,7 +143,7 @@ public final class OnboardingScreen extends Screen {
 		addRenderableWidget(Button.builder(Component.translatable("screen.soulmate.onboarding.voice_test"), btn -> testVoice())
 				.bounds(left + 142, y, 42, 20)
 				.build());
-		addRenderableWidget(Button.builder(Component.literal("Reload"), btn -> reloadCustomVoices())
+		addRenderableWidget(Button.builder(Component.translatable("screen.soulmate.onboarding.voice_reload"), btn -> reloadCustomVoices())
 				.bounds(left + 188, y, 52, 20)
 				.build());
 		y += 24;
@@ -167,10 +168,20 @@ public final class OnboardingScreen extends Screen {
 		y += 30;
 
 		addRenderableWidget(Button.builder(Component.translatable("screen.soulmate.onboarding.save"), btn -> saveAndClose())
-				.bounds(left, y, panelW, 22)
+				.bounds(left, y, 152, 22)
+				.build());
+		addRenderableWidget(Button.builder(Component.translatable("screen.soulmate.onboarding.dismiss"), btn -> dismissAndClose())
+				.bounds(left + 156, y, 84, 22)
 				.build());
 
 		setInitialFocus(this.nameBox);
+	}
+
+	private void dismissAndClose() {
+		if (ClientPlayNetworking.canSend(DismissCompanionC2SPayload.TYPE)) {
+			ClientPlayNetworking.send(new DismissCompanionC2SPayload(SoulMateNetworking.PROTOCOL_VERSION));
+		}
+		this.onClose();
 	}
 
 	private void cycleGender() {

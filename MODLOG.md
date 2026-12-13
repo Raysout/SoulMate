@@ -571,3 +571,14 @@
 - **Фаза 4 (Верификация в живом MC 26.3):**
   - **JUnit 5:** **82 теста** — **`BUILD SUCCESSFUL`**.
   - **Реальный клиент (`.\gradlew.bat build runClientGameTest --no-daemon`):** **`BUILD SUCCESSFUL` за `2m 41s`** (0 ошибок мода) — подтверждены автоэкипировка щита (`shield=true`), Mini-GOAP подбор `IRON_PICKAXE` из сундука базы и добыча `minecraft:iron_ore`, чистый выход из реки, регрессия всех этапов 1–4 + Brain v2/v2.1 и персистентность после перезахода в мир (`trust=36.5`, `food=18/20`, `stance=ASSIST`, `shield=true`, `count=1`).
+
+
+---
+
+## 2026-12-13 — Полный аудит и исправление багов (Фазы 0–4: P0–P3)
+
+- **Методология:** Architect (`pro`) + Coder (`Neon`) по скиллу `architect-coder` на базе аудитов из `audit, docs, issues/`.
+- **Фаза 1 (P0):** `CompanionItemsSnapshot` + `stayAnchor` в `CompanionRecord` (сохранность рюкзака и 6 слотов экипировки при смерти/выгрузке/`STAY`, анти-дюп); fail-safe `MemoryStore` + версионирование схем + reentrancy-очередь; защита `SkinValidator` от PNG-бомбы через `ImageReader`; `WorldPermissionService` (`GameRules.MOB_GRIEFING`, spawn protection, `mayInteract`, `PlayerBlockBreakEvents.BEFORE`, защита контейнеров/чужого дропа/воронок), теги `#soulmate:path_breakable` (включая `minecraft:grass_block` — в MC 26.3 не входит в `#minecraft:dirt`!) и `#soulmate:mine_denylist`, `allowTerrainModification = false` по умолчанию.
+- **Фаза 2 (P1):** `PacketRateLimiter` на всех C2S (`PROTOCOL_VERSION = 3`), асинхронный `ServerSkinStorage` с дисковыми квотами и рассылкой `PlayerLookup.tracking`; ограничения дистанции/измерения для сумки, соблюдение `respawnAtGameTime` в `recallCompanion`, OP-права `Permissions.COMMANDS_GAMEMASTER` (с null-safe `getServer()` для `ClientboundCommandsPacket`); `/companion dismiss|summon` + кнопка отказа в `OnboardingScreen`; фиксы утечек OpenAL (`CustomVoiceAudioPlayer`) и `AsyncSkinManager`; `GlobalPathingBudget` + лимиты сканеров ≤ 256 проверок; клиентский `mobInteract` (`SynchedEntityData` `ownerUuid`), защита от friendly-fire владельца, безопасный спавн.
+- **Фаза 3 (P2):** вытеснение вех в `LongTermMemory`, дедупликация в окне и защита важных событий в `EpisodicMemory`, дрейф `mood`, учёт `placedBlocks` в `AStarPathfinder`, `freeze()` реестров, `AutoCloseable`-отписка в `SoulMateEvents`, выделение `WorldChestToolService`, фикс папок голосов с пробелами/регистром, `Locale.ROOT`, `BehaviorTreeRunner.wakeUp()`, ленивый `UtilityDirector.debugSummary()`.
+- **Фаза 4 (P3):** полная i18n команд/сумки/экранов (`en_us`/`ru_ru`), Tab-Complete для `/companion task` и `/companion ask`, `LocalizationParityTest`, `.github/workflows/build.yml` (JDK 25), синхронизация `STATUS.md` и `MODLOG.md`.

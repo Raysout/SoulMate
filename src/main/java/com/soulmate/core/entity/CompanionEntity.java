@@ -17,6 +17,7 @@ import com.soulmate.api.request.RequestInstance;
 import com.soulmate.api.request.RequestResult;
 import com.soulmate.api.task.CompanionTaskDefinition;
 import com.soulmate.api.task.TaskInstance;
+import com.soulmate.config.SoulMateConfig;
 import com.soulmate.core.audio.CompanionVoiceService;
 import com.soulmate.core.brain.CompanionBrain;
 import com.soulmate.core.brain.GazeController;
@@ -41,13 +42,16 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.Pose;
@@ -56,6 +60,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.control.LookControl;
 import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.ValueInput;
@@ -86,6 +91,8 @@ public final class CompanionEntity extends PathfinderMob {
 	private static final int POSITION_SYNC_INTERVAL_TICKS = 40;
 	private static final EntityDataAccessor<Integer> DATA_EXPRESSION_PACKED =
 			SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.INT);
+	private static final EntityDataAccessor<String> DATA_OWNER_UUID =
+			SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.STRING);
 	private static final EntityDimensions SWIMMING_DIMENSIONS =
 			EntityDimensions.scalable(0.6f, 0.6f).withEyeHeight(0.4f);
 
@@ -108,6 +115,10 @@ public final class CompanionEntity extends PathfinderMob {
 		super(entityType, level);
 		this.setPersistenceRequired();
 		this.getNavigation().setCanFloat(true);
+		// Prevent vanilla death equipment drops since all 6 equipment slots + 26 bag slots persist in CompanionRecord
+		for (EquipmentSlot slot : EquipmentSlot.values()) {
+			this.setDropChance(slot, 0.0f);
+		}
 		// Calm, natural turn rate (32 deg/tick on ground; capped to 8 deg/tick mid-air so jumps never spin)
 		this.moveControl = new MoveControl<>(this) {
 			@Override
@@ -143,6 +154,7 @@ public final class CompanionEntity extends PathfinderMob {
 	protected void defineSynchedData(SynchedEntityData.Builder builder) {
 		super.defineSynchedData(builder);
 		builder.define(DATA_EXPRESSION_PACKED, ExpressionState.DEFAULT.pack());
+		builder.define(DATA_OWNER_UUID, "");
 	}
 
 	@Override
@@ -153,6 +165,18 @@ public final class CompanionEntity extends PathfinderMob {
 	public void bindToOwner(UUID ownerUuid, int generationId) {
 		this.ownerUuid = ownerUuid;
 		this.generationId = generationId;
+		this.entityData.set(DATA_OWNER_UUID, ownerUuid != null ? ownerUuid.toString() : "");
+	}
+
+	public boolean isOwnedBy(Player player) {
+		if (player == null) {
+			return false;
+		}
+		if (ownerUuid != null) {
+			return ownerUuid.equals(player.getUUID());
+		}
+		String synced = this.entityData.get(DATA_OWNER_UUID);
+		return synced != null && !synced.isEmpty() && synced.equals(player.getUUID().toString());
 	}
 
 	public UUID ownerUuid() { return ownerUuid; }
@@ -182,12 +206,21 @@ public final class CompanionEntity extends PathfinderMob {
 				: null;
 		applyStance(next, anchor);
 		if (level() instanceof ServerLevel serverLevel) {
-			WorldCompanionManager.get(serverLevel.getServer()).updateStance(ownerUuid, next);
+			Optional<BlockPos> savedAnchor = anchor != null
+					? Optional.of(new BlockPos(anchor.x(), anchor.y(), anchor.z()))
+					: Optional.empty();
+			WorldCompanionManager.get(serverLevel.getServer()).updateStance(ownerUuid, next, savedAnchor);
 		}
 		CompanionVoiceService.play(this, VoiceEvent.AGREE);
 		view.social().notifyOwnerLocalized("message.soulmate.stance_changed", Component.translatable(next.translationKey()));
 		return true;
 	}
+	public void syncStateToManagerNow() {
+		if (level() instanceof ServerLevel serverLevel && ownerUuid != null && !isDeadOrDying()) {
+			WorldCompanionManager.get(serverLevel.getServer()).syncRuntimeState(this, serverLevel);
+		}
+	}
+
 	public TaskQueueComponent taskQueue() { return taskQueue; }
 	public RequestQueueComponent requestQueue() { return requestQueue; }
 	public CompanionBrain brain() { return brain; }
@@ -278,9 +311,12 @@ public final class CompanionEntity extends PathfinderMob {
 		if (ownerUuid == null || !ownerUuid.equals(requester.getUUID())) {
 			return false;
 		}
+		if (requester.level() != this.level() || requester.distanceToSqr(this) > 10.0 * 10.0) {
+			return false;
+		}
 		requester.openMenu(new SimpleMenuProvider(
 				(syncId, playerInv, p) -> ChestMenu.threeRows(syncId, playerInv, new CompanionInventoryContainer(this)),
-				Component.literal(profile.name() + " — Bag (1=Hand)")));
+				Component.translatable("screen.soulmate.bag.title", profile.name())));
 		return true;
 	}
 
@@ -317,14 +353,13 @@ public final class CompanionEntity extends PathfinderMob {
 
 	@Override
 	protected InteractionResult mobInteract(Player player, InteractionHand hand) {
-		if (hand != InteractionHand.MAIN_HAND) {
+		if (hand != InteractionHand.MAIN_HAND || !isOwnedBy(player)) {
 			return InteractionResult.PASS;
 		}
-		if (player instanceof ServerPlayer serverPlayer && ownerUuid != null && ownerUuid.equals(serverPlayer.getUUID())) {
+		if (player instanceof ServerPlayer serverPlayer) {
 			SoulMateNetworking.sendOpenMenu(serverPlayer, this);
-			return InteractionResult.SUCCESS;
 		}
-		return InteractionResult.PASS;
+		return InteractionResult.SUCCESS;
 	}
 
 	@Override
@@ -387,9 +422,21 @@ public final class CompanionEntity extends PathfinderMob {
 
 	@Override
 	public boolean hurtServer(ServerLevel level, DamageSource damageSource, float amount) {
+		if (!SoulMateConfig.current().ownerFriendlyFire()
+				&& ownerUuid != null
+				&& !damageSource.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+			Entity attacker = damageSource.getEntity();
+			if (attacker == null && damageSource.getDirectEntity() instanceof Projectile projectile) {
+				attacker = projectile.getOwner();
+			}
+			if (attacker != null && ownerUuid.equals(attacker.getUUID())) {
+				return false;
+			}
+		}
 		boolean hurt = super.hurtServer(level, damageSource, amount);
 		if (hurt && isAlive()) {
 			long now = level.getGameTime();
+			brain.btRunner().wakeUp();
 			mindState.adjustMood(-0.05f);
 			brain.memory().record(MemoryEvent.of(MemoryEventType.COMPANION_HURT, damageSource.getMsgId(), now, 6));
 			if (amount >= 6.0f || getHealth() <= 6.0f) {
@@ -464,6 +511,7 @@ public final class CompanionEntity extends PathfinderMob {
 	protected void readAdditionalSaveData(ValueInput input) {
 		super.readAdditionalSaveData(input);
 		this.ownerUuid = input.read(KEY_OWNER_UUID, UUIDUtil.STRING_CODEC).orElse(null);
+		this.entityData.set(DATA_OWNER_UUID, this.ownerUuid != null ? this.ownerUuid.toString() : "");
 		this.generationId = input.getIntOr(KEY_GENERATION_ID, 1);
 		input.read(KEY_PROFILE, ProfileComponent.CODEC).ifPresent(this::applyProfile);
 		input.read(KEY_INVENTORY, InventoryComponent.LIST_CODEC).ifPresent(inventory::loadFromList);

@@ -48,6 +48,9 @@ public final class WorldBaseAndVehicleService {
 	 * Strictly preserves weapons, tools, armor, shields, bows/arrows, torches, and self-care food/scaffold reserves.
 	 */
 	public static int depositSurplusToChest(CompanionEntity entity, ServerLevel level, BlockPos chestPos) {
+		if (!WorldPermissionService.canAccessContainer(entity, level, chestPos)) {
+			return 0;
+		}
 		if (entity.distanceToSqr(chestPos.getX() + 0.5, chestPos.getY() + 0.5, chestPos.getZ() + 0.5) > CHEST_REACH_SQ) {
 			return 0;
 		}
@@ -108,6 +111,9 @@ public final class WorldBaseAndVehicleService {
 	 */
 	public static Set<ChestCategory> inspectAndRememberChest(
 			CompanionEntity entity, ServerLevel level, BlockPos chestPos) {
+		if (!WorldPermissionService.canAccessContainer(entity, level, chestPos)) {
+			return Set.of();
+		}
 		if (!level.isLoaded(chestPos) || !(level.getBlockEntity(chestPos) instanceof Container container)) {
 			return Set.of();
 		}
@@ -213,21 +219,28 @@ public final class WorldBaseAndVehicleService {
 		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 		BlockPos best = null;
 		int bestDistSq = Integer.MAX_VALUE;
-		for (int dy = -2; dy <= 2; dy++) {
-			for (int dx = -radius; dx <= radius; dx++) {
-				for (int dz = -radius; dz <= radius; dz++) {
-					int dSq = dx * dx + dy * dy + dz * dz;
-					if (dSq >= bestDistSq) {
-						continue;
-					}
-					cursor.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
-					if (!level.isLoaded(cursor)) {
-						continue;
-					}
-					BlockPos head = resolveFreeBedHead(level, cursor);
-					if (head != null) {
-						bestDistSq = dSq;
-						best = head.immutable();
+		int checks = 0;
+		for (int ring = 1; ring <= radius && checks < 256; ring++) {
+			for (int dy = -2; dy <= 2 && checks < 256; dy++) {
+				for (int dx = -ring; dx <= ring && checks < 256; dx++) {
+					for (int dz = -ring; dz <= ring && checks < 256; dz++) {
+						if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) {
+							continue;
+						}
+						int dSq = dx * dx + dy * dy + dz * dz;
+						if (dSq >= bestDistSq) {
+							continue;
+						}
+						checks++;
+						cursor.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
+						if (!level.isLoaded(cursor)) {
+							continue;
+						}
+						BlockPos head = resolveFreeBedHead(level, cursor);
+						if (head != null) {
+							bestDistSq = dSq;
+							best = head.immutable();
+						}
 					}
 				}
 			}

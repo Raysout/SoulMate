@@ -205,26 +205,33 @@ public final class AStarPathfinder {
 		private void relaxCurrentNeighbor(MoveStep step, double moveCost) {
 			Node current = this.activeCurrent;
 			long neighborKey = packPos(step.x(), step.y(), step.z());
+			int nextPlaced = current.placedBlocks
+					+ (step.kind() == MoveStep.Kind.PLACE_BRIDGE || step.kind() == MoveStep.Kind.PILLAR_UP ? 1 : 0);
+			Node existing = allNodes.get(neighborKey);
+			boolean strictlyFewerBlocks = caps.availablePlaceBlocks() > 0
+					&& existing != null
+					&& nextPlaced < existing.placedBlocks;
 			if (closedSet.contains(neighborKey)) {
-				return;
+				if (!strictlyFewerBlocks) {
+					return;
+				}
+				closedSet.remove(neighborKey);
 			}
 			double extraPenalty = terrain.extraPenaltyAt(step.x(), step.y(), step.z());
 			double tentativeG = current.g + moveCost + (extraPenalty > 0.0 ? extraPenalty : 0.0);
-			Node existing = allNodes.get(neighborKey);
-			if (existing != null && tentativeG >= existing.g) {
+			if (existing != null && tentativeG >= existing.g && !strictlyFewerBlocks) {
 				return;
 			}
 			double f = tentativeG + heuristic(step.x(), step.y(), step.z(), goal) * HEURISTIC_WEIGHT;
-			int nextPlaced = current.placedBlocks
-					+ (step.kind() == MoveStep.Kind.PLACE_BRIDGE || step.kind() == MoveStep.Kind.PILLAR_UP ? 1 : 0);
 			if (existing != null) {
+				double oldF = existing.f;
 				existing.parent = current;
 				existing.incomingStep = step;
 				existing.g = tentativeG;
 				existing.f = f;
 				existing.placedBlocks = nextPlaced;
 				if (existing.heapIndex >= 0) {
-					openHeap.decreaseKey(existing);
+					openHeap.updateKey(existing, oldF);
 				} else {
 					openHeap.push(existing);
 				}
@@ -315,6 +322,14 @@ public final class AStarPathfinder {
 
 		void decreaseKey(Node node) {
 			siftUp(node.heapIndex);
+		}
+
+		void updateKey(Node node, double oldF) {
+			if (node.f < oldF) {
+				siftUp(node.heapIndex);
+			} else if (node.f > oldF) {
+				siftDown(node.heapIndex);
+			}
 		}
 
 		Node poll() {

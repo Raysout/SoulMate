@@ -1,9 +1,11 @@
 package com.soulmate.api.mind;
 
+import com.google.gson.JsonElement;
 import com.mojang.serialization.Codec;
 import net.minecraft.resources.Identifier;
 
 import java.util.Objects;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
 /**
@@ -21,11 +23,30 @@ public record MemoryModuleType<T extends MemoryModule>(
 		Supplier<T> factory,
 		Codec<T> codec,
 		boolean persistAcrossRespawn,
-		boolean eagerLoad) {
+		boolean eagerLoad,
+		int schemaVersion,
+		BiFunction<Integer, JsonElement, JsonElement> migrator) {
 
 	public MemoryModuleType {
 		Objects.requireNonNull(id, "id");
 		Objects.requireNonNull(factory, "factory");
+		if (schemaVersion < 0) {
+			throw new IllegalArgumentException("schemaVersion must be >= 0");
+		}
+	}
+
+	public MemoryModuleType(
+			Identifier id,
+			Supplier<T> factory,
+			Codec<T> codec,
+			boolean persistAcrossRespawn,
+			boolean eagerLoad) {
+		this(id, factory, codec, persistAcrossRespawn, eagerLoad, 0, null);
+	}
+
+	public MemoryModuleType<T> withSchemaVersion(
+			int version, BiFunction<Integer, JsonElement, JsonElement> schemaMigrator) {
+		return new MemoryModuleType<>(id, factory, codec, persistAcrossRespawn, eagerLoad, version, schemaMigrator);
 	}
 
 	/**

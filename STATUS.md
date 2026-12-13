@@ -1,7 +1,7 @@
 # STATUS — Текущий статус разработки SoulMate
 
-**Последнее обновление:** 2026-12-07  
-**Текущий этап:** Этап 4 + **Мозг v2.2** полностью завершены и проверены → готов переход на **Этап 5 (Ветка навыков)** или дальнейшее развитие ядра
+**Последнее обновление:** 2026-12-13  
+**Текущий этап:** Этап 4 + **Мозг v2.5 / Аудит и харденинг (Фазы 0–4: P0–P3)** завершены и проверены → готов переход на **Этап 5 (Ветка навыков)**
 
 ---
 
@@ -13,15 +13,19 @@
 | **1** | Ядро BT + Thin Entity + Персистентность | **Завершён** | Да (`runClientGameTest` + JUnit 5) |
 | **2** | Онбординг, Профиль, Пол, Свои голоса, Скины, FGM 5.0.0+ | **Завершён** | Да (`runClientGameTest` + скриншоты + реальный FGM JAR) |
 | **3** | Система приказов (`CompanionTaskRegistry`) + 3 действия | **Завершён** | Да (`runClientGameTest` + скриншот UI) |
-| **4** | Функция «Попросить» + Ядровый 3D A* + Плавание + **Мозг v2 / v2.1 / v2.2** | **Завершён** | Да (`runClientGameTest` `2m 41s` + **82 JUnit 5**) |
+| **4** | Функция «Попросить» + Ядровый 3D A* + Плавание + **Мозг v2 / v2.1 / v2.2 / v2.5 + Харденинг (P0–P3)** | **Завершён** | Да (`runClientGameTest` + **106 JUnit 5**) |
 | **5** | Ветка навыков (`SkillRegistry`, data-driven) | Не начат | — |
 | **6** | Чат + легковесный ИИ + `IntentBridge` | Не начат | — |
 | **7** | Встроенный движок плавных анимаций (Clean-Room), оптимизация, финализация | Запланирован | Записано в `ROADMAP.md` |
 
 ---
 
-## Что реально проверено на Этапе 4 + Мозге v2 / v2.1 / v2.2
-- **JUnit 5 (`.\gradlew.bat build`):** **82 теста** (`AStarPathfinderTest`, `CognitiveBrainTest`, `BehaviorTreeEngineTest`, `Stage2AppearanceTest`, `Stage3OrdersTest`, `Stage4RequestsTest`, `SoulMateSmokeTest`), 0 ошибок.
+## Что реально проверено на Этапе 4 + Мозге v2–v2.5 + Харденинге (2026-12-13)
+- **JUnit 5 (`.\gradlew.bat build`):** **106 тестов** (14 наборов, включая `MemoryStoreTest`, `Phase2SecurityAndBudgetTest`, `Phase3MemoryAndPathingTest`, `LocalizationParityTest`), 0 ошибок.
+- **Аудит и исправление багов (Фазы 0–4, P0–P3):**
+  - **P0 (данные, безопасность, анти-грифинг):** `CompanionItemsSnapshot` + `stayAnchor` в `CompanionRecord` (сохранность рюкзака и 6 слотов экипировки при смерти/выгрузке/`STAY`/перезаходе, анти-дюп), fail-safe сохранение сырых данных и версионирование `MemoryStore`, защита `SkinValidator` от PNG-бомбы через `ImageReader`, `WorldPermissionService` (`GameRules.MOB_GRIEFING`, spawn protection, `mayInteract`, `PlayerBlockBreakEvents.BEFORE`, защита контейнеров/чужого дропа/воронок), теги `#soulmate:path_breakable` и `#soulmate:mine_denylist`, `allowTerrainModification = false` по умолчанию.
+  - **P1 (мультиплеер, утечки, перф, геймплей):** `PacketRateLimiter` на всех C2S (`PROTOCOL_VERSION = 3`), асинхронный `ServerSkinStorage` с дисковыми квотами и рассылкой только `PlayerLookup.tracking`, `/companion dismiss|summon` + кнопка отказа в `OnboardingScreen`, исправления OpenAL (`CustomVoiceAudioPlayer`) и `AsyncSkinManager`, `GlobalPathingBudget` (2.5 мс/тик на весь сервер) + лимиты сканеров ≤ 256 проверок, клиентский `mobInteract` (`SynchedEntityData` `ownerUuid`), защита от friendly-fire владельца, безопасный спавн.
+  - **P2–P3 (память, A*, архитектура, i18n, CI):** вытеснение вех в `LongTermMemory`, защита важных событий в `EpisodicMemory`, дрейф `mood`, учёт `placedBlocks` в 3D A*, `freeze()` реестров, `AutoCloseable`-отписка в `SoulMateEvents`, выделение `WorldChestToolService`, фикс папок голосов с пробелами/регистром, `BehaviorTreeRunner.wakeUp()`, ленивая сборка `UtilityDirector.debugSummary()`, Tab-Complete команд, полная локализация `en_us`/`ru_ru` с тестом паритета и GitHub Actions CI.
 - **Мозг v2.2 (Алгоритм, тактика и планирование) в живом клиенте Minecraft 26.3 (`.\gradlew.bat runClientGameTest`, `2m 41s`):**
   - 3D A*: `DynamicPathPenalties` (Failure Heatmap при застреваниях + Threat-Weighted A* вокруг криперов), `Best-Partial-Path` (`PARTIAL` на дальних маршрутах `startH >= 18`), безопасный прыжок в глубокую воду с 4–10 блоков, исправлен скрытый баг `VerticalParkourRule` (выход из воды на берег теперь всегда идёт через `SWIM` и `CompanionSwimController`).
   - Тактика: `PersonalSpaceSolver` («вежливый» фланг вне прицела владельца при свободном следовании + расширение `YieldToBuilderReflex` на лук/арбалет/копание), `ThreatEvaluator` (ранжирование угроз + боковой стрейф против стрелков), автоэкипировка и поднятие щита (`OFFHAND`).

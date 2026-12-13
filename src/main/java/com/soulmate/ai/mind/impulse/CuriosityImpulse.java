@@ -15,6 +15,8 @@ import com.soulmate.api.mind.WorldSituation;
 import com.soulmate.api.pathing.PathStepStatus;
 import net.minecraft.resources.Identifier;
 
+import java.util.Locale;
+
 /**
  * Calm exploration impulse: during quiet moments near base, briefly walks over to inspect an interesting
  * nearby block (campfire, workstation, chest, bed, or flower) using Look-Before-Act, then goes on a long cooldown.
@@ -46,7 +48,8 @@ public final class CuriosityImpulse implements UtilityImpulse {
 			return ImpulseScore.NONE;
 		}
 		// Gently beats AmbientIdle (0.20) with a generous 20s cooldown so the companion feels alive without pacing
-		return ImpulseScore.of(0.42, 24, 400, "inspect_" + situation.nearbyPoi().get().kind().name().toLowerCase());
+		return ImpulseScore.of(0.42, 24, 400,
+				"inspect_" + situation.nearbyPoi().get().kind().name().toLowerCase(Locale.ROOT));
 	}
 
 	@Override

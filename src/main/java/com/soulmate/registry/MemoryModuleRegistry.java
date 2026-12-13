@@ -4,6 +4,7 @@ import com.soulmate.api.mind.MemoryModuleType;
 import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,10 +12,10 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Registry of pluggable {@link MemoryModuleType} definitions (both SoulMate built-ins and third-party addons).
+ * Thread-safe registry of pluggable {@link MemoryModuleType} definitions (both SoulMate built-ins and third-party addons).
  */
 public final class MemoryModuleRegistry {
-	private final Map<Identifier, MemoryModuleType<?>> entries = new LinkedHashMap<>();
+	private final Map<Identifier, MemoryModuleType<?>> entries = Collections.synchronizedMap(new LinkedHashMap<>());
 
 	public void register(MemoryModuleType<?> moduleType) {
 		Objects.requireNonNull(moduleType, "moduleType");
@@ -27,14 +28,18 @@ public final class MemoryModuleRegistry {
 	}
 
 	public List<MemoryModuleType<?>> all() {
-		return new ArrayList<>(entries.values());
+		synchronized (entries) {
+			return new ArrayList<>(entries.values());
+		}
 	}
 
 	public List<MemoryModuleType<?>> eagerTypes() {
 		List<MemoryModuleType<?>> result = new ArrayList<>();
-		for (MemoryModuleType<?> type : entries.values()) {
-			if (type.eagerLoad()) {
-				result.add(type);
+		synchronized (entries) {
+			for (MemoryModuleType<?> type : entries.values()) {
+				if (type.eagerLoad()) {
+					result.add(type);
+				}
 			}
 		}
 		return result;

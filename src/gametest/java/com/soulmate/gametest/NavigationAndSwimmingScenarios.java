@@ -1,6 +1,7 @@
 package com.soulmate.gametest;
 
 import com.soulmate.SoulMateMod;
+import com.soulmate.config.SoulMateConfig;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.state.WorldCompanionManager;
 import com.soulmate.core.world.ReflexPerceptionService;
@@ -45,6 +46,9 @@ final class NavigationAndSwimmingScenarios {
 	}
 
 	static void run(ClientGameTestContext context, TestSingleplayerContext singleplayer) {
+		SoulMateConfig previousConfig = SoulMateConfig.current();
+		SoulMateConfig.setForTesting(previousConfig.withAllowTerrainModification(true));
+		try {
 			// === CORE A* OBSTACLE COURSE 1: Fence enclosure with closed OAK_FENCE_GATE (must open, pass, close behind!) ===
 			BlockPos gatePos = singleplayer.getServer().computeOnServer(server -> {
 				ServerPlayer player = firstPlayer(server);
@@ -761,5 +765,8 @@ final class NavigationAndSwimmingScenarios {
 						companion.getBlockX(), companion.getBlockY(),
 						companion.getHealth(), companion.getMaxHealth(), companion.getAirSupply());
 			});
+		} finally {
+			SoulMateConfig.setForTesting(previousConfig);
+		}
 	}
 }

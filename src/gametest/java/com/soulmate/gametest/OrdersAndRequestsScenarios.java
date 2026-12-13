@@ -351,6 +351,10 @@ final class OrdersAndRequestsScenarios {
 			singleplayer.getServer().runOnServer(server -> {
 				ServerPlayer player = firstPlayer(server);
 				ServerLevel level = player.level();
+				CompanionEntity companion = WorldCompanionManager.get(server)
+						.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				// Position companion opposite the drop so passive pickup doesn't vacuum the beef before the C2S packet arrives
+				companion.teleportTo(player.getX() + 2.5, player.getY(), player.getZ() - 2.0);
 				BlockPos dropPos = player.blockPosition().offset(-2, 0, 2);
 				level.addFreshEntity(new ItemEntity(
 						level, dropPos.getX() + 0.5, dropPos.getY() + 0.3, dropPos.getZ() + 0.5,

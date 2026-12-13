@@ -38,4 +38,20 @@ public final class MindStateComponent {
 	public void adjustEnergy(float delta) {
 		this.state = this.state.withEnergyDelta(delta);
 	}
+
+	/**
+	 * Gently drifts mood back toward {@link MindState#DEFAULT}'s baseline (0.15f) over time.
+	 */
+	public void driftMoodTowardBaseline(float maxStep) {
+		if (maxStep <= 0.0f) {
+			return;
+		}
+		float baseline = MindState.DEFAULT.mood();
+		float diff = baseline - this.state.mood();
+		if (Math.abs(diff) <= 1e-4f) {
+			return;
+		}
+		float delta = Math.abs(diff) <= maxStep ? diff : Math.copySign(maxStep, diff);
+		this.state = this.state.withMoodDelta(delta);
+	}
 }

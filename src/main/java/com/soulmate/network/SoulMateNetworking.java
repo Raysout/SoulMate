@@ -4,19 +4,24 @@ import com.soulmate.SoulMateMod;
 import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.skin.ServerSkinStorage;
-import com.soulmate.core.skin.SkinValidator;
 import com.soulmate.core.state.WorldCompanionManager;
 import net.fabricmc.fabric.api.networking.v1.EntityTrackingEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 public final class SoulMateNetworking {
-	public static final int PROTOCOL_VERSION = 2;
+	public static final int PROTOCOL_VERSION = 3;
 
 	private SoulMateNetworking() {
 	}
@@ -38,9 +43,11 @@ public final class SoulMateNetworking {
 		PayloadTypeRegistry.serverboundPlay().register(SubmitRequestC2SPayload.TYPE, SubmitRequestC2SPayload.STREAM_CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(OpenInventoryC2SPayload.TYPE, OpenInventoryC2SPayload.STREAM_CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(SetStanceC2SPayload.TYPE, SetStanceC2SPayload.STREAM_CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(DismissCompanionC2SPayload.TYPE, DismissCompanionC2SPayload.STREAM_CODEC);
 
 		ServerPlayNetworking.registerGlobalReceiver(SaveProfileC2SPayload.TYPE, (payload, context) -> {
-			if (payload.protocolVersion() != PROTOCOL_VERSION) {
+			if (payload.protocolVersion() != PROTOCOL_VERSION
+					|| !PacketRateLimiter.allow(context.player().getUUID(), PacketRateLimiter.Category.GENERAL)) {
 				return;
 			}
 			ServerPlayer player = context.player();
@@ -49,44 +56,67 @@ public final class SoulMateNetworking {
 		});
 
 		ServerPlayNetworking.registerGlobalReceiver(UploadSkinC2SPayload.TYPE, (payload, context) -> {
-			if (payload.protocolVersion() != PROTOCOL_VERSION) {
+			if (payload.protocolVersion() != PROTOCOL_VERSION
+					|| !PacketRateLimiter.allow(context.player().getUUID(), PacketRateLimiter.Category.SKIN_UPLOAD)) {
 				return;
 			}
 			ServerPlayer player = context.player();
+			UUID playerUuid = player.getUUID();
+			String playerName = player.getName().getString();
+			MinecraftServer server = context.server();
+			Path skinsDir = ServerSkinStorage.skinsDir(server);
 			byte[] raw = payload.pngBytes();
-			context.server().execute(() -> {
-				try {
-					SkinValidator.ValidatedSkin saved = ServerSkinStorage.saveValidated(context.server(), raw);
-					SkinDataS2CPayload response = new SkinDataS2CPayload(
-							PROTOCOL_VERSION, saved.sha256Hex(), saved.pngBytes());
-					for (ServerPlayer online : context.server().getPlayerList().getPlayers()) {
-						ServerPlayNetworking.send(online, response);
+
+			ServerSkinStorage.saveValidatedAsync(skinsDir, raw).whenComplete((saved, error) -> server.execute(() -> {
+				ServerPlayer onlineOwner = server.getPlayerList().getPlayer(playerUuid);
+				if (error != null) {
+					Throwable cause = error.getCause() != null ? error.getCause() : error;
+					SoulMateMod.LOGGER.warn("Rejected invalid skin upload from {}: {}", playerName, cause.getMessage());
+					if (onlineOwner != null) {
+						onlineOwner.sendSystemMessage(
+								Component.translatable("message.soulmate.invalid_skin", String.valueOf(cause.getMessage())));
 					}
-					SoulMateMod.LOGGER.info("Saved uploaded companion skin {} ({} bytes) from {}",
-							saved.sha256Hex(), saved.pngBytes().length, player.getName().getString());
-				} catch (IllegalArgumentException e) {
-					SoulMateMod.LOGGER.warn("Rejected invalid skin upload from {}: {}",
-							player.getName().getString(), e.getMessage());
-					player.sendSystemMessage(Component.literal("[SoulMate] Invalid skin: " + e.getMessage()));
+					return;
 				}
-			});
+				SkinDataS2CPayload response = new SkinDataS2CPayload(
+						PROTOCOL_VERSION, saved.sha256Hex(), saved.pngBytes());
+				Set<ServerPlayer> recipients = new HashSet<>();
+				if (onlineOwner != null) {
+					recipients.add(onlineOwner);
+				}
+				WorldCompanionManager.get(server).findLoadedCompanion(server, playerUuid)
+						.ifPresent(companion -> recipients.addAll(PlayerLookup.tracking(companion)));
+				for (ServerPlayer recipient : recipients) {
+					if (ServerPlayNetworking.canSend(recipient, SkinDataS2CPayload.TYPE)) {
+						ServerPlayNetworking.send(recipient, response);
+					}
+				}
+				SoulMateMod.LOGGER.info("Saved uploaded companion skin {} ({} bytes) from {}",
+						saved.sha256Hex(), saved.pngBytes().length, playerName);
+			}));
 		});
 
 		ServerPlayNetworking.registerGlobalReceiver(RequestSkinC2SPayload.TYPE, (payload, context) -> {
-			if (payload.protocolVersion() != PROTOCOL_VERSION) {
+			if (payload.protocolVersion() != PROTOCOL_VERSION
+					|| !PacketRateLimiter.allow(context.player().getUUID(), PacketRateLimiter.Category.SKIN_REQUEST)) {
 				return;
 			}
-			ServerPlayer player = context.player();
+			UUID playerUuid = context.player().getUUID();
+			MinecraftServer server = context.server();
+			Path skinsDir = ServerSkinStorage.skinsDir(server);
 			String sha = payload.sha256Hex();
-			context.server().execute(() -> {
-				Optional<byte[]> bytes = ServerSkinStorage.load(context.server(), sha);
-				bytes.ifPresent(data -> ServerPlayNetworking.send(
-						player, new SkinDataS2CPayload(PROTOCOL_VERSION, sha, data)));
-			});
+
+			ServerSkinStorage.loadAsync(skinsDir, sha).thenAccept(bytesOpt -> server.execute(() -> {
+				ServerPlayer online = server.getPlayerList().getPlayer(playerUuid);
+				if (online != null && bytesOpt.isPresent() && ServerPlayNetworking.canSend(online, SkinDataS2CPayload.TYPE)) {
+					ServerPlayNetworking.send(online, new SkinDataS2CPayload(PROTOCOL_VERSION, sha, bytesOpt.get()));
+				}
+			}));
 		});
 
 		ServerPlayNetworking.registerGlobalReceiver(IssueTaskC2SPayload.TYPE, (payload, context) -> {
-			if (payload.protocolVersion() != PROTOCOL_VERSION) {
+			if (payload.protocolVersion() != PROTOCOL_VERSION
+					|| !PacketRateLimiter.allow(context.player().getUUID(), PacketRateLimiter.Category.GENERAL)) {
 				return;
 			}
 			ServerPlayer player = context.player();
@@ -100,7 +130,8 @@ public final class SoulMateNetworking {
 		});
 
 		ServerPlayNetworking.registerGlobalReceiver(CancelTaskC2SPayload.TYPE, (payload, context) -> {
-			if (payload.protocolVersion() != PROTOCOL_VERSION) {
+			if (payload.protocolVersion() != PROTOCOL_VERSION
+					|| !PacketRateLimiter.allow(context.player().getUUID(), PacketRateLimiter.Category.GENERAL)) {
 				return;
 			}
 			ServerPlayer player = context.player();
@@ -112,7 +143,8 @@ public final class SoulMateNetworking {
 		});
 
 		ServerPlayNetworking.registerGlobalReceiver(SubmitRequestC2SPayload.TYPE, (payload, context) -> {
-			if (payload.protocolVersion() != PROTOCOL_VERSION) {
+			if (payload.protocolVersion() != PROTOCOL_VERSION
+					|| !PacketRateLimiter.allow(context.player().getUUID(), PacketRateLimiter.Category.GENERAL)) {
 				return;
 			}
 			ServerPlayer player = context.player();
@@ -126,7 +158,8 @@ public final class SoulMateNetworking {
 		});
 
 		ServerPlayNetworking.registerGlobalReceiver(OpenInventoryC2SPayload.TYPE, (payload, context) -> {
-			if (payload.protocolVersion() != PROTOCOL_VERSION) {
+			if (payload.protocolVersion() != PROTOCOL_VERSION
+					|| !PacketRateLimiter.allow(context.player().getUUID(), PacketRateLimiter.Category.GENERAL)) {
 				return;
 			}
 			ServerPlayer player = context.player();
@@ -140,7 +173,8 @@ public final class SoulMateNetworking {
 		});
 
 		ServerPlayNetworking.registerGlobalReceiver(SetStanceC2SPayload.TYPE, (payload, context) -> {
-			if (payload.protocolVersion() != PROTOCOL_VERSION) {
+			if (payload.protocolVersion() != PROTOCOL_VERSION
+					|| !PacketRateLimiter.allow(context.player().getUUID(), PacketRateLimiter.Category.GENERAL)) {
 				return;
 			}
 			ServerPlayer player = context.player();
@@ -152,6 +186,15 @@ public final class SoulMateNetworking {
 					companion.setStanceFromOwner(player, requested);
 				}
 			});
+		});
+
+		ServerPlayNetworking.registerGlobalReceiver(DismissCompanionC2SPayload.TYPE, (payload, context) -> {
+			if (payload.protocolVersion() != PROTOCOL_VERSION
+					|| !PacketRateLimiter.allow(context.player().getUUID(), PacketRateLimiter.Category.GENERAL)) {
+				return;
+			}
+			ServerPlayer player = context.player();
+			context.server().execute(() -> WorldCompanionManager.get(context.server()).dismissCompanion(player));
 		});
 
 		EntityTrackingEvents.START_TRACKING.register((entity, player) -> {

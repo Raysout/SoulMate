@@ -11,10 +11,12 @@ import com.soulmate.core.audio.CompanionVoiceService;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.entity.SoulMateEntities;
+import com.soulmate.core.pathing.MinecraftTerrainView;
 import com.soulmate.core.skin.ServerSkinStorage;
 import com.soulmate.core.skin.SkinValidator;
 import com.soulmate.core.state.CompanionRecord;
 import com.soulmate.core.state.WorldCompanionManager;
+import com.soulmate.core.world.WorldPermissionService;
 import com.soulmate.network.SaveProfileC2SPayload;
 import com.soulmate.network.SoulMateNetworking;
 import com.soulmate.network.UploadSkinC2SPayload;
@@ -23,10 +25,16 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.gamerules.GameRules;
 
 import java.util.List;
 import java.util.UUID;
@@ -168,6 +176,73 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 						companion.stance(),
 						companion.brain().spatialMemory().rememberedChests().size(),
 						companion.brain().longTermMemory().compactSummary(4));
+
+				// === P0-4: Anti-griefing (planks/glass never breakable by pathing; mobGriefing=false blocks breaking) ===
+				ServerLevel level = player.level();
+				BlockPos testPlanks = companion.blockPosition().offset(2, 0, 0);
+				BlockPos testGlass = companion.blockPosition().offset(2, 0, 1);
+				BlockPos testDirt = companion.blockPosition().offset(2, 0, 2);
+				level.setBlock(testPlanks, Blocks.OAK_PLANKS.defaultBlockState(), Block.UPDATE_ALL);
+				level.setBlock(testGlass, Blocks.GLASS.defaultBlockState(), Block.UPDATE_ALL);
+				level.setBlock(testDirt, Blocks.DIRT.defaultBlockState(), Block.UPDATE_ALL);
+				MinecraftTerrainView terrainView = new MinecraftTerrainView(companion, level);
+				assertTrue(Double.isInfinite(terrainView.breakCostAt(testPlanks.getX(), testPlanks.getY(), testPlanks.getZ())),
+						"P0-4: Pathing must NEVER break OAK_PLANKS");
+				assertTrue(Double.isInfinite(terrainView.breakCostAt(testGlass.getX(), testGlass.getY(), testGlass.getZ())),
+						"P0-4: Pathing must NEVER break GLASS");
+				level.getGameRules().set(GameRules.MOB_GRIEFING, false, server);
+				try {
+					assertTrue(!WorldPermissionService.canBreakBlock(companion, level, testDirt, Blocks.DIRT.defaultBlockState()),
+							"P0-4: mobGriefing=false must block companion block breaking");
+				} finally {
+					level.getGameRules().set(GameRules.MOB_GRIEFING, true, server);
+				}
+
+				// === P0-1: Backpack + 6 equipment slots survive death and respawn ===
+				companion.inventory().addItem(new ItemStack(Items.DIAMOND, 3));
+				companion.kill(level);
+				// === P1-1: recallCompanion must respect respawn cooldown ===
+				assertTrue(manager.recallCompanion(player) == null,
+						"P1-1: recallCompanion must NOT bypass respawn cooldown");
+			});
+
+			context.waitTicks(WorldCompanionManager.RESPAWN_COOLDOWN_TICKS + 25);
+
+			reopened.getServer().runOnServer(server -> {
+				ServerPlayer player = firstPlayer(server);
+				ServerLevel level = player.level();
+				WorldCompanionManager manager = WorldCompanionManager.get(server);
+				CompanionEntity respawned = manager.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				int diamonds = respawned.inventory().countMatchingItems("minecraft:diamond");
+				assertTrue(diamonds >= 3, "P0-1: Companion backpack diamonds must survive death+respawn, got " + diamonds);
+				assertTrue(respawned.getItemBySlot(EquipmentSlot.CHEST).is(Items.DIAMOND_CHESTPLATE),
+						"P0-1: Equipped armor must survive death+respawn");
+				assertTrue(respawned.getOffhandItem().is(Items.SHIELD),
+						"P0-1: Equipped offhand shield must survive death+respawn");
+
+				// === P1-6: Owner friendly-fire protection & synced owner check ===
+				float hpBefore = respawned.getHealth();
+				assertTrue(!respawned.hurtServer(level, level.damageSources().playerAttack(player), 6.0f),
+						"P1-6: Owner direct attack must be blocked when ownerFriendlyFire=false");
+				assertTrue(respawned.getHealth() == hpBefore, "P1-6: Companion HP must remain unchanged");
+				assertTrue(respawned.isOwnedBy(player), "P1-6: isOwnedBy must match owner");
+
+				// === P1-3: /companion dismiss preserves items & profile, /companion summon restores ===
+				assertTrue(executeCommand(server, player, "companion dismiss") == 1, "P1-3: /companion dismiss failed");
+				assertTrue(manager.getRecord(player.getUUID()).orElseThrow().isDismissed(),
+						"P1-3: CompanionRecord must be STATE_DISMISSED");
+				assertTrue(manager.findLoadedCompanion(server, player.getUUID()).isEmpty(),
+						"P1-3: Dismissed companion must not remain loaded");
+				assertTrue(executeCommand(server, player, "companion summon") == 1, "P1-3: /companion summon failed");
+				CompanionEntity summoned = manager.findLoadedCompanion(server, player.getUUID()).orElseThrow();
+				assertTrue(summoned.inventory().countMatchingItems("minecraft:diamond") >= 3,
+						"P1-3: Summoned companion must keep backpack items");
+				assertTrue(summoned.getItemBySlot(EquipmentSlot.CHEST).is(Items.DIAMOND_CHESTPLATE),
+						"P1-3: Summoned companion must keep equipped armor");
+
+				SoulMateMod.LOGGER.info(
+						"[Stage1ClientGameTest] P0-1, P0-4, P1-1, P1-3, P1-6 verified cleanly: diamonds={}",
+						summoned.inventory().countMatchingItems("minecraft:diamond"));
 			});
 		}
 	}

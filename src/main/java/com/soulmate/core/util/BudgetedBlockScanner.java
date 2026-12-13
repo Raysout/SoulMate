@@ -174,7 +174,7 @@ public final class BudgetedBlockScanner {
 	 * or a concrete block ID ({@code minecraft:stone} / {@code stone}).
 	 */
 	public static boolean matchesBlockOrTag(BlockState state, String spec) {
-		if (state.isAir() || spec == null || spec.isBlank()) {
+		if (state.isAir() || spec == null || spec.isBlank() || state.is(SoulMateTags.MINE_DENYLIST)) {
 			return false;
 		}
 		String trimmed = spec.trim();

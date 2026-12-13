@@ -3,6 +3,8 @@ package com.soulmate.core.skin;
 import com.soulmate.api.appearance.SkinModelType;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -10,6 +12,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Iterator;
 
 /**
  * Pure-Java skin validator and normalizer.
@@ -43,20 +46,33 @@ public final class SkinValidator {
 		}
 
 		BufferedImage source;
-		try {
-			source = ImageIO.read(new ByteArrayInputStream(rawBytes));
+		int height;
+		try (ImageInputStream iis = ImageIO.createImageInputStream(new ByteArrayInputStream(rawBytes))) {
+			if (iis == null) {
+				throw new IllegalArgumentException("Unreadable PNG stream.");
+			}
+			Iterator<ImageReader> readers = ImageIO.getImageReadersByFormatName("png");
+			if (!readers.hasNext()) {
+				throw new IllegalStateException("No PNG ImageReader available.");
+			}
+			ImageReader reader = readers.next();
+			try {
+				reader.setInput(iis, true, true);
+				int width = reader.getWidth(0);
+				height = reader.getHeight(0);
+				if (width != 64 || (height != 64 && height != 32)) {
+					throw new IllegalArgumentException(
+							"Unsupported skin dimensions " + width + "x" + height + " (expected 64x64 or 64x32).");
+				}
+				source = reader.read(0);
+			} finally {
+				reader.dispose();
+			}
 		} catch (IOException e) {
 			throw new IllegalArgumentException("Could not decode PNG image: " + e.getMessage(), e);
 		}
 		if (source == null) {
 			throw new IllegalArgumentException("Unreadable PNG image.");
-		}
-
-		int width = source.getWidth();
-		int height = source.getHeight();
-		if (width != 64 || (height != 64 && height != 32)) {
-			throw new IllegalArgumentException(
-					"Unsupported skin dimensions " + width + "x" + height + " (expected 64x64 or 64x32).");
 		}
 
 		BufferedImage normalized = (height == 32) ? upgradeLegacy64x32(source) : toArgb64x64(source);

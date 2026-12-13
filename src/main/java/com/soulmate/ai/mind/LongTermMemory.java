@@ -44,8 +44,9 @@ public final class LongTermMemory implements LongTermMemoryView {
 		if (key == null || key.isBlank() || milestones.containsKey(key)) {
 			return false;
 		}
-		if (milestones.size() >= MAX_MILESTONES) {
-			return false;
+		while (milestones.size() >= MAX_MILESTONES) {
+			String oldest = milestones.keySet().iterator().next();
+			milestones.remove(oldest);
 		}
 		milestones.put(key, new MilestoneRecord(key, detail == null ? "" : detail, gameTime));
 		return true;
