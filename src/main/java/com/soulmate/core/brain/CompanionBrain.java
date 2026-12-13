@@ -64,6 +64,7 @@ public final class CompanionBrain {
 	private final Map<Identifier, Long> mechanicLastTick = new HashMap<>();
 	private long lastPassivePickupTick = -1L;
 	private long lastRangedShotTick = Long.MIN_VALUE;
+	private long lastMeleeAttackTick = Long.MIN_VALUE;
 	private long lastLongTermSampleTick = Long.MIN_VALUE;
 
 	public CompanionBrain(CompanionEntity companion) {
@@ -120,6 +121,14 @@ public final class CompanionBrain {
 
 	public void markRangedShotTick(long gameTime) {
 		this.lastRangedShotTick = gameTime;
+	}
+
+	public long lastMeleeAttackTick() {
+		return lastMeleeAttackTick;
+	}
+
+	public void markMeleeAttackTick(long gameTime) {
+		this.lastMeleeAttackTick = gameTime;
 	}
 
 	public WorldSituationSampler.SamplerCache samplerCache() {

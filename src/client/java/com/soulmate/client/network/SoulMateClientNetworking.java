@@ -13,6 +13,7 @@ import com.soulmate.network.OpenOnboardingS2CPayload;
 import com.soulmate.network.PlayCompanionVoiceS2CPayload;
 import com.soulmate.network.ProfileSyncS2CPayload;
 import com.soulmate.network.SkinDataS2CPayload;
+import com.soulmate.network.SkinRequestStatusS2CPayload;
 import com.soulmate.network.SoulMateNetworking;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -75,9 +76,18 @@ public final class SoulMateClientNetworking {
 
 		ClientPlayNetworking.registerGlobalReceiver(SkinDataS2CPayload.TYPE, (payload, context) -> {
 			if (payload.protocolVersion() != SoulMateNetworking.PROTOCOL_VERSION) {
+				SoulMateMod.LOGGER.warn("Protocol mismatch on SkinDataS2C (server={}, client={})",
+						payload.protocolVersion(), SoulMateNetworking.PROTOCOL_VERSION);
 				return;
 			}
 			AsyncSkinManager.onSkinDataReceived(payload.sha256Hex(), payload.pngBytes());
+		});
+
+		ClientPlayNetworking.registerGlobalReceiver(SkinRequestStatusS2CPayload.TYPE, (payload, context) -> {
+			if (payload.protocolVersion() != SoulMateNetworking.PROTOCOL_VERSION) {
+				return;
+			}
+			AsyncSkinManager.onSkinRequestStatus(payload.sha256Hex(), payload.status());
 		});
 
 		ClientPlayNetworking.registerGlobalReceiver(PlayCompanionVoiceS2CPayload.TYPE, (payload, context) ->

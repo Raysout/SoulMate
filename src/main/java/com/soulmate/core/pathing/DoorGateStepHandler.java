@@ -4,6 +4,7 @@ import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.pathing.MoveStep;
 import com.soulmate.core.brain.GazeController;
 import com.soulmate.core.entity.CompanionEntity;
+import com.soulmate.core.world.WorldPermissionService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
@@ -144,6 +145,9 @@ final class DoorGateStepHandler {
 	}
 
 	private boolean openWoodenDoor(ServerLevel level, BlockPos doorPos, long now) {
+		if (!WorldPermissionService.canInteractBlock(companion, level, doorPos)) {
+			return false;
+		}
 		BlockState state = level.getBlockState(doorPos);
 		if (state.getBlock() instanceof DoorBlock door && !door.isOpen(state)) {
 			if (!companion.brain().gaze().focusAndAim(
@@ -158,6 +162,9 @@ final class DoorGateStepHandler {
 	}
 
 	private boolean openFenceGate(ServerLevel level, BlockPos gatePos, long now) {
+		if (!WorldPermissionService.canInteractBlock(companion, level, gatePos)) {
+			return false;
+		}
 		BlockState state = level.getBlockState(gatePos);
 		if (state.getBlock() instanceof FenceGateBlock && !state.getValue(FenceGateBlock.OPEN)) {
 			if (!companion.brain().gaze().focusAndAim(
@@ -173,6 +180,9 @@ final class DoorGateStepHandler {
 	}
 
 	private boolean activateRedstoneForDoor(ServerLevel level, BlockPos actPos, BlockPos doorPos, long now) {
+		if (!WorldPermissionService.canInteractBlock(companion, level, actPos)) {
+			return false;
+		}
 		BlockState state = level.getBlockState(actPos);
 		if (state.getBlock() instanceof ButtonBlock button) {
 			if (!state.getValue(ButtonBlock.POWERED)) {
@@ -198,6 +208,9 @@ final class DoorGateStepHandler {
 	}
 
 	private void closeNow(ServerLevel level, PendingClose pc) {
+		if (!WorldPermissionService.canInteractBlock(companion, level, pc.actionPos)) {
+			return;
+		}
 		BlockState state = level.getBlockState(pc.actionPos);
 		boolean closed = false;
 		switch (pc.kind) {

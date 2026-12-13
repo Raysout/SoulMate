@@ -81,7 +81,10 @@ public final class FindFoodTask {
 			this.collectFoodDrops = new CollectDropsNode(14.0, "food", 1.15, 100L);
 			this.deliverStep = new SequenceNode(List.of(
 					new ReturnToOwnerNode(2.8, 1.15, 500L),
-					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "food", "Finished gathering food")
+					DepositOrOfferItemsNode.localized(
+							() -> initialBagSnapshot, "food",
+							"message.soulmate.task.find_food.done_items",
+							"message.soulmate.task.find_food.done")
 			));
 		}
 
@@ -125,7 +128,8 @@ public final class FindFoodTask {
 					delivering = true;
 					return deliverStep.tick(ctx);
 				}
-				view.orders().failActiveTask("Couldn't reach any safe food nearby.");
+				view.social().notifyOwnerLocalized("message.soulmate.task.find_food.none_found");
+				view.orders().failActiveTask("");
 				return BtStatus.FAILURE;
 			}
 
@@ -167,7 +171,8 @@ public final class FindFoodTask {
 							returningAfterFailedExplore = true;
 							return BtStatus.RUNNING;
 						}
-						view.orders().failActiveTask("Couldn't find any reachable safe food nearby.");
+						view.social().notifyOwnerLocalized("message.soulmate.task.find_food.none_found");
+						view.orders().failActiveTask("");
 						return BtStatus.FAILURE;
 					}
 					activeTarget = found.get();
@@ -271,7 +276,8 @@ public final class FindFoodTask {
 						delivering = true;
 						return deliverStep.tick(ctx);
 					}
-					view.failActiveTask("Couldn't reach the food from here.");
+					view.social().notifyOwnerLocalized("message.soulmate.task.find_food.unreachable");
+					view.failActiveTask("");
 					return BtStatus.FAILURE;
 				}
 			}

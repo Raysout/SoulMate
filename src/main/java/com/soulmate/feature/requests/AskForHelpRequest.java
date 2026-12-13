@@ -53,8 +53,9 @@ public final class AskForHelpRequest implements CompanionRequestHandler {
 				new ReturnToOwnerNode(2.4, 1.35, 100L),
 				new CoverOwnerNode(durationTicks)
 		));
+		ctx.companion().social().notifyOwnerLocalized("message.soulmate.request.ask_for_help.on_way");
 		return RequestResult.asyncSubtree(
-				"Hold on — I'm on my way to help!",
+				"",
 				VoiceEvent.AGREE,
 				subtree);
 	}

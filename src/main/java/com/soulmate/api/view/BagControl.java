@@ -79,6 +79,25 @@ public interface BagControl {
 	}
 
 	/**
+	 * Borrows the best harvest tool from {@code (chestX, chestY, chestZ)} and returns its registry item ID
+	 * so the task can return it to the same base chest once finished.
+	 */
+	default Optional<String> borrowHarvestToolFromChest(
+			int chestX, int chestY, int chestZ, int targetX, int targetY, int targetZ) {
+		return takeHarvestToolFromChest(chestX, chestY, chestZ, targetX, targetY, targetZ)
+				? Optional.of("")
+				: Optional.empty();
+	}
+
+	/**
+	 * Returns a previously borrowed tool (by registry item ID) back into {@code (chestX, chestY, chestZ)}
+	 * when standing within physical reach and an empty slot is available.
+	 */
+	default boolean returnBorrowedToolToChest(int chestX, int chestY, int chestZ, String borrowedItemId) {
+		return false;
+	}
+
+	/**
 	 * @deprecated Use physical two-step {@link #findChestWithHarvestTool} + walk + {@link #takeHarvestToolFromChest}.
 	 */
 	@Deprecated

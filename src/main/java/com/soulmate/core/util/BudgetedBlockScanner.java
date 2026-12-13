@@ -103,46 +103,7 @@ public final class BudgetedBlockScanner {
 	 * (non-persistent) {@code #minecraft:leaves}, preventing the companion from dismantling wooden houses.
 	 */
 	public static boolean isNaturalTreeLog(ServerLevel level, BlockPos pos) {
-		BlockState state = level.getBlockState(pos);
-		if (!state.is(BlockTags.LOGS)) {
-			return false;
-		}
-		BlockPos.MutableBlockPos trunk = pos.mutable();
-		BlockPos.MutableBlockPos leafCheck = new BlockPos.MutableBlockPos();
-
-		for (int up = 0; up <= 16; up++) {
-			int ty = pos.getY() + up;
-			if (ty >= level.getMaxY()) {
-				break;
-			}
-			trunk.set(pos.getX(), ty, pos.getZ());
-			BlockState trunkState = level.getBlockState(trunk);
-			if (up > 0 && !trunkState.is(BlockTags.LOGS)) {
-				if (isNaturalLeaf(trunkState)) {
-					return true;
-				}
-				break;
-			}
-			for (int dx = -2; dx <= 2; dx++) {
-				for (int dz = -2; dz <= 2; dz++) {
-					if (dx == 0 && dz == 0) {
-						continue;
-					}
-					leafCheck.set(pos.getX() + dx, ty, pos.getZ() + dz);
-					if (isNaturalLeaf(level.getBlockState(leafCheck))) {
-						return true;
-					}
-				}
-			}
-		}
-		return false;
-	}
-
-	private static boolean isNaturalLeaf(BlockState state) {
-		if (!state.is(BlockTags.LEAVES)) {
-			return false;
-		}
-		return !state.hasProperty(LeavesBlock.PERSISTENT) || !state.getValue(LeavesBlock.PERSISTENT);
+		return TreeStructureClassifier.isNaturalTreeLog(level, pos);
 	}
 
 	/**
@@ -174,7 +135,7 @@ public final class BudgetedBlockScanner {
 	 * or a concrete block ID ({@code minecraft:stone} / {@code stone}).
 	 */
 	public static boolean matchesBlockOrTag(BlockState state, String spec) {
-		if (state.isAir() || spec == null || spec.isBlank() || state.is(SoulMateTags.MINE_DENYLIST)) {
+		if (state.isAir() || spec == null || spec.isBlank() || state.hasBlockEntity() || state.is(SoulMateTags.MINE_DENYLIST)) {
 			return false;
 		}
 		String trimmed = spec.trim();

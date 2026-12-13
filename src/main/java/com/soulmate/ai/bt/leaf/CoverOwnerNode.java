@@ -25,7 +25,8 @@ public final class CoverOwnerNode implements BtNode {
 		CompanionView view = ctx.companion();
 		if (!view.isOwnerOnline() || !view.isOwnerInSameDimension()) {
 			reset();
-			view.failActiveRequest("Lost sight of you.");
+			view.social().notifyOwnerLocalized("message.soulmate.request.cover.lost_sight");
+			view.failActiveRequest("");
 			return BtStatus.FAILURE;
 		}
 
@@ -43,7 +44,8 @@ public final class CoverOwnerNode implements BtNode {
 		if (elapsedTicks >= durationTicks) {
 			view.stopNavigation();
 			reset();
-			view.completeActiveRequest("All clear — I've got your back!");
+			view.social().notifyOwnerLocalized("message.soulmate.request.cover.all_clear");
+			view.completeActiveRequest("");
 			return BtStatus.SUCCESS;
 		}
 		return BtStatus.RUNNING;

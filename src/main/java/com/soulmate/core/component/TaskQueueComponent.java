@@ -1,17 +1,44 @@
 package com.soulmate.core.component;
 
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.soulmate.api.task.TaskInstance;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.resources.Identifier;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
+import java.util.List;
 import java.util.Optional;
 
 /**
- * Ephemeral runtime order queue for a companion.
+ * Persistent order queue for a companion.
  * Holds the active {@link TaskInstance}, pending FIFO tasks, and recent outcome summary.
  */
 public final class TaskQueueComponent {
 	private static final int MAX_QUEUED_TASKS = 8;
+
+	public static final Codec<TaskInstance> TASK_INSTANCE_CODEC = RecordCodecBuilder.create(instance -> instance.group(
+			Identifier.CODEC.fieldOf("task_id").forGetter(TaskInstance::taskId),
+			Codec.unboundedMap(Codec.STRING, Codec.STRING).optionalFieldOf("params", java.util.Map.of())
+					.forGetter(TaskInstance::params),
+			UUIDUtil.STRING_CODEC.fieldOf("requested_by").forGetter(TaskInstance::requestedBy),
+			Codec.LONG.optionalFieldOf("started_at", 0L).forGetter(TaskInstance::startedAtGameTime)
+	).apply(instance, TaskInstance::new));
+
+	public record Snapshot(
+			Optional<TaskInstance> activeTask,
+			List<TaskInstance> pending,
+			String lastStatusMessage) {
+		public static final Snapshot EMPTY = new Snapshot(Optional.empty(), List.of(), "Idle");
+
+		public static final Codec<Snapshot> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+				TASK_INSTANCE_CODEC.optionalFieldOf("active_task").forGetter(Snapshot::activeTask),
+				TASK_INSTANCE_CODEC.listOf().optionalFieldOf("pending", List.of()).forGetter(Snapshot::pending),
+				Codec.STRING.optionalFieldOf("last_status", "Idle").forGetter(Snapshot::lastStatusMessage)
+		).apply(instance, Snapshot::new));
+	}
 
 	private TaskInstance activeTask;
 	private final Deque<TaskInstance> pending = new ArrayDeque<>();
@@ -66,5 +93,31 @@ public final class TaskQueueComponent {
 
 	public String lastStatusMessage() {
 		return lastStatusMessage;
+	}
+
+	public Snapshot snapshot() {
+		return new Snapshot(
+				Optional.ofNullable(activeTask),
+				pending.isEmpty() ? List.of() : List.copyOf(pending),
+				lastStatusMessage);
+	}
+
+	public void applySnapshot(Snapshot snap) {
+		pending.clear();
+		if (snap == null) {
+			this.activeTask = null;
+			this.lastStatusMessage = "Idle";
+			return;
+		}
+		this.activeTask = snap.activeTask().orElse(null);
+		if (snap.pending() != null) {
+			int limit = Math.min(MAX_QUEUED_TASKS, snap.pending().size());
+			for (int i = 0; i < limit; i++) {
+				pending.addLast(snap.pending().get(i));
+			}
+		}
+		this.lastStatusMessage = snap.lastStatusMessage() != null && !snap.lastStatusMessage().isBlank()
+				? snap.lastStatusMessage()
+				: "Idle";
 	}
 }

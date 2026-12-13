@@ -21,17 +21,22 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
+import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.golem.IronGolem;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.RangedAttackMob;
+import net.minecraft.world.entity.npc.villager.AbstractVillager;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.SwingAnimation;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CactusBlock;
 import net.minecraft.world.level.block.CampfireBlock;
@@ -51,14 +56,15 @@ import java.util.Optional;
  * parabolic item tossing toward the owner, crop replanting, hunting, and combat assistance.
  */
 public final class WorldInteractionService {
-	public static final int SELF_THROWN_IGNORE_TICKS = 200;
+	public static final int SELF_THROWN_IGNORE_TICKS = 1200;
+	private static final long MELEE_ATTACK_COOLDOWN_TICKS = 10L;
 
 	private WorldInteractionService() {
 	}
 
 	public static boolean breakBlockWithDrops(CompanionEntity entity, ServerLevel level, BlockPos pos) {
 		BlockState state = level.getBlockState(pos);
-		if (state.isAir() || !WorldPermissionService.canBreakBlock(entity, level, pos, state)) {
+		if (state.isAir() || state.hasBlockEntity() || !WorldPermissionService.canBreakBlock(entity, level, pos, state)) {
 			return false;
 		}
 		ItemStack tool = entity.getMainHandItem();
@@ -98,7 +104,8 @@ public final class WorldInteractionService {
 			if (respectPickupDelay && itemEntity.hasPickUpDelay()) {
 				continue;
 			}
-			if (respectPickupDelay && !WorldPermissionService.isSafeForPassivePickup(entity, level, itemEntity)) {
+			// Always protect foreign players' drops and hopper-based item sorters (both passive and task pickups)
+			if (!WorldPermissionService.isSafeForPassivePickup(entity, level, itemEntity)) {
 				continue;
 			}
 			if (itemEntity.getOwner() == entity && itemEntity.getAge() < SELF_THROWN_IGNORE_TICKS) {
@@ -171,15 +178,28 @@ public final class WorldInteractionService {
 		entity.brain().gaze().request(
 				GazeController.Priority.WORLD_ACTION,
 				pos.getX() + 0.5, pos.getY() + 0.35, pos.getZ() + 0.5, 8L, level.getGameTime());
-		Block.dropResources(state, level, pos, null, entity, ItemStack.EMPTY);
-		level.setBlock(pos, crop.getStateForAge(0), Block.UPDATE_ALL);
+		// Honest replant: consume 1 seed from the crop's drops before popping the remaining loot
+		List<ItemStack> drops = Block.getDrops(state, level, pos, null, entity, ItemStack.EMPTY);
+		ItemStack seedTemplate = state.getCloneItemStack(level, pos, false);
+		boolean consumedSeed = false;
+		for (int i = 0; i < drops.size(); i++) {
+			ItemStack drop = drops.get(i);
+			if (!consumedSeed && !seedTemplate.isEmpty() && ItemStack.isSameItem(drop, seedTemplate)) {
+				drop.shrink(1);
+				consumedSeed = true;
+			}
+			if (!drop.isEmpty()) {
+				Block.popResource(level, pos, drop);
+			}
+		}
+		level.setBlock(pos, consumedSeed ? crop.getStateForAge(0) : net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
 		entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
 		return true;
 	}
 
 	public static boolean huntWildFoodTarget(CompanionEntity entity, ServerLevel level, int entityId) {
 		Entity target = level.getEntity(entityId);
-		if (!(target instanceof Animal animal) || !WorldPerceptionService.isSafeWildFoodAnimal(level, animal)) {
+		if (!(target instanceof Animal animal) || !WorldPerceptionService.isSafeWildFoodAnimal(entity, level, animal)) {
 			return false;
 		}
 		long now = level.getGameTime();
@@ -200,16 +220,26 @@ public final class WorldInteractionService {
 		if (distSq > 11.56) {
 			return false;
 		}
+		long lastMelee = entity.brain().lastMeleeAttackTick();
+		if (lastMelee != Long.MIN_VALUE && now - lastMelee < MELEE_ATTACK_COOLDOWN_TICKS) {
+			return false;
+		}
 		entity.inventory().equipBestWeapon(entity);
 		if (!entity.brain().gaze().focusAndAim(animal.getX(), animal.getEyeY(), animal.getZ(), 8L, now)) {
 			return false;
 		}
 		entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
 		ItemStack weapon = entity.getMainHandItem();
-		float damage = Math.max(5.0f, ItemPolicy.weaponAttackDamage(weapon));
-		boolean hit = animal.hurtServer(level, level.damageSources().mobAttack(entity), damage);
-		if (hit && weapon.isDamageableItem()) {
-			weapon.hurtAndBreak(1, entity, EquipmentSlot.MAINHAND);
+		var damageSource = level.damageSources().mobAttack(entity);
+		float baseDamage = ItemPolicy.weaponAttackDamage(weapon);
+		float damage = EnchantmentHelper.modifyDamage(level, weapon, animal, damageSource, baseDamage);
+		boolean hit = animal.hurtServer(level, damageSource, damage);
+		entity.brain().markMeleeAttackTick(now);
+		if (hit) {
+			EnchantmentHelper.doPostAttackEffectsWithItemSource(level, animal, damageSource, weapon);
+			if (weapon.isDamageableItem()) {
+				weapon.hurtAndBreak(1, entity, EquipmentSlot.MAINHAND);
+			}
 		}
 		return hit;
 	}
@@ -287,15 +317,24 @@ public final class WorldInteractionService {
 			if (!aimed) {
 				return true;
 			}
+			long lastMelee = entity.brain().lastMeleeAttackTick();
+			if (lastMelee != Long.MIN_VALUE && now - lastMelee < MELEE_ATTACK_COOLDOWN_TICKS) {
+				return true;
+			}
 			entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
 			ItemStack weapon = entity.getMainHandItem();
-			float damage = Math.max(2.5f, ItemPolicy.weaponAttackDamage(weapon));
 			var damageSource = level.damageSources().mobAttack(entity);
+			float baseDamage = ItemPolicy.weaponAttackDamage(weapon);
+			float damage = EnchantmentHelper.modifyDamage(level, weapon, primary, damageSource, baseDamage);
 			boolean hit = primary.hurtServer(level, damageSource, damage);
-			if (hit && weapon.isDamageableItem()) {
-				boolean wasAboveLow = !isGiftLowDurability(weapon);
-				weapon.hurtAndBreak(1, entity, EquipmentSlot.MAINHAND);
-				maybeWarnGiftDurability(entity, weapon, wasAboveLow);
+			entity.brain().markMeleeAttackTick(now);
+			if (hit) {
+				EnchantmentHelper.doPostAttackEffectsWithItemSource(level, primary, damageSource, weapon);
+				if (weapon.isDamageableItem()) {
+					boolean wasAboveLow = !isGiftLowDurability(weapon);
+					weapon.hurtAndBreak(1, entity, EquipmentSlot.MAINHAND);
+					maybeWarnGiftDurability(entity, weapon, wasAboveLow);
+				}
 			}
 			if (hit && !primary.isAlive()) {
 				entity.brain().longTermMemory().recordMobKill(now);
@@ -451,34 +490,41 @@ public final class WorldInteractionService {
 	}
 
 	private static boolean isOwnerInLineOfFire(CompanionEntity entity, ServerLevel level, Mob target) {
-		if (entity.ownerUuid() == null) {
-			return false;
-		}
-		ServerPlayer owner = level.getServer().getPlayerList().getPlayer(entity.ownerUuid());
-		if (owner == null || owner.level() != level || !owner.isAlive() || owner.isSpectator()) {
-			return false;
-		}
 		var start = entity.getEyePosition();
 		var end = target.getBoundingBox().getCenter();
-		if (owner.getBoundingBox().inflate(0.65).clip(start, end).isPresent()) {
+		ServerPlayer owner = entity.ownerUuid() != null
+				? level.getServer().getPlayerList().getPlayer(entity.ownerUuid())
+				: null;
+		if (owner != null && owner.level() == level && owner.isAlive() && !owner.isSpectator()
+				&& owner.getBoundingBox().inflate(0.65).clip(start, end).isPresent()) {
 			return true;
 		}
-		// Pet friendly-fire protection: never shoot through owner's tamed wolves, cats, parrots, or horses!
+		// Friendly-fire protection: never shoot through ANY player, villager, tamed pet, or friendly Iron Golem!
 		AABB laneBox = new AABB(start, end).inflate(1.25);
 		List<LivingEntity> candidates = level.getEntitiesOfClass(
-				LivingEntity.class, laneBox, e -> e.isAlive() && e != entity && e != target && e != owner);
+				LivingEntity.class, laneBox, e -> e.isAlive() && e != entity && e != target);
 		var longTerm = entity.brain().longTermMemory();
 		for (int i = 0; i < candidates.size(); i++) {
 			LivingEntity candidate = candidates.get(i);
-			boolean ownedPet = longTerm.isRememberedOwnerPet(candidate.getUUID());
-			if (!ownedPet && candidate instanceof OwnableEntity ownable) {
-				LivingEntity petOwner = ownable.getOwner();
-				if (petOwner != null && petOwner.getUUID().equals(entity.ownerUuid())) {
-					ownedPet = true;
+			boolean protectedBystander = false;
+			if (candidate instanceof Player p && !p.isSpectator()) {
+				protectedBystander = true;
+			} else if (candidate instanceof AbstractVillager) {
+				protectedBystander = true;
+			} else if (candidate instanceof IronGolem golem
+					&& golem.getTarget() != owner && golem.getTarget() != entity) {
+				protectedBystander = true;
+			} else if (candidate instanceof TamableAnimal tamable && tamable.isTame()) {
+				protectedBystander = true;
+			} else if (longTerm.isRememberedOwnerPet(candidate.getUUID())) {
+				protectedBystander = true;
+			} else if (candidate instanceof OwnableEntity ownable && ownable.getOwner() != null) {
+				protectedBystander = true;
+				if (entity.ownerUuid() != null && entity.ownerUuid().equals(ownable.getOwner().getUUID())) {
 					longTerm.rememberOwnerPet(candidate.getUUID());
 				}
 			}
-			if (ownedPet && candidate.getBoundingBox().inflate(0.55).clip(start, end).isPresent()) {
+			if (protectedBystander && candidate.getBoundingBox().inflate(0.60).clip(start, end).isPresent()) {
 				return true;
 			}
 		}

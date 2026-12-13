@@ -88,7 +88,7 @@ src/main/java/com/soulmate/
 │   ├── tasks/                            // ChopWoodTask, FindFoodTask, MineBlocksTask (физический Mini-GOAP + активная разведка 50–100 блоков)
 │   ├── requests/                         // AskForItemRequest, AskForHelpRequest, AskToGatherRequest
 │   └── (Roadmap Stage 5-6) skills/, dialogue/ // Запланированы на Этапы 5 и 6
-├── network/                              // Payloads C2S и S2C (PROTOCOL_VERSION = 2)
+├── network/                              // Payloads C2S и S2C (PROTOCOL_VERSION = 4)
 ├── config/                               // SoulMateConfig (config/soulmate.json: A* лимиты, телепорт, голод, автоброня, кэши, радиус разведки)
 ├── command/                              // Команды (/companion debug, recall, menu, stance, pathdebug, voices)
 ├── compat/                               // Изолированная опциональная совместимость (common)
@@ -145,8 +145,8 @@ src/gametest/java/com/soulmate/gametest/  // Модульный живой Clien
 3. **Смерть Друга (по умолчанию — не перманентная):**
    - При гибели Друг **не** теряется навсегда: его профиль, навыки и (по умолчанию) инвентарь сохраняются в `WorldCompanionManager`, а сам Друг возрождается рядом с игроком после короткого кулдауна (настраивается в конфиге; при желании позже можно включить дроп инвентаря).
 4. **Перезаход в мир и очередь приказов (`TaskQueueComponent`):**
-   - Профиль, навыки, настроение и инвентарь **персистентны** (сохраняются в мире).
-   - Активная очередь приказов на Этапах 1–4 считается **эфемерой** (чисто сбрасывается при перезаходе/перезапуске сервера, чтобы не восстанавливать битые позиции блоков/сущностей); при необходимости в будущем может быть добавлена `Codec`-сериализация.
+   - Профиль, навыки, настроение, инвентарь и **очередь приказов (`TaskQueueComponent.Snapshot`)** персистентны (сохраняются в `CompanionEntity` через DFU `Codec` и восстанавливаются при перезаходе/перезапуске сервера).
+   - Срочные запросы (`RequestQueueComponent`) остаются эфемерными (не переживают перезапуск сервера).
 5. **Хранение и синхронизация скинов (`AsyncSkinManager`):**
    - Пресеты хранятся в ресурсах мода (`assets/soulmate/textures/entity/skins/...`).
    - Пользовательские локальные скины валидируются и пережимаются на клиенте в `64×64` PNG (≤ 24 КБ), отправляются на сервер, сохраняются на сервере по хешу SHA-256 (`<world>/soulmate/skins/<hash>.png`) и рассылаются клиентам по запросу/хешу с локальным кэшированием `DynamicTexture`.
@@ -233,6 +233,6 @@ src/gametest/java/com/soulmate/gametest/  // Модульный живой Clien
 - **Реестр `GenderProfileRegistry`:** `soulmate:male` (WIDE), `soulmate:female` (SLIM, `femaleModel=true`).
 - **Реестр `VoicePackRegistry`:** встроенные `soulmate:voice_male_default` / `soulmate:voice_female_default` + авто-сканирование пользовательских паков в `config/soulmate/voices/<pack_id>/`.
 - **Реестр `SkinSourceRegistry`:** `soulmate:preset`, `soulmate:file` (валидируемый PNG ≤ 24 КБ по SHA-256), `soulmate:player`.
-- **Датапак-теги:** `#soulmate:companion_edible` (`data/soulmate/tags/item/companion_edible.json`).
+- **Датапак-теги:** `#soulmate:companion_edible`, `#soulmate:companion_forbidden_food`, `#soulmate:path_breakable`, `#soulmate:mine_denylist`.
 - **Клиентский реестр `CompanionVisualLayerRegistry`:** `soulmate:builtin_female_chest` (`BuiltinFemaleChestLayer`) + условный `soulmate:wildfire_gender_compat`.
-- **Сетевые пакеты (`PROTOCOL_VERSION = 2`):** `open_onboarding`, `open_menu` (включая `stance` и `foodLevel`), `open_inventory`, `profile_sync`, `save_profile`, `upload_skin` (≤ 24 КБ), `request_skin`, `skin_data`, `play_voice`, `issue_task`, `cancel_task`, `submit_request`, `set_stance`.
+- **Сетевые пакеты (`PROTOCOL_VERSION = 4`):** `open_onboarding`, `open_menu` (включая `stance` и `foodLevel`), `open_inventory`, `profile_sync`, `save_profile`, `upload_skin` (≤ 24 КБ), `request_skin`, `skin_data`, `skin_request_status`, `play_voice`, `issue_task`, `cancel_task`, `submit_request`, `set_stance`.

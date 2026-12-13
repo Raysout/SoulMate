@@ -61,6 +61,9 @@ public final class OnboardingScreen extends Screen {
 	private Button skinSourceButton;
 	private Button skinModelButton;
 	private Button presetButton;
+	private Button dismissButton;
+	private boolean confirmDismissArmed = false;
+	private long confirmDismissExpiresAtMs = 0L;
 
 	public OnboardingScreen(ProfileComponent initialProfile) {
 		super(Component.translatable("screen.soulmate.onboarding.title"));
@@ -170,14 +173,33 @@ public final class OnboardingScreen extends Screen {
 		addRenderableWidget(Button.builder(Component.translatable("screen.soulmate.onboarding.save"), btn -> saveAndClose())
 				.bounds(left, y, 152, 22)
 				.build());
-		addRenderableWidget(Button.builder(Component.translatable("screen.soulmate.onboarding.dismiss"), btn -> dismissAndClose())
-				.bounds(left + 156, y, 84, 22)
-				.build());
+		if (initialProfile.configured()) {
+			// Editing an existing companion (/companion customize): show safe Cancel instead of 1-click Dismiss
+			this.dismissButton = addRenderableWidget(Button.builder(
+							Component.translatable("screen.soulmate.onboarding.cancel"), btn -> this.onClose())
+					.bounds(left + 156, y, 84, 22)
+					.build());
+		} else {
+			this.dismissButton = addRenderableWidget(Button.builder(
+							Component.translatable("screen.soulmate.onboarding.dismiss"), btn -> dismissAndClose())
+					.bounds(left + 156, y, 84, 22)
+					.build());
+		}
 
 		setInitialFocus(this.nameBox);
 	}
 
 	private void dismissAndClose() {
+		long nowMs = System.currentTimeMillis();
+		if (!confirmDismissArmed || nowMs > confirmDismissExpiresAtMs) {
+			confirmDismissArmed = true;
+			confirmDismissExpiresAtMs = nowMs + 5000L;
+			if (this.dismissButton != null) {
+				this.dismissButton.setMessage(Component.translatable("screen.soulmate.onboarding.dismiss_confirm"));
+			}
+			return;
+		}
+		confirmDismissArmed = false;
 		if (ClientPlayNetworking.canSend(DismissCompanionC2SPayload.TYPE)) {
 			ClientPlayNetworking.send(new DismissCompanionC2SPayload(SoulMateNetworking.PROTOCOL_VERSION));
 		}
@@ -229,7 +251,7 @@ public final class OnboardingScreen extends Screen {
 		reloadLists(false);
 		voiceButton.setMessage(voiceLabel());
 		statusColor = 0xFFA0E0A0;
-		statusMessage = "Loaded " + found + " custom voice pack(s) from config/soulmate/voices/";
+		statusMessage = Component.translatable("screen.soulmate.onboarding.voices_reloaded", Integer.toString(found)).getString();
 	}
 
 	private void cycleSkinSource() {

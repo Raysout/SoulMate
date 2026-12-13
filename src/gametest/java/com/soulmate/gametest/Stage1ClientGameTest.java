@@ -128,7 +128,7 @@ public final class Stage1ClientGameTest implements FabricClientGameTest {
 				assertTrue(allCompanions.size() == 1, "Expected 1 companion after reload");
 				assertTrue(spawnedCompanionUuid.equals(record.companionUuid()), "UUID must persist");
 				assertTrue("Luna".equals(companion.profile().name()), "Profile name must persist");
-				assertTrue(companion.taskQueue().activeTask().isEmpty(), "Task queue should reset cleanly on reload");
+				assertTrue(companion.taskQueue().activeTask().isEmpty(), "Completed task queue stays clean on reload");
 				assertTrue(Math.abs(companion.mindState().snapshot().trust() - reloadSnapshot.trust()) < 0.01f,
 						"MindState trust must persist across world reload: expected="
 								+ reloadSnapshot.trust() + ", got=" + companion.mindState().snapshot().trust());

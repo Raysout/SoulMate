@@ -52,6 +52,7 @@ public final class AsyncSkinManager {
 	public static final List<String> PRESET_NAMES = List.of("steve", "alex", "ari", "kai");
 
 	private static final long FAILURE_BACKOFF_NANOS = 30_000_000_000L;
+	private static final long IN_FLIGHT_TIMEOUT_NANOS = 10_000_000_000L;
 	private static final String ALLOWED_SKIN_HOST = "textures.minecraft.net";
 
 	private static final Map<String, Identifier> PRESET_MAP = Map.of(
@@ -72,7 +73,7 @@ public final class AsyncSkinManager {
 			.build();
 
 	private static final Map<String, Identifier> LOADED_TEXTURES = new ConcurrentHashMap<>();
-	private static final Set<String> IN_FLIGHT_REQUESTS = ConcurrentHashMap.newKeySet();
+	private static final Map<String, Long> IN_FLIGHT_DEADLINES = new ConcurrentHashMap<>();
 	private static final Map<String, Long> FAILED_UNTIL_NANOS = new ConcurrentHashMap<>();
 	private static final AtomicLong SESSION_EPOCH = new AtomicLong(0L);
 
@@ -96,11 +97,11 @@ public final class AsyncSkinManager {
 			if (cached != null) {
 				return cached;
 			}
-			if (!isBackedOff(key) && IN_FLIGHT_REQUESTS.add(key)) {
+			if (!isBackedOff(key) && tryStartInFlight(key)) {
 				if (ClientPlayNetworking.canSend(RequestSkinC2SPayload.TYPE)) {
 					ClientPlayNetworking.send(new RequestSkinC2SPayload(SoulMateNetworking.PROTOCOL_VERSION, sha));
 				} else {
-					IN_FLIGHT_REQUESTS.remove(key);
+					IN_FLIGHT_DEADLINES.remove(key);
 				}
 			}
 			return fallbackForModel(ref);
@@ -115,7 +116,7 @@ public final class AsyncSkinManager {
 			if (cached != null) {
 				return cached;
 			}
-			if (!isBackedOff(key) && IN_FLIGHT_REQUESTS.add(key)) {
+			if (!isBackedOff(key) && tryStartInFlight(key)) {
 				long epoch = SESSION_EPOCH.get();
 				fetchPlayerSkinAsync(username, key, epoch);
 			}
@@ -134,9 +135,18 @@ public final class AsyncSkinManager {
 			try {
 				registerPngBytes(cacheKey, SoulMateMod.id("dynamic_skin/file_" + sha256Hex), pngBytes, epoch);
 			} finally {
-				IN_FLIGHT_REQUESTS.remove(cacheKey);
+				IN_FLIGHT_DEADLINES.remove(cacheKey);
 			}
 		});
+	}
+
+	public static void onSkinRequestStatus(String sha256Hex, String status) {
+		if (sha256Hex != null && !sha256Hex.isBlank()) {
+			String cacheKey = "file:" + sha256Hex.toLowerCase(Locale.ROOT);
+			IN_FLIGHT_DEADLINES.remove(cacheKey);
+			FAILED_UNTIL_NANOS.put(cacheKey, System.nanoTime() + FAILURE_BACKOFF_NANOS);
+		}
+		SoulMateMod.LOGGER.debug("Server skin request status for '{}': {}", sha256Hex, status);
 	}
 
 	public static void loadLocalFileAsync(
@@ -228,7 +238,7 @@ public final class AsyncSkinManager {
 				if (!succeeded) {
 					FAILED_UNTIL_NANOS.put(cacheKey, System.nanoTime() + FAILURE_BACKOFF_NANOS);
 				}
-				IN_FLIGHT_REQUESTS.remove(cacheKey);
+				IN_FLIGHT_DEADLINES.remove(cacheKey);
 			}
 		});
 	}
@@ -285,6 +295,19 @@ public final class AsyncSkinManager {
 		}
 	}
 
+	private static boolean tryStartInFlight(String key) {
+		long now = System.nanoTime();
+		Long existingDeadline = IN_FLIGHT_DEADLINES.get(key);
+		if (existingDeadline != null && now < existingDeadline) {
+			return false;
+		}
+		long nextDeadline = now + IN_FLIGHT_TIMEOUT_NANOS;
+		if (existingDeadline == null) {
+			return IN_FLIGHT_DEADLINES.putIfAbsent(key, nextDeadline) == null;
+		}
+		return IN_FLIGHT_DEADLINES.replace(key, existingDeadline, nextDeadline);
+	}
+
 	private static boolean isBackedOff(String key) {
 		Long until = FAILED_UNTIL_NANOS.get(key);
 		if (until == null) {
@@ -308,7 +331,7 @@ public final class AsyncSkinManager {
 			mc.execute(() -> mc.getTextureManager().release(texId));
 		}
 		LOADED_TEXTURES.clear();
-		IN_FLIGHT_REQUESTS.clear();
+		IN_FLIGHT_DEADLINES.clear();
 		FAILED_UNTIL_NANOS.clear();
 	}
 

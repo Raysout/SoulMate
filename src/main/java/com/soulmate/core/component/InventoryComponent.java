@@ -196,7 +196,7 @@ public final class InventoryComponent {
 		int bestNutrition = 0;
 		for (int i = 0; i < SIZE; i++) {
 			ItemStack stack = slots.get(i);
-			if (stack.isEmpty() || !ItemPolicy.isEdible(stack)) {
+			if (stack.isEmpty() || !ItemPolicy.isSafeSelfConsumeFood(stack)) {
 				continue;
 			}
 			FoodProperties food = stack.get(DataComponents.FOOD);
@@ -211,10 +211,25 @@ public final class InventoryComponent {
 		}
 		ItemStack foodStack = slots.get(bestSlot);
 		FoodProperties foodProps = foodStack.get(DataComponents.FOOD);
+		var useRemainder = foodStack.get(DataComponents.USE_REMAINDER);
 		float saturationGain = foodProps != null ? foodProps.saturation() : bestNutrition * 0.6f;
 		foodStack.shrink(1);
 		if (foodStack.isEmpty()) {
 			slots.set(bestSlot, ItemStack.EMPTY);
+		}
+		// Return empty bowl/bottle from stew/honey via MC 26.3 DataComponents.USE_REMAINDER
+		if (useRemainder != null) {
+			ItemStack container = useRemainder.convertInto().create();
+			if (!container.isEmpty()) {
+				if (slots.get(bestSlot).isEmpty()) {
+					slots.set(bestSlot, container);
+				} else {
+					ItemStack overflow = addItem(container);
+					if (!overflow.isEmpty() && companion.level() instanceof net.minecraft.server.level.ServerLevel sl) {
+						companion.spawnAtLocation(sl, overflow);
+					}
+				}
+			}
 		}
 		companion.vitals().consumeFood(bestNutrition, saturationGain);
 		companion.heal(Math.max(2.0f, bestNutrition * 0.75f));

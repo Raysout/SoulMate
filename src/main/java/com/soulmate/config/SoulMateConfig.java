@@ -25,6 +25,7 @@ public record SoulMateConfig(
 		boolean allowTerrainModification,
 		boolean respectMobGriefing,
 		boolean allowAutoContainerAccess,
+		boolean allowUnrememberedChestBorrowing,
 		boolean autoSpawnOnJoin,
 		boolean ownerFriendlyFire,
 		int shelterScanCacheTicks,
@@ -53,6 +54,7 @@ public record SoulMateConfig(
 			false,
 			true,
 			true,
+			false,
 			true,
 			false,
 			DEFAULT_SHELTER_SCAN_CACHE_TICKS,
@@ -80,7 +82,7 @@ public record SoulMateConfig(
 		return new SoulMateConfig(
 				astarMaxNodes, astarTimeBudgetNanos, globalAstarTimeBudgetNanos, teleportFallbackDistance,
 				hungerEnabled, autoArmorEnabled, allowTerrainModification,
-				respectMobGriefing, allowAutoContainerAccess, autoSpawnOnJoin, ownerFriendlyFire,
+				respectMobGriefing, allowAutoContainerAccess, allowUnrememberedChestBorrowing, autoSpawnOnJoin, ownerFriendlyFire,
 				shelterScanCacheTicks, poiScanCacheTicks, passivePickupIntervalTicks,
 				radius, maxExploreSeconds);
 	}
@@ -89,7 +91,7 @@ public record SoulMateConfig(
 		return new SoulMateConfig(
 				astarMaxNodes, astarTimeBudgetNanos, globalAstarTimeBudgetNanos, teleportFallbackDistance,
 				hungerEnabled, autoArmorEnabled, allow,
-				respectMobGriefing, allowAutoContainerAccess, autoSpawnOnJoin, ownerFriendlyFire,
+				respectMobGriefing, allowAutoContainerAccess, allowUnrememberedChestBorrowing, autoSpawnOnJoin, ownerFriendlyFire,
 				shelterScanCacheTicks, poiScanCacheTicks, passivePickupIntervalTicks,
 				exploreSearchRadius, maxExploreSeconds);
 	}
@@ -171,6 +173,7 @@ public record SoulMateConfig(
 		Boolean allowTerrainModification;
 		Boolean respectMobGriefing;
 		Boolean allowAutoContainerAccess;
+		Boolean allowUnrememberedChestBorrowing;
 		Boolean autoSpawnOnJoin;
 		Boolean ownerFriendlyFire;
 		Integer shelterScanCacheTicks;
@@ -190,6 +193,7 @@ public record SoulMateConfig(
 			raw.allowTerrainModification = cfg.allowTerrainModification;
 			raw.respectMobGriefing = cfg.respectMobGriefing;
 			raw.allowAutoContainerAccess = cfg.allowAutoContainerAccess;
+			raw.allowUnrememberedChestBorrowing = cfg.allowUnrememberedChestBorrowing;
 			raw.autoSpawnOnJoin = cfg.autoSpawnOnJoin;
 			raw.ownerFriendlyFire = cfg.ownerFriendlyFire;
 			raw.shelterScanCacheTicks = cfg.shelterScanCacheTicks;
@@ -211,6 +215,7 @@ public record SoulMateConfig(
 					allowTerrainModification != null ? allowTerrainModification : DEFAULTS.allowTerrainModification,
 					respectMobGriefing != null ? respectMobGriefing : DEFAULTS.respectMobGriefing,
 					allowAutoContainerAccess != null ? allowAutoContainerAccess : DEFAULTS.allowAutoContainerAccess,
+					allowUnrememberedChestBorrowing != null ? allowUnrememberedChestBorrowing : DEFAULTS.allowUnrememberedChestBorrowing,
 					autoSpawnOnJoin != null ? autoSpawnOnJoin : DEFAULTS.autoSpawnOnJoin,
 					ownerFriendlyFire != null ? ownerFriendlyFire : DEFAULTS.ownerFriendlyFire,
 					shelterScanCacheTicks != null ? shelterScanCacheTicks : DEFAULTS.shelterScanCacheTicks,

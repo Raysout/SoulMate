@@ -13,6 +13,9 @@ public final class DepositOrOfferItemsNode implements BtNode {
 
 	private final int maxStacks;
 	private final String completionPrefix;
+	private final String localizedKeyWithItems;
+	private final String localizedKeyNoItems;
+	private final Object[] localizedPrefixArgs;
 	private final Supplier<Map<String, Integer>> beforeSnapshotSupplier;
 	private final String optionalItemSpec;
 
@@ -23,6 +26,9 @@ public final class DepositOrOfferItemsNode implements BtNode {
 	public DepositOrOfferItemsNode(int maxStacks, String completionPrefix) {
 		this.maxStacks = Math.max(1, maxStacks);
 		this.completionPrefix = completionPrefix;
+		this.localizedKeyWithItems = null;
+		this.localizedKeyNoItems = null;
+		this.localizedPrefixArgs = new Object[0];
 		this.beforeSnapshotSupplier = null;
 		this.optionalItemSpec = "";
 	}
@@ -33,8 +39,36 @@ public final class DepositOrOfferItemsNode implements BtNode {
 			String completionPrefix) {
 		this.maxStacks = 8;
 		this.completionPrefix = completionPrefix;
+		this.localizedKeyWithItems = null;
+		this.localizedKeyNoItems = null;
+		this.localizedPrefixArgs = new Object[0];
 		this.beforeSnapshotSupplier = beforeSnapshotSupplier;
 		this.optionalItemSpec = optionalItemSpec != null ? optionalItemSpec : "";
+	}
+
+	private DepositOrOfferItemsNode(
+			Supplier<Map<String, Integer>> beforeSnapshotSupplier,
+			String optionalItemSpec,
+			String localizedKeyWithItems,
+			String localizedKeyNoItems,
+			Object[] localizedPrefixArgs) {
+		this.maxStacks = 8;
+		this.completionPrefix = "";
+		this.localizedKeyWithItems = localizedKeyWithItems;
+		this.localizedKeyNoItems = localizedKeyNoItems;
+		this.localizedPrefixArgs = localizedPrefixArgs != null ? localizedPrefixArgs.clone() : new Object[0];
+		this.beforeSnapshotSupplier = beforeSnapshotSupplier;
+		this.optionalItemSpec = optionalItemSpec != null ? optionalItemSpec : "";
+	}
+
+	public static DepositOrOfferItemsNode localized(
+			Supplier<Map<String, Integer>> beforeSnapshotSupplier,
+			String optionalItemSpec,
+			String keyWithItems,
+			String keyNoItems,
+			Object... prefixArgs) {
+		return new DepositOrOfferItemsNode(
+				beforeSnapshotSupplier, optionalItemSpec, keyWithItems, keyNoItems, prefixArgs);
 	}
 
 	@Override
@@ -68,10 +102,23 @@ public final class DepositOrOfferItemsNode implements BtNode {
 			return BtStatus.RUNNING;
 		}
 
-		String summary = tossedCount > 0
-				? completionPrefix + " (tossed " + tossedCount + " item(s))."
-				: completionPrefix + ".";
+		int given = tossedCount;
 		reset();
+		if (localizedKeyWithItems != null && localizedKeyNoItems != null) {
+			if (given > 0) {
+				Object[] args = new Object[localizedPrefixArgs.length + 1];
+				System.arraycopy(localizedPrefixArgs, 0, args, 0, localizedPrefixArgs.length);
+				args[localizedPrefixArgs.length] = given;
+				view.social().notifyOwnerLocalized(localizedKeyWithItems, args);
+			} else {
+				view.social().notifyOwnerLocalized(localizedKeyNoItems, localizedPrefixArgs);
+			}
+			view.completeActiveTask("");
+			return BtStatus.SUCCESS;
+		}
+		String summary = given > 0
+				? completionPrefix + " (tossed " + given + " item(s))."
+				: completionPrefix + ".";
 		view.completeActiveTask(summary);
 		return BtStatus.SUCCESS;
 	}

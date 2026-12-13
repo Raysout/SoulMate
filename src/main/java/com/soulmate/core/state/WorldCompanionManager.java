@@ -284,9 +284,6 @@ public final class WorldCompanionManager extends SavedData {
 		long gameTime = server.overworld().getGameTime();
 
 		CompanionEntity companion;
-		if (record != null && record.isDismissed()) {
-			return null;
-		}
 		if (record == null) {
 			companion = spawnNewGeneration(
 					player, 1, ProfileComponent.DEFAULT_UNCONFIGURED, MindState.DEFAULT, CompanionVitals.DEFAULT,
@@ -375,6 +372,43 @@ public final class WorldCompanionManager extends SavedData {
 				validated.skinRef().sourceId(),
 				validated.skinRef().value(),
 				validated.skinRef().modelType());
+	}
+
+	public boolean teleportForFollow(ServerPlayer player) {
+		if (player == null || player.isFallFlying() || player.isSpectator()) {
+			return false;
+		}
+		MinecraftServer server = player.level().getServer();
+		UUID playerUuid = player.getUUID();
+		CompanionRecord record = records.get(playerUuid);
+		if (record == null || record.isRespawning() || record.isDismissed() || record.stance() == CompanionStance.STAY) {
+			return false;
+		}
+		Optional<Vec3> safeOpt = findSafePosNear(player.level(), player.blockPosition(), 5);
+		if (safeOpt.isEmpty()) {
+			return false;
+		}
+		Optional<CompanionEntity> loaded = findOrLoadCompanion(server, record);
+		if (loaded.isEmpty()) {
+			return false;
+		}
+		CompanionEntity companion = loaded.get();
+		if (companion.stance() == CompanionStance.STAY) {
+			return false;
+		}
+		Vec3 safePos = safeOpt.get();
+		ServerLevel targetLevel = player.level();
+		if (companion.level() == targetLevel) {
+			companion.snapTo(safePos.x, safePos.y, safePos.z, player.getYRot(), 0.0f);
+			companion.getNavigation().stop();
+		} else {
+			companion.teleportTo(
+					targetLevel, safePos.x, safePos.y, safePos.z, Set.of(), player.getYRot(), 0.0f, false);
+		}
+		companion.navigationService().clear();
+		updateLastKnownPosition(playerUuid, GlobalPos.of(targetLevel.dimension(), BlockPos.containing(safePos)));
+		SoulMateNetworking.broadcastProfileSync(companion);
+		return true;
 	}
 
 	public CompanionEntity recallCompanion(ServerPlayer player) {
@@ -581,23 +615,34 @@ public final class WorldCompanionManager extends SavedData {
 	}
 
 	private static Vec3 findSafeSpawnPosition(ServerPlayer player) {
-		ServerLevel level = player.level();
-		BlockPos base = player.blockPosition();
-		int[][] offsets = {
-				{2, 0}, {-2, 0}, {0, 2}, {0, -2}, {2, 2}, {-2, -2}, {1, 0}, {0, 1}, {0, 0},
-				{3, 0}, {-3, 0}, {0, 3}, {0, -3}, {4, 0}, {-4, 0}, {0, 4}, {0, -4},
-				{5, 0}, {-5, 0}, {0, 5}, {0, -5}
-		};
-		for (int[] offset : offsets) {
-			BlockPos candidate = base.offset(offset[0], 0, offset[1]);
-			for (int dy = 2; dy >= -3; dy--) {
-				BlockPos feet = candidate.offset(0, dy, 0);
-				if (isSafeSpawnCell(level, feet)) {
-					return new Vec3(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5);
+		return findSafePosNear(player.level(), player.blockPosition(), 5).orElseGet(player::position);
+	}
+
+	public static Optional<Vec3> findSafePosNear(ServerLevel level, BlockPos base, int maxRadius) {
+		int clamped = Math.max(1, Math.min(10, maxRadius));
+		for (int ring = 1; ring <= clamped; ring++) {
+			for (int dx = -ring; dx <= ring; dx++) {
+				for (int dz = -ring; dz <= ring; dz++) {
+					if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) {
+						continue;
+					}
+					for (int dy = 2; dy >= -3; dy--) {
+						BlockPos feet = base.offset(dx, dy, dz);
+						if (isSafeSpawnCell(level, feet)) {
+							return Optional.of(new Vec3(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5));
+						}
+					}
 				}
 			}
 		}
-		return player.position();
+		// Check center column itself if safe
+		for (int dy = 2; dy >= -3; dy--) {
+			BlockPos feet = base.offset(0, dy, 0);
+			if (isSafeSpawnCell(level, feet)) {
+				return Optional.of(new Vec3(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5));
+			}
+		}
+		return Optional.empty();
 	}
 
 	private static boolean isSafeSpawnCell(ServerLevel level, BlockPos feet) {

@@ -58,14 +58,16 @@ public final class AskForItemRequest implements CompanionRequestHandler {
 		if (available <= 0) {
 			String lower = itemSpec.toLowerCase(Locale.ROOT);
 			if (lower.equals("food") || lower.equals("edible")) {
+				ctx.companion().social().notifyOwnerLocalized("message.soulmate.request.ask_for_item.no_food");
 				return RequestResult.declinedWithSuggestion(
-						"I don't have any food in my bag right now. Want me to go find some?",
+						"",
 						VoiceEvent.DECLINE,
 						FindFoodTask.ID,
 						Map.of("count", Integer.toString(Math.min(count, 16))));
 			}
+			ctx.companion().social().notifyOwnerLocalized("message.soulmate.request.ask_for_item.missing", itemSpec);
 			return RequestResult.declined(
-					"I don't have any '" + itemSpec + "' on me right now. Ask me to gather some if you need it!",
+					"",
 					VoiceEvent.DECLINE);
 		}
 
@@ -74,8 +76,9 @@ public final class AskForItemRequest implements CompanionRequestHandler {
 				new ReturnToOwnerNode(2.4, 1.25, 100L),
 				new GiveRequestedItemNode(itemSpec, toBring)
 		));
+		ctx.companion().social().notifyOwnerLocalized("message.soulmate.request.ask_for_item.bringing", toBring, itemSpec);
 		return RequestResult.asyncSubtree(
-				"Sure! Bringing you " + toBring + "x " + itemSpec + ".",
+				"",
 				VoiceEvent.AGREE,
 				subtree);
 	}

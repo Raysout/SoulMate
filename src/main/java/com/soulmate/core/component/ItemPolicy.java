@@ -90,6 +90,33 @@ public final class ItemPolicy {
 				&& (stack.has(DataComponents.FOOD) || stack.is(SoulMateTags.COMPANION_EDIBLE));
 	}
 
+	/**
+	 * Safe food for autonomous self-healing/hunger: excludes personal gifts, rare/valuable items
+	 * (golden apples, chorus fruit), harmful foods (rotten flesh, spider eye, pufferfish, raw chicken),
+	 * and anything listed in {@code #soulmate:companion_forbidden_food}.
+	 */
+	public static boolean isSafeSelfConsumeFood(ItemStack stack) {
+		if (!isEdible(stack) || isPersonalGift(stack)) {
+			return false;
+		}
+		if (stack.is(SoulMateTags.COMPANION_FORBIDDEN_FOOD)) {
+			return false;
+		}
+		if (stack.is(Items.GOLDEN_APPLE)
+				|| stack.is(Items.ENCHANTED_GOLDEN_APPLE)
+				|| stack.is(Items.CHORUS_FRUIT)
+				|| stack.is(Items.SUSPICIOUS_STEW)
+				|| stack.is(Items.OMINOUS_BOTTLE)
+				|| stack.is(Items.ROTTEN_FLESH)
+				|| stack.is(Items.SPIDER_EYE)
+				|| stack.is(Items.POISONOUS_POTATO)
+				|| stack.is(Items.PUFFERFISH)
+				|| stack.is(Items.CHICKEN)) {
+			return false;
+		}
+		return true;
+	}
+
 	public static boolean isEquipmentOrTool(ItemStack stack) {
 		return stack != null && !stack.isEmpty() && stack.isDamageableItem() && !isEdible(stack);
 	}

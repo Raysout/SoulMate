@@ -216,6 +216,22 @@ final class CompanionSubViews {
 			}
 
 			@Override
+			public Optional<String> borrowHarvestToolFromChest(
+					int chestX, int chestY, int chestZ, int targetX, int targetY, int targetZ) {
+				return entity.level() instanceof ServerLevel level
+						? com.soulmate.core.world.WorldChestToolService.borrowHarvestToolFromChest(
+								entity, level, new BlockPos(chestX, chestY, chestZ), new BlockPos(targetX, targetY, targetZ))
+						: Optional.empty();
+			}
+
+			@Override
+			public boolean returnBorrowedToolToChest(int chestX, int chestY, int chestZ, String borrowedItemId) {
+				return entity.level() instanceof ServerLevel level
+						&& com.soulmate.core.world.WorldChestToolService.returnBorrowedToolToChest(
+								entity, level, new BlockPos(chestX, chestY, chestZ), borrowedItemId);
+			}
+
+			@Override
 			@SuppressWarnings("deprecation")
 			public boolean tryAcquireHarvestToolFromBaseChest(int targetX, int targetY, int targetZ) {
 				return entity.level() instanceof ServerLevel level

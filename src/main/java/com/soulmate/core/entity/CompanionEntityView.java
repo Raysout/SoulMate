@@ -91,11 +91,14 @@ final class CompanionEntityView implements CompanionView {
 	@Override public float health() { return entity.getHealth(); }
 	@Override public float maxHealth() { return entity.getMaxHealth(); }
 
+	private static final long DANGER_ESCAPE_COOLDOWN_TICKS = 40L;
+	private long lastDangerEscapeTick = Long.MIN_VALUE;
+
 	@Override
 	public boolean isInImmediateDanger() {
 		// Normal underwater breathing (<= 90 air) is handled smoothly by CompanionSwimController without cancelling tasks;
 		// only treat drowning as a Survival emergency if trapped below critical air (< 30 ticks / 1 bubble).
-		return entity.isInLava() || entity.isOnFire() || entity.getAirSupply() < 30;
+		return entity.isInLava() || entity.isOnFire() || (entity.isInWater() && entity.getAirSupply() < 30);
 	}
 
 	@Override
@@ -117,11 +120,47 @@ final class CompanionEntityView implements CompanionView {
 
 	@Override
 	public boolean escapeDanger() {
-		if (entity.isInLava() || entity.isOnFire()) {
-			return teleportNearOwner();
+		if (!(entity.level() instanceof ServerLevel level)) {
+			return false;
 		}
-		if (entity.isInWater() && entity.getAirSupply() < 30) {
-			return teleportNearOwner();
+		long now = level.getGameTime();
+		if (lastDangerEscapeTick != Long.MIN_VALUE && now - lastDangerEscapeTick < DANGER_ESCAPE_COOLDOWN_TICKS) {
+			return false;
+		}
+		BlockPos feet = entity.blockPosition();
+		boolean inDirectHazard = entity.isInLava()
+				|| (entity.isInWater() && entity.getAirSupply() < 30)
+				|| !level.getFluidState(feet).isEmpty()
+				|| level.getBlockState(feet).getBlock() instanceof net.minecraft.world.level.block.FireBlock
+				|| level.getBlockState(feet).getBlock() instanceof net.minecraft.world.level.block.CampfireBlock
+				|| level.getBlockState(feet.below()).getBlock() instanceof net.minecraft.world.level.block.MagmaBlock;
+
+		if (entity.isOnFire() && !inDirectHazard) {
+			// Residual fire on dry land: steer toward nearby water instead of teleport-spamming
+			Optional<BlockPos3i> water = com.soulmate.core.world.ReflexPerceptionService.findNearestWaterPos(entity, level, 8);
+			if (water.isPresent()) {
+				BlockPos3i w = water.get();
+				stepAStarToBlock(w.x(), w.y(), w.z(), 1.2, 1.25, false, true, false);
+				return false;
+			}
+			return false;
+		}
+
+		// Local escape first: preserves STAY stance and stayAnchor without teleporting to owner!
+		Optional<net.minecraft.world.phys.Vec3> localSafe = WorldCompanionManager.findSafePosNear(level, feet, 8);
+		if (localSafe.isPresent()) {
+			net.minecraft.world.phys.Vec3 pos = localSafe.get();
+			entity.snapTo(pos.x, pos.y, pos.z, entity.getYRot(), entity.getXRot());
+			entity.getNavigation().stop();
+			entity.navigationService().clear();
+			lastDangerEscapeTick = now;
+			return true;
+		}
+
+		// Fallback to owner ONLY when NOT in STAY mode and owner has a safe landing cell
+		if (entity.stance() != com.soulmate.api.mind.CompanionStance.STAY && teleportNearOwner()) {
+			lastDangerEscapeTick = now;
+			return true;
 		}
 		return false;
 	}
@@ -205,8 +244,7 @@ final class CompanionEntityView implements CompanionView {
 		if (owner == null || !(entity.level() instanceof ServerLevel level)) {
 			return false;
 		}
-		WorldCompanionManager.get(level.getServer()).recallCompanion(owner);
-		return true;
+		return WorldCompanionManager.get(level.getServer()).teleportForFollow(owner);
 	}
 
 	@Override

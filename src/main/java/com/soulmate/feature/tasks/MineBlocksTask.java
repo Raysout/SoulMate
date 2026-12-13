@@ -75,10 +75,13 @@ public final class MineBlocksTask {
 		private Map<String, Integer> initialBagSnapshot;
 		private BlockPos3i currentTarget;
 		private BlockPos3i toolChestTarget;
+		private BlockPos3i borrowedToolChest;
+		private String borrowedToolItemId;
 		private BlockPos3i lastMinedTarget;
 		private int minedCount = 0;
 		private boolean inBreakPhase = false;
 		private boolean collectingDrops = false;
+		private boolean returningBorrowedTool = false;
 		private boolean delivering = false;
 		private boolean returningAfterFailedExplore = false;
 
@@ -92,7 +95,11 @@ public final class MineBlocksTask {
 			this.deliverStep = new SequenceNode(List.of(
 					new CollectDropsNode(6.5, "", 1.15, 70L),
 					new ReturnToOwnerNode(2.4, 1.15, 500L),
-					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "", "Finished mining " + targetSpec)
+					DepositOrOfferItemsNode.localized(
+							() -> initialBagSnapshot, "",
+							"message.soulmate.task.mine_blocks.done_items",
+							"message.soulmate.task.mine_blocks.done",
+							targetSpec)
 			));
 		}
 
@@ -114,6 +121,34 @@ public final class MineBlocksTask {
 				view.orders().failActiveTask("");
 				return BtStatus.FAILURE;
 			}
+			if (returningBorrowedTool) {
+				if (borrowedToolChest == null || borrowedToolItemId == null || borrowedToolItemId.isBlank()) {
+					returningBorrowedTool = false;
+					delivering = true;
+					return deliverStep.tick(ctx);
+				}
+				ctx.blackboard().set(CompanionMemoryKeys.TASK_CHEST_POS, borrowedToolChest);
+				BtStatus chestWalk = chestMoveStep.tick(ctx);
+				if (chestWalk == BtStatus.RUNNING) {
+					return BtStatus.RUNNING;
+				}
+				chestMoveStep.onStop(ctx);
+				if (chestWalk == BtStatus.SUCCESS) {
+					if (!view.focusWorldAction(
+							borrowedToolChest.x() + 0.5, borrowedToolChest.y() + 0.5, borrowedToolChest.z() + 0.5)) {
+						return BtStatus.RUNNING;
+					}
+					view.swingHand();
+					view.bag().returnBorrowedToolToChest(
+							borrowedToolChest.x(), borrowedToolChest.y(), borrowedToolChest.z(), borrowedToolItemId);
+				}
+				ctx.blackboard().remove(CompanionMemoryKeys.TASK_CHEST_POS);
+				borrowedToolChest = null;
+				borrowedToolItemId = null;
+				returningBorrowedTool = false;
+				delivering = true;
+				return deliverStep.tick(ctx);
+			}
 			if (delivering) {
 				return deliverStep.tick(ctx);
 			}
@@ -126,8 +161,7 @@ public final class MineBlocksTask {
 				collectingDrops = false;
 			}
 			if (minedCount >= targetCount) {
-				delivering = true;
-				return deliverStep.tick(ctx);
+				return beginDeliveryOrToolReturn(ctx);
 			}
 
 			if (currentTarget == null) {
@@ -156,8 +190,7 @@ public final class MineBlocksTask {
 						}
 						if (outcome == FrontierExploreHelper.StepOutcome.EXHAUSTED) {
 							if (minedCount > 0) {
-								delivering = true;
-								return deliverStep.tick(ctx);
+								return beginDeliveryOrToolReturn(ctx);
 							}
 							returningAfterFailedExplore = true;
 							return BtStatus.RUNNING;
@@ -197,14 +230,14 @@ public final class MineBlocksTask {
 								return BtStatus.RUNNING;
 							}
 							if (minedCount > 0) {
-								delivering = true;
-								return deliverStep.tick(ctx);
+								return beginDeliveryOrToolReturn(ctx);
 							}
 							if (explorer.effectiveRadiusUsed() > 0) {
 								returningAfterFailedExplore = true;
 								return BtStatus.RUNNING;
 							}
-							view.orders().failActiveTask("Couldn't find any exposed " + targetSpec + " nearby.");
+							view.social().notifyOwnerLocalized("message.soulmate.task.mine_blocks.none_found", targetSpec);
+							view.orders().failActiveTask("");
 							return BtStatus.FAILURE;
 						}
 						return BtStatus.RUNNING;
@@ -231,15 +264,20 @@ public final class MineBlocksTask {
 					return BtStatus.RUNNING;
 				}
 				view.swingHand();
-				boolean took = view.bag().takeHarvestToolFromChest(
-						toolChestTarget.x(), toolChestTarget.y(), toolChestTarget.z(),
+				BlockPos3i sourceChest = toolChestTarget;
+				Optional<String> borrowed = view.bag().borrowHarvestToolFromChest(
+						sourceChest.x(), sourceChest.y(), sourceChest.z(),
 						currentTarget.x(), currentTarget.y(), currentTarget.z());
 				clearToolChest(ctx);
-				if (!took || !view.canHarvestBlock(currentTarget.x(), currentTarget.y(), currentTarget.z())) {
+				if (borrowed.isEmpty() || !view.canHarvestBlock(currentTarget.x(), currentTarget.y(), currentTarget.z())) {
 					clearCurrentTarget(ctx);
 					view.social().notifyOwnerLocalized("message.soulmate.missing_tool", targetSpec);
 					view.failActiveTask("");
 					return BtStatus.FAILURE;
+				}
+				if (!borrowed.get().isBlank()) {
+					borrowedToolChest = sourceChest;
+					borrowedToolItemId = borrowed.get();
 				}
 				return BtStatus.RUNNING;
 			}
@@ -303,6 +341,16 @@ public final class MineBlocksTask {
 			return BtStatus.RUNNING;
 		}
 
+		private BtStatus beginDeliveryOrToolReturn(BtContext ctx) {
+			if (borrowedToolChest != null && borrowedToolItemId != null && !borrowedToolItemId.isBlank()) {
+				returningBorrowedTool = true;
+				ctx.blackboard().set(CompanionMemoryKeys.TASK_CHEST_POS, borrowedToolChest);
+				return BtStatus.RUNNING;
+			}
+			delivering = true;
+			return deliverStep.tick(ctx);
+		}
+
 		private void clearToolChest(BtContext ctx) {
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_CHEST_POS);
 			toolChestTarget = null;
@@ -338,6 +386,9 @@ public final class MineBlocksTask {
 			explorer.reset(ctx);
 			clearToolChest(ctx);
 			clearCurrentTarget(ctx);
+			borrowedToolChest = null;
+			borrowedToolItemId = null;
+			returningBorrowedTool = false;
 			ctx.blackboard().remove(CompanionMemoryKeys.TASK_PROGRESS_COUNT);
 			scanCursor = null;
 			initialBagSnapshot = null;

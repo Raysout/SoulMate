@@ -89,11 +89,17 @@ public final class ChopWoodTask {
 			this.deliverWithCollectStep = new SequenceNode(List.of(
 					new CollectDropsNode(8.5, "#minecraft:logs", 1.15, 80L),
 					new ReturnToOwnerNode(2.4, 1.15, 500L),
-					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "#minecraft:logs", "Finished chopping wood")
+					DepositOrOfferItemsNode.localized(
+							() -> initialBagSnapshot, "#minecraft:logs",
+							"message.soulmate.task.chop_wood.done_items",
+							"message.soulmate.task.chop_wood.done")
 			));
 			this.deliverDirectStep = new SequenceNode(List.of(
 					new ReturnToOwnerNode(2.4, 1.15, 500L),
-					new DepositOrOfferItemsNode(() -> initialBagSnapshot, "#minecraft:logs", "Finished chopping wood")
+					DepositOrOfferItemsNode.localized(
+							() -> initialBagSnapshot, "#minecraft:logs",
+							"message.soulmate.task.chop_wood.done_items",
+							"message.soulmate.task.chop_wood.done")
 			));
 		}
 
@@ -219,7 +225,8 @@ public final class ChopWoodTask {
 								returningAfterFailedExplore = true;
 								return BtStatus.RUNNING;
 							}
-							view.orders().failActiveTask("Couldn't find any reachable natural trees nearby.");
+							view.social().notifyOwnerLocalized("message.soulmate.task.chop_wood.none_found");
+							view.orders().failActiveTask("");
 							return BtStatus.FAILURE;
 						}
 						return BtStatus.RUNNING;

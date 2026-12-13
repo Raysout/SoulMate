@@ -69,7 +69,8 @@ public final class FollowOwnerNode implements BtNode {
 		if (distSq > teleportDist * teleportDist) {
 			resetState();
 			motor.stop();
-			return motor.teleportNearOwner() ? BtStatus.SUCCESS : BtStatus.FAILURE;
+			// If owner is flying/over lava with no safe landing cell, wait calmly instead of teleporting into danger
+			return motor.teleportNearOwner() ? BtStatus.SUCCESS : BtStatus.RUNNING;
 		}
 
 		// Never stop floating in water or stranded on own scaffold while owner is standing on dry land

@@ -12,9 +12,12 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.NeutralMob;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.monster.piglin.AbstractPiglin;
+import net.minecraft.world.entity.monster.spider.Spider;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -178,14 +181,25 @@ public final class WorldSituationSampler {
 	 * in Creative or the Creeper isn't targeting anyone), preventing unnecessary explosions near the player.
 	 */
 	public static boolean shouldDefendAgainst(CompanionEntity companion, ServerPlayer owner, Mob mob) {
+		if (mob == null || !mob.isAlive() || mob.hasCustomName()) {
+			return false;
+		}
+		boolean activelyTargetingAlly = mob.getTarget() == owner
+				|| mob.getTarget() == companion
+				|| owner.getLastHurtByMob() == mob
+				|| companion.getLastHurtByMob() == mob;
 		if (mob instanceof Creeper creeper) {
-			boolean activelyThreatening = creeper.isIgnited()
-					|| creeper.getSwellDir() > 0
-					|| creeper.getTarget() == owner
-					|| creeper.getTarget() == companion;
+			boolean activelyThreatening = activelyTargetingAlly
+					|| creeper.isIgnited()
+					|| creeper.getSwellDir() > 0;
 			if (!activelyThreatening && (owner.isCreative() || owner.isSpectator() || creeper.distanceToSqr(owner) > 16.0)) {
 				return false;
 			}
+			return true;
+		}
+		// Never provoke neutral mobs (Endermen, Zombified Piglins, Piglins, daytime Spiders) unless already aggroed
+		if (mob instanceof NeutralMob || mob instanceof AbstractPiglin || mob instanceof Spider) {
+			return activelyTargetingAlly;
 		}
 		return true;
 	}

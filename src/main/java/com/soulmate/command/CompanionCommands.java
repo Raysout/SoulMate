@@ -21,6 +21,7 @@ import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
@@ -76,23 +77,18 @@ public final class CompanionCommands {
 						.then(Commands.literal("stay").executes(ctx -> runStance(ctx, CompanionStance.STAY)))
 						.then(Commands.literal("assist").executes(ctx -> runStance(ctx, CompanionStance.ASSIST))))
 				.then(Commands.literal("ask")
-						.then(Commands.argument("requestId", StringArgumentType.string())
+						.then(Commands.argument("requestId", IdentifierArgument.id())
 								.suggests(REQUEST_SUGGESTIONS)
-								.executes(ctx -> runAsk(ctx, null, null))
-								.then(Commands.argument("arg1", StringArgumentType.string())
-										.executes(ctx -> runAsk(ctx, StringArgumentType.getString(ctx, "arg1"), null))
-										.then(Commands.argument("arg2", StringArgumentType.string())
-												.executes(ctx -> runAsk(
-														ctx,
-														StringArgumentType.getString(ctx, "arg1"),
-														StringArgumentType.getString(ctx, "arg2")))))))
+								.executes(ctx -> runAsk(ctx, null))
+								.then(Commands.argument("args", StringArgumentType.greedyString())
+										.executes(ctx -> runAsk(ctx, StringArgumentType.getString(ctx, "args"))))))
 				.then(Commands.literal("task")
-						.then(Commands.argument("taskId", StringArgumentType.string())
+						.then(Commands.argument("taskId", IdentifierArgument.id())
 								.suggests(TASK_SUGGESTIONS)
 								.executes(ctx -> runTask(ctx, null, null))
 								.then(Commands.argument("count", IntegerArgumentType.integer(1, 64))
 										.executes(ctx -> runTask(ctx, IntegerArgumentType.getInteger(ctx, "count"), null))
-										.then(Commands.argument("target", StringArgumentType.string())
+										.then(Commands.argument("target", StringArgumentType.greedyString())
 												.executes(ctx -> runTask(
 														ctx,
 														IntegerArgumentType.getInteger(ctx, "count"),
@@ -147,7 +143,13 @@ public final class CompanionCommands {
 		if (player == null) {
 			return 0;
 		}
-		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).recallCompanion(player);
+		WorldCompanionManager manager = WorldCompanionManager.get(player.level().getServer());
+		Optional<CompanionRecord> recOpt = manager.getRecord(player.getUUID());
+		if (recOpt.isPresent() && recOpt.get().isDismissed()) {
+			ctx.getSource().sendFailure(Component.translatable("command.soulmate.recall_dismissed"));
+			return 0;
+		}
+		CompanionEntity companion = manager.recallCompanion(player);
 		if (companion == null) {
 			ctx.getSource().sendFailure(Component.translatable("command.soulmate.respawning"));
 			return 0;
@@ -271,12 +273,8 @@ public final class CompanionCommands {
 		if (player == null) {
 			return 0;
 		}
-		String rawId = StringArgumentType.getString(ctx, "taskId").trim();
-		Identifier taskId = rawId.indexOf(':') >= 0 ? Identifier.tryParse(rawId) : SoulMateMod.id(rawId);
-		if (taskId == null) {
-			ctx.getSource().sendFailure(Component.translatable("command.soulmate.invalid_task_id", rawId));
-			return 0;
-		}
+		Identifier rawId = IdentifierArgument.getId(ctx, "taskId");
+		Identifier taskId = resolveTaskId(rawId);
 		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).ensureCompanionForPlayer(player);
 		if (companion == null) {
 			return 0;
@@ -286,7 +284,7 @@ public final class CompanionCommands {
 			params.put("count", Integer.toString(count));
 		}
 		if (target != null && !target.isBlank()) {
-			params.put("target", target);
+			params.put("target", stripOuterQuotes(target.trim()));
 		}
 		boolean ok = companion.issueOrder(player, taskId, params);
 		if (!ok) {
@@ -296,17 +294,13 @@ public final class CompanionCommands {
 		return 1;
 	}
 
-	private static int runAsk(CommandContext<CommandSourceStack> ctx, String arg1, String arg2) {
+	private static int runAsk(CommandContext<CommandSourceStack> ctx, String rawArgs) {
 		ServerPlayer player = ctx.getSource().getPlayer();
 		if (player == null) {
 			return 0;
 		}
-		String rawId = StringArgumentType.getString(ctx, "requestId").trim();
-		Identifier reqId = rawId.indexOf(':') >= 0 ? Identifier.tryParse(rawId) : SoulMateMod.id(rawId);
-		if (reqId == null) {
-			ctx.getSource().sendFailure(Component.translatable("command.soulmate.invalid_request_id", rawId));
-			return 0;
-		}
+		Identifier rawId = IdentifierArgument.getId(ctx, "requestId");
+		Identifier reqId = resolveRequestId(rawId);
 		Optional<CompanionRequestHandler> handlerOpt = SoulMateRegistriesImpl.instance().requests().get(reqId);
 		if (handlerOpt.isEmpty()) {
 			ctx.getSource().sendFailure(Component.translatable("command.soulmate.unknown_request", reqId.toString()));
@@ -318,13 +312,51 @@ public final class CompanionCommands {
 		}
 		Map<String, String> params = new HashMap<>();
 		List<TaskParamSpec> specs = handlerOpt.get().parameters();
-		if (arg1 != null && !specs.isEmpty()) {
-			params.put(specs.get(0).name(), arg1);
-		}
-		if (arg2 != null && specs.size() > 1) {
-			params.put(specs.get(1).name(), arg2);
+		if (rawArgs != null && !rawArgs.isBlank()) {
+			String[] parts = rawArgs.trim().split("\\s+", 2);
+			if (parts.length > 0 && !specs.isEmpty()) {
+				params.put(specs.get(0).name(), stripOuterQuotes(parts[0]));
+			}
+			if (parts.length > 1 && specs.size() > 1) {
+				params.put(specs.get(1).name(), stripOuterQuotes(parts[1]));
+			}
 		}
 		return companion.submitRequest(player, reqId, params).isPresent() ? 1 : 0;
+	}
+
+	private static Identifier resolveTaskId(Identifier id) {
+		var tasks = SoulMateRegistriesImpl.instance().tasks();
+		if (tasks.get(id).isPresent()) {
+			return id;
+		}
+		if ("minecraft".equals(id.getNamespace())) {
+			Identifier soulmateId = SoulMateMod.id(id.getPath());
+			if (tasks.get(soulmateId).isPresent()) {
+				return soulmateId;
+			}
+		}
+		return id;
+	}
+
+	private static Identifier resolveRequestId(Identifier id) {
+		var requests = SoulMateRegistriesImpl.instance().requests();
+		if (requests.get(id).isPresent()) {
+			return id;
+		}
+		if ("minecraft".equals(id.getNamespace())) {
+			Identifier soulmateId = SoulMateMod.id(id.getPath());
+			if (requests.get(soulmateId).isPresent()) {
+				return soulmateId;
+			}
+		}
+		return id;
+	}
+
+	private static String stripOuterQuotes(String value) {
+		if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+			return value.substring(1, value.length() - 1);
+		}
+		return value;
 	}
 
 	private static int runVoices(CommandContext<CommandSourceStack> ctx) {

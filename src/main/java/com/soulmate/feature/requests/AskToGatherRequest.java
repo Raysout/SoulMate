@@ -69,12 +69,14 @@ public final class AskToGatherRequest implements CompanionRequestHandler {
 
 		boolean queued = ctx.companion().enqueueOrder(targetTaskId, taskParams);
 		if (!queued) {
+			ctx.companion().social().notifyOwnerLocalized("message.soulmate.request.ask_to_gather.busy");
 			return RequestResult.declined(
-					"My hands are full right now — let me finish or cancel my current orders first!",
+					"",
 					VoiceEvent.DECLINE);
 		}
+		ctx.companion().social().notifyOwnerLocalized("message.soulmate.request.ask_to_gather.accepted", count, resource);
 		return RequestResult.fulfilled(
-				"Of course! I'll gather " + count + " " + resource + " for you.",
+				"",
 				VoiceEvent.AGREE);
 	}
 }
