@@ -30,6 +30,7 @@ import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.component.RequestQueueComponent;
 import com.soulmate.core.component.TaskQueueComponent;
 import com.soulmate.core.component.VitalsComponent;
+import com.soulmate.core.menu.CompanionEquipmentMenu;
 import com.soulmate.core.pathing.CompanionNavigationService;
 import com.soulmate.core.state.WorldCompanionManager;
 import com.soulmate.network.SoulMateNetworking;
@@ -314,10 +315,11 @@ public final class CompanionEntity extends PathfinderMob {
 			return false;
 		}
 		if (requester.level() != this.level() || requester.distanceToSqr(this) > 10.0 * 10.0) {
+			requester.sendSystemMessage(Component.translatable("message.soulmate.bag.too_far", profile.name()));
 			return false;
 		}
 		requester.openMenu(new SimpleMenuProvider(
-				(syncId, playerInv, p) -> ChestMenu.threeRows(syncId, playerInv, new CompanionInventoryContainer(this)),
+				(syncId, playerInv, p) -> new CompanionEquipmentMenu(syncId, playerInv, new CompanionInventoryContainer(this)),
 				Component.translatable("screen.soulmate.bag.title", profile.name())));
 		return true;
 	}
@@ -386,6 +388,12 @@ public final class CompanionEntity extends PathfinderMob {
 		if (lastPositionSyncTick < 0L || gameTime - lastPositionSyncTick >= POSITION_SYNC_INTERVAL_TICKS) {
 			lastPositionSyncTick = gameTime;
 			manager.syncRuntimeState(this, level);
+		}
+		if ((gameTime + Math.abs(getId())) % 20L == 0L) {
+			ServerPlayer onlineOwner = level.getServer().getPlayerList().getPlayer(ownerUuid);
+			if (onlineOwner != null && !onlineOwner.isRemoved()) {
+				SoulMateNetworking.sendUiSync(onlineOwner, this, false);
+			}
 		}
 
 		brain.tick(level);

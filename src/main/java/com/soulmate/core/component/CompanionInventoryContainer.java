@@ -7,19 +7,41 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Live 27-slot {@link Container} view over a companion's equipment and bag for vanilla {@code ChestMenu.threeRows}.
+ * Live 32-slot {@link Container} over all 6 companion equipment slots + 26 backpack slots:
  * <ul>
- *   <li>Slot {@code 0}: Companion's live main hand ({@link EquipmentSlot#MAINHAND}) — placing a tool/weapon here equips it visually in 3D.</li>
- *   <li>Slots {@code 1..26}: Persistent backpack slots ({@link InventoryComponent}).</li>
+ *   <li>0: HEAD, 1: CHEST, 2: LEGS, 3: FEET, 4: MAINHAND, 5: OFFHAND</li>
+ *   <li>6..31: Persistent backpack ({@link InventoryComponent})</li>
  * </ul>
+ * Uses a dirty flag and flushes persistence on {@link #stopOpen(Player)} instead of re-encoding JSON on every click.
  */
 public final class CompanionInventoryContainer implements Container {
-	public static final int CONTAINER_SIZE = 27;
+	public static final int SLOT_HEAD = 0;
+	public static final int SLOT_CHEST = 1;
+	public static final int SLOT_LEGS = 2;
+	public static final int SLOT_FEET = 3;
+	public static final int SLOT_MAINHAND = 4;
+	public static final int SLOT_OFFHAND = 5;
+	public static final int EQUIP_SLOTS = 6;
+	public static final int CONTAINER_SIZE = EQUIP_SLOTS + InventoryComponent.SIZE;
+
+	public static final EquipmentSlot[] EQUIPMENT_ORDER = {
+			EquipmentSlot.HEAD,
+			EquipmentSlot.CHEST,
+			EquipmentSlot.LEGS,
+			EquipmentSlot.FEET,
+			EquipmentSlot.MAINHAND,
+			EquipmentSlot.OFFHAND
+	};
 
 	private final CompanionEntity companion;
+	private boolean dirty = false;
 
 	public CompanionInventoryContainer(CompanionEntity companion) {
 		this.companion = companion;
+	}
+
+	public CompanionEntity companion() {
+		return companion;
 	}
 
 	@Override
@@ -29,8 +51,10 @@ public final class CompanionInventoryContainer implements Container {
 
 	@Override
 	public boolean isEmpty() {
-		if (!companion.getMainHandItem().isEmpty()) {
-			return false;
+		for (EquipmentSlot slot : EQUIPMENT_ORDER) {
+			if (!companion.getItemBySlot(slot).isEmpty()) {
+				return false;
+			}
 		}
 		for (int i = 0; i < InventoryComponent.SIZE; i++) {
 			if (!companion.inventory().getSlot(i).isEmpty()) {
@@ -42,10 +66,10 @@ public final class CompanionInventoryContainer implements Container {
 
 	@Override
 	public ItemStack getItem(int slot) {
-		if (slot == 0) {
-			return companion.getMainHandItem();
+		if (slot >= 0 && slot < EQUIP_SLOTS) {
+			return companion.getItemBySlot(EQUIPMENT_ORDER[slot]);
 		}
-		int bagIndex = slot - 1;
+		int bagIndex = slot - EQUIP_SLOTS;
 		if (bagIndex >= 0 && bagIndex < InventoryComponent.SIZE) {
 			return companion.inventory().getSlot(bagIndex);
 		}
@@ -80,12 +104,12 @@ public final class CompanionInventoryContainer implements Container {
 	@Override
 	public void setItem(int slot, ItemStack stack) {
 		ItemStack safe = stack != null ? stack : ItemStack.EMPTY;
-		if (slot == 0) {
-			companion.setItemSlot(EquipmentSlot.MAINHAND, safe);
+		if (slot >= 0 && slot < EQUIP_SLOTS) {
+			companion.setItemSlot(EQUIPMENT_ORDER[slot], safe);
 			setChanged();
 			return;
 		}
-		int bagIndex = slot - 1;
+		int bagIndex = slot - EQUIP_SLOTS;
 		if (bagIndex >= 0 && bagIndex < InventoryComponent.SIZE) {
 			companion.inventory().setSlot(bagIndex, safe);
 			setChanged();
@@ -94,7 +118,14 @@ public final class CompanionInventoryContainer implements Container {
 
 	@Override
 	public void setChanged() {
-		companion.syncStateToManagerNow();
+		dirty = true;
+	}
+
+	public void flushIfDirty() {
+		if (dirty) {
+			dirty = false;
+			companion.syncStateToManagerNow();
+		}
 	}
 
 	@Override
@@ -108,7 +139,9 @@ public final class CompanionInventoryContainer implements Container {
 
 	@Override
 	public void clearContent() {
-		companion.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+		for (EquipmentSlot slot : EQUIPMENT_ORDER) {
+			companion.setItemSlot(slot, ItemStack.EMPTY);
+		}
 		for (int i = 0; i < InventoryComponent.SIZE; i++) {
 			companion.inventory().setSlot(i, ItemStack.EMPTY);
 		}

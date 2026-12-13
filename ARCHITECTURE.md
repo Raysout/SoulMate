@@ -154,8 +154,8 @@ src/gametest/java/com/soulmate/gametest/  // Модульный живой Clien
 - Fabric Loom: `1.19.7` (`net.fabricmc.fabric-loom`, `splitEnvironmentSourceSets()`)
 - Gradle Wrapper: `9.8.2`
 - Java Toolchain: `Java 25` (`OpenJDK 25`)
-- Сетевой протокол: `PROTOCOL_VERSION = 5`
-- Автотесты: `119` JUnit 5 тестов (18 наборов, `.\gradlew.bat test` — PASS) + модульный `ClientGameTest`.
+- Сетевой протокол: `PROTOCOL_VERSION = 6`
+- Автотесты: `122` JUnit 5 тестов (19 наборов, `.\gradlew.bat build` — PASS) + модульный `ClientGameTest`.
 
 ### Ключи `Blackboard` (`CompanionMemoryKeys`)
 - `soulmate:owner_present` (`Boolean`, TTL 20t) — онлайн ли владелец и в том же измерении (`OwnerSensor`).
@@ -185,9 +185,10 @@ src/gametest/java/com/soulmate/gametest/  // Модульный живой Clien
 - **`SkinSourceRegistry` (3):** `soulmate:preset`, `soulmate:file` (PNG ≤ 24 КБ по SHA-256), `soulmate:player`.
 - **Клиентский `CompanionVisualLayerRegistry` (2):** `soulmate:builtin_female_chest` + условный `soulmate:wildfire_gender_compat`.
 - **Датапак-теги:** `#soulmate:companion_edible`, `#soulmate:companion_forbidden_food`, `#soulmate:path_breakable`, `#soulmate:mine_denylist`.
-- **Сетевые пакеты (`PROTOCOL_VERSION = 4`, 6 S2C + 9 C2S):**
-  - *S2C:* `open_onboarding`, `open_menu`, `profile_sync`, `skin_data`, `skin_request_status`, `play_voice`.
-  - *C2S:* `save_profile`, `upload_skin`, `request_skin`, `issue_task`, `cancel_task`, `submit_request`, `open_inventory`, `set_stance`, `dismiss_companion`.
+- **`CompanionDataSectionRegistry` (Этап 6):** `SoulMateRegistries#registerUiDataProvider(CompanionUiDataProvider)` — расширяемая сервер→клиент синхронизация пользовательских секций UI в `CompanionUiSnapshot`.
+- **Клиентские UI-реестры (Этап 6, `com.soulmate.client.ui.*`):** `CompanionUiTabRegistry` (4 вкладки Варианта 1: `overview`, `journal`, `skills` seam, `appearance`), `CompanionRadialActionRegistry` (8 секторов кругового меню `[G]`), `CompanionHudWidgetRegistry` (компактная HUD-карточка `[H]`), единая тема `SoulMateTheme` с плавными анимациями.
+- **32-слотовый контейнер (`SoulMateMenus.COMPANION_EQUIPMENT`):** `CompanionEquipmentMenu` + `CompanionEquipmentScreen` (6 слотов экипировки `HEAD/CHEST/LEGS/FEET/MAINHAND/OFFHAND` + 26 слотов рюкзака + переключатель личного подарка `★` + сброс на закрытии `flushIfDirty()`).
+- **Сетевые пакеты (`PROTOCOL_VERSION = 6`, 7 S2C + 12 C2S):** добавлены `ui_sync` (S2C), `request_menu_open`, `waypoint_goto`, `toggle_gift` (C2S).
 
 ---
 
@@ -221,9 +222,10 @@ src/gametest/java/com/soulmate/gametest/  // Модульный живой Clien
   7. `cancelOrders` и `onCompanionDied` синхронно очищают `WorldCompanionManager.taskQueues`.
   8. Единый `checkProtocolVersion` на всех C2S, `protocolVersion` + `canSend` в `PlayCompanionVoiceS2CPayload` (`PROTOCOL_VERSION = 5`), `PlayerLookup.tracking` в `broadcastProfileSync`.
   9. `VoicePackRegistry` синхронизирован для потокобезопасных чтений/перезагрузок.
-- **Остались на Этапы 6 и 10 (#10–#12):**
-  10. **[HIGH — Этап 6]** Недоступны 5 слотов экипировки (`HEAD/CHEST/LEGS/FEET/OFFHAND`) в 27-слотовом `CompanionInventoryContainer` + тяжёлая сериализация на каждый клик.
-  11. **[MEDIUM-HIGH — Этап 6]** Дефекты `CompanionMenuScreen`: дубль импорта, сброс `EditBox` при `rebuildWidgets()`, коллизия кнопок при ≥ 3 параметрах, не проверяются `requiredSkills`, статичная шапка.
+- **Закрыты на Этапе 6 (#10–#11):**
+  10. 32-слотовый `CompanionInventoryContainer` + `CompanionEquipmentMenu` + `CompanionEquipmentScreen` открыли доступ ко всем 6 слотам экипировки + 26 слотам рюкзака, добавлен переключатель `soulmate_gift`, а JSON-синхронизация переведена на `flushIfDirty()` при закрытии меню.
+  11. `CompanionMenuScreen` переписан в тонкий модульный хост вкладок (Вариант 1 без чата и спама приказов, с `SoulMateTheme` и плавными анимациями), приказы и просьбы вынесены в круговое меню `[G]` (`CompanionRadialOrdersScreen` + `CompanionQuickParamScreen` с сохранением черновиков), добавлена live-синхронизация каждые 20 тиков и уведомление `message.soulmate.bag.too_far`.
+- **Остались на Этап 10 (#12):**
   12. **[MEDIUM-HIGH — Этап 10]** Техдолг `api/`: 26 `@Deprecated` методов в `CompanionView`, write-only `SoulMateRegistries`, отсутствие `try/catch` и cancellable pre-хуков в `SoulMateEvents`, отсутствие клиентского entrypoint `soulmate_client_addon`.
 
 ---

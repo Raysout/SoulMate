@@ -15,6 +15,7 @@ import com.soulmate.api.request.CompanionRequestHandler;
 import com.soulmate.api.tactical.CompanionReflex;
 import com.soulmate.api.tactical.TacticalAdvisor;
 import com.soulmate.api.task.CompanionTaskDefinition;
+import com.soulmate.api.ui.CompanionUiDataProvider;
 
 /**
  * Public registration facade used by both SoulMate's built-in modules and third-party addons.
@@ -49,4 +50,6 @@ public interface SoulMateRegistries {
 	void registerMemoryModule(MemoryModuleType<?> moduleType);
 
 	void registerMemoryConsolidator(MemoryConsolidator consolidator);
+
+	void registerUiDataProvider(CompanionUiDataProvider provider);
 }

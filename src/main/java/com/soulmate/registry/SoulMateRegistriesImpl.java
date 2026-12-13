@@ -16,6 +16,7 @@ import com.soulmate.api.request.CompanionRequestHandler;
 import com.soulmate.api.tactical.CompanionReflex;
 import com.soulmate.api.tactical.TacticalAdvisor;
 import com.soulmate.api.task.CompanionTaskDefinition;
+import com.soulmate.api.ui.CompanionUiDataProvider;
 
 public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 	private static final SoulMateRegistriesImpl INSTANCE = new SoulMateRegistriesImpl();
@@ -35,6 +36,7 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 	private final CompanionMechanicRegistry mechanics = new CompanionMechanicRegistry();
 	private final MemoryModuleRegistry memoryModules = new MemoryModuleRegistry();
 	private final MemoryConsolidatorRegistry memoryConsolidators = new MemoryConsolidatorRegistry();
+	private final CompanionDataSectionRegistry uiDataProviders = new CompanionDataSectionRegistry();
 	private volatile boolean frozen = false;
 
 	public static SoulMateRegistriesImpl instance() {
@@ -146,6 +148,12 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 		memoryConsolidators.register(consolidator);
 	}
 
+	@Override
+	public void registerUiDataProvider(CompanionUiDataProvider provider) {
+		checkMutable("uiDataProviders");
+		uiDataProviders.register(provider);
+	}
+
 	public BehaviorBranchRegistry behaviorBranches() {
 		return behaviorBranches;
 	}
@@ -204,5 +212,9 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 
 	public MemoryConsolidatorRegistry memoryConsolidators() {
 		return memoryConsolidators;
+	}
+
+	public CompanionDataSectionRegistry uiDataProviders() {
+		return uiDataProviders;
 	}
 }

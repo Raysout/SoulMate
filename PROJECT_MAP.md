@@ -28,12 +28,12 @@
 │   ├── api/                              # Public addon contracts (0 imports from core/ai/feature/client)
 │   ├── core/                             # Thin CompanionEntity, brain orchestrator, state, components, world/pathing services, mechanics
 │   ├── ai/                               # Pure-Java BT engine, Utility AI, Memory v2, 3D A* pathfinder, reflexes, tactics, sensors
-│   ├── registry/                         # 15 central namespace-ID registries + SoulMateRegistriesImpl (freeze())
+│   ├── registry/                         # 16 central namespace-ID registries + SoulMateRegistriesImpl (freeze())
 │   ├── feature/                          # Isolated task & request implementations (tasks/, requests/)
-│   ├── network/                          # Versioned C2S/S2C CustomPacketPayload (PROTOCOL_VERSION = 5) + PacketRateLimiter
+│   ├── network/                          # Versioned C2S/S2C CustomPacketPayload (PROTOCOL_VERSION = 6) + CompanionUiSnapshot + PacketRateLimiter
 │   ├── config/ / command/ / compat/      # SoulMateConfig, /companion commands (+ waypoint), FGM common compat
-├── src/client/java/com/soulmate/client/  # Client-only code: renderer, model, visual layers, skins, audio, screens, networking
-├── src/test/java/com/soulmate/           # 119 JUnit 5 unit tests (18 suites)
+├── src/client/java/com/soulmate/client/  # Client-only code: renderer, model, visual layers, skins, audio, modular UI (tabs/radial/HUD/equipment), keybinds [K]/[G]/[H]
+├── src/test/java/com/soulmate/           # 122 JUnit 5 unit tests (19 suites)
 └── src/gametest/java/com/soulmate/gametest/ # Modular live ClientGameTest suite (MC 26.3)
 ```
 

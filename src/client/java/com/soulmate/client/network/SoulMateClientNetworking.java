@@ -8,6 +8,8 @@ import com.soulmate.client.screen.OnboardingScreen;
 import com.soulmate.client.skin.AsyncSkinManager;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.entity.CompanionEntity;
+import com.soulmate.network.CompanionUiSnapshot;
+import com.soulmate.network.CompanionUiSyncS2CPayload;
 import com.soulmate.network.OpenCompanionMenuS2CPayload;
 import com.soulmate.network.OpenOnboardingS2CPayload;
 import com.soulmate.network.PlayCompanionVoiceS2CPayload;
@@ -24,8 +26,13 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class SoulMateClientNetworking {
 	private static final Map<Integer, ProfileComponent> SYNCED_PROFILES = new ConcurrentHashMap<>();
+	private static volatile CompanionUiSnapshot latestSnapshot = null;
 
 	private SoulMateClientNetworking() {
+	}
+
+	public static CompanionUiSnapshot latestSnapshot() {
+		return latestSnapshot;
 	}
 
 	public static ProfileComponent resolveClientProfile(CompanionEntity entity) {
@@ -41,6 +48,22 @@ public final class SoulMateClientNetworking {
 			SYNCED_PROFILES.put(payload.companionEntityId(), payload.currentProfile());
 			context.client().execute(() ->
 					context.client().gui.setScreen(new OnboardingScreen(payload.currentProfile())));
+		});
+
+		ClientPlayNetworking.registerGlobalReceiver(CompanionUiSyncS2CPayload.TYPE, (payload, context) -> {
+			if (payload.protocolVersion() != SoulMateNetworking.PROTOCOL_VERSION) {
+				return;
+			}
+			CompanionUiSnapshot snap = payload.snapshot();
+			latestSnapshot = snap;
+			SYNCED_PROFILES.put(snap.entityId(), snap.profile());
+			context.client().execute(() -> {
+				if (payload.openScreen()) {
+					context.client().gui.setScreen(new CompanionMenuScreen(snap));
+				} else if (context.client().gui.screen() instanceof CompanionMenuScreen menu) {
+					menu.applyLiveSnapshot(snap);
+				}
+			});
 		});
 
 		ClientPlayNetworking.registerGlobalReceiver(OpenCompanionMenuS2CPayload.TYPE, (payload, context) -> {
@@ -103,6 +126,7 @@ public final class SoulMateClientNetworking {
 
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			SYNCED_PROFILES.clear();
+			latestSnapshot = null;
 			AsyncSkinManager.clearSessionCache();
 			CustomVoiceAudioPlayer.stopAll();
 		});

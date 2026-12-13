@@ -7,6 +7,7 @@ import com.soulmate.core.audio.CustomVoicePackLoader;
 import com.soulmate.core.audio.SoulMateSounds;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.entity.SoulMateEntities;
+import com.soulmate.core.menu.SoulMateMenus;
 import com.soulmate.core.pathing.GlobalPathingBudget;
 import com.soulmate.core.skin.ServerSkinStorage;
 import com.soulmate.core.state.WorldCompanionManager;
@@ -42,6 +43,7 @@ public final class SoulMateMod implements ModInitializer {
 		SoulMateConfig.loadOrCreate(configFilePath());
 		SoulMateSounds.register();
 		SoulMateEntities.register();
+		SoulMateMenus.register();
 		SoulMateNetworking.registerCommon();
 		loadAddons();
 		CustomVoicePackLoader.scanAndRegister(customVoicesDir(), SoulMateRegistriesImpl.instance().voicePacks());
