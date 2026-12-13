@@ -12,7 +12,7 @@ import java.util.Optional;
 public final class VoicePackRegistry {
 	private final Map<Identifier, VoicePack> packs = new LinkedHashMap<>();
 
-	public void register(VoicePack pack) {
+	public synchronized void register(VoicePack pack) {
 		Objects.requireNonNull(pack, "pack");
 		if (packs.containsKey(pack.id())) {
 			throw new IllegalArgumentException("Duplicate VoicePack id: " + pack.id());
@@ -20,24 +20,24 @@ public final class VoicePackRegistry {
 		packs.put(pack.id(), pack);
 	}
 
-	public void registerOrReplace(VoicePack pack) {
+	public synchronized void registerOrReplace(VoicePack pack) {
 		Objects.requireNonNull(pack, "pack");
 		packs.put(pack.id(), pack);
 	}
 
-	public void clearUserCustomPacks() {
+	public synchronized void clearUserCustomPacks() {
 		packs.entrySet().removeIf(entry -> entry.getValue().userCustomPack());
 	}
 
-	public Optional<VoicePack> get(Identifier id) {
+	public synchronized Optional<VoicePack> get(Identifier id) {
 		return Optional.ofNullable(packs.get(id));
 	}
 
-	public List<VoicePack> all() {
+	public synchronized List<VoicePack> all() {
 		return List.copyOf(packs.values());
 	}
 
-	public int size() {
+	public synchronized int size() {
 		return packs.size();
 	}
 }

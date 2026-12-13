@@ -154,8 +154,8 @@ src/gametest/java/com/soulmate/gametest/  // Модульный живой Clien
 - Fabric Loom: `1.19.7` (`net.fabricmc.fabric-loom`, `splitEnvironmentSourceSets()`)
 - Gradle Wrapper: `9.8.2`
 - Java Toolchain: `Java 25` (`OpenJDK 25`)
-- Сетевой протокол: `PROTOCOL_VERSION = 4`
-- Автотесты: `113` JUnit 5 тестов (17 наборов, `.\gradlew.bat test` — PASS) + модульный `ClientGameTest`.
+- Сетевой протокол: `PROTOCOL_VERSION = 5`
+- Автотесты: `119` JUnit 5 тестов (18 наборов, `.\gradlew.bat test` — PASS) + модульный `ClientGameTest`.
 
 ### Ключи `Blackboard` (`CompanionMemoryKeys`)
 - `soulmate:owner_present` (`Boolean`, TTL 20t) — онлайн ли владелец и в том же измерении (`OwnerSensor`).
@@ -175,8 +175,9 @@ src/gametest/java/com/soulmate/gametest/  // Модульный живой Clien
 - **`TacticalAdvisorRegistry` (1):** `gather_scaffold_blocks`.
 - **`MovementRuleRegistry` (5):** `walk_and_diagonal`, `vertical_parkour`, `fluid_and_climb`, `door_and_gate`, `terrain_modify`.
 - **`CompanionMechanicRegistry` (2):** `soulmate:hunger`, `soulmate:auto_armor`.
-- **`MemoryModuleRegistry` (1):** `soulmate:waypoints` (`WaypointMemory.TYPE`).
-- **`ReactionRuleRegistry` (0):** движок подключён, встроенные правила добавляются на Этапе 5.
+- **`MemoryModuleRegistry` (4):** `soulmate:waypoints` (`WaypointMemory.TYPE`, schema v1 + рёбра + `WaypointGraphRouter`), `soulmate:owner_preferences` (`OwnerPreferenceMemory.TYPE`), `soulmate:relationship` (`RelationshipMemory.TYPE`), `soulmate:semantic_facts` (`SemanticFactMemory.TYPE`).
+- **`MemoryConsolidatorRegistry` (2):** `soulmate:consolidate_landmarks` (`LandmarkConsolidator`), `soulmate:consolidate_social` (`SocialPreferenceConsolidator`).
+- **`ReactionRuleRegistry` (5):** `react_weather_rain`, `react_owner_hurt`, `react_protected_owner`, `react_task_completed`, `react_night_fell` (`CoreReactionRules`).
 - **`CompanionTaskRegistry` (3):** `soulmate:chop_wood`, `soulmate:find_food`, `soulmate:mine_blocks`.
 - **`RequestHandlerRegistry` (3):** `soulmate:ask_for_item`, `soulmate:ask_for_help`, `soulmate:ask_to_gather`.
 - **`GenderProfileRegistry` (2):** `soulmate:male` (WIDE), `soulmate:female` (SLIM, `femaleModel=true`).
@@ -208,20 +209,22 @@ src/gametest/java/com/soulmate/gametest/  // Модульный живой Clien
 | **Процедурные анимации (Clean-Room)** | **Запланировано (15%)** | `ExpressionState` синхронизируется по сети, но ещё не управляет анимацией конечностей в `CompanionModel`. |
 | **Addon API (`com.soulmate.api.*`)** | **Частично (70%)** | Чистые импорты и dogfooding, но 26 `@Deprecated` методов, write-only реестры, нет pre/cancellable событий и client addon SPI (#12). |
 
-### 7.2 Подтверждённые открытые баги (приоритет к исправлению на Этапе 5)
+### 7.2 Статус багов из аудита `6c820db`
 
-1. **[HIGH] Бесконечный цикл подхода к защищённому дропу (`WorldPerceptionService:65-78, 112-122` vs `WorldInteractionService:108`):** `pickupNearbyItems` фильтрует чужой/посмертный/воронковый дроп через `isSafeForPassivePickup`, а сенсоры `findNearestCollectibleDrop` и `findSafeFoodTarget` — нет. В результате `FindFoodTask` и `CollectDropsNode` циклически подходят к запрещённому предмету и зависают на 30с.
-2. **[HIGH] Обход приватов при взаимодействии с блоками (`WorldPermissionService:70-80`, `DoorGateStepHandler:147-240`):** `UseBlockCallback` отсутствует в кодовой базе (несмотря на запись в `STATUS.md`). Двери/калитки/кнопки/рычаги проверяют только `mayInteract` и spawn protection, обходя Fabric-моды приватов.
-3. **[HIGH] Слепота и утечка ленивых модулей в `MemoryStore` (`MemoryStore:153-169, 175-214`):** `compactSummary()` обходит только `entries` (после перезахода ленивый `WaypointMemory` не виден в `/companion debug` и диалогах), а `encodeAll(forRespawn=true)` безусловно копирует `preservedRawData`, игнорируя `persistAcrossRespawn = false`.
-4. **[HIGH] Неподключённые фичи Memory v2:** `WaypointMemory` не имеет ни одного прод-писателя/читателя; `LongTermMemory.favoredFoodId` только пишется (раз в 100 тиков при длительности еды 32 тика — теряется ~70% приёмов пищи) и нигде не читается; тег `soulmate_gift` проверяется в `ItemPolicy`, но нигде не выставляется; `ReactionRuleRegistry` пуст (0 правил).
-5. **[HIGH] Гонка `UploadSkinC2SPayload` vs `SaveProfileC2SPayload` (`OnboardingScreen:304-314`, `SoulMateNetworking:61-119`, `AsyncSkinManager:54,100-106`):** профиль рассылается синхронно раньше завершения асинхронной записи PNG на диск → клиенты получают `STATUS_NOT_FOUND` и блокируют скин в 30-секундном бэкоффе.
-6. **[HIGH] Смена измерения и `SaveProfile` обходят `autoSpawnOnJoin = false` (`WorldCompanionManager:370-375, 531-546`):** при `record == null` переход в Незер/Энд вызывает `recallCompanion` → `spawnNewGeneration` и принудительно спавнит Друга.
-7. **[HIGH] Воскрешение отменённого/фатального `TaskQueue` (`CompanionEntity:324-341`, `WorldCompanionManager:503-529`):** `cancelOrders` не сбрасывает `WorldCompanionManager.taskQueues`, а `onCompanionDied` оставляет старую задачу активной при возрождении.
-8. **[MEDIUM-HIGH] Дыры сетевого протокола (`SoulMateNetworking:155-235, 277-288`, `PlayCompanionVoiceS2CPayload`):** 6 C2S-хендлеров молча дропают пакет при несовпадении версии вместо `checkProtocolVersion`; `PlayCompanionVoiceS2CPayload` не имеет `protocolVersion` и не проверяет `canSend`; `broadcastProfileSync` шлёт всем `level.players()` вместо `PlayerLookup.tracking(companion)` (+ владелец).
-9. **[MEDIUM-HIGH] Гонка мутации `VoicePackRegistry` после `freeze()` (`VoicePackRegistry:13`, `OnboardingScreen:248-255`, `CompanionCommands:369-383`):** несинхронизированная `LinkedHashMap` изменяется в рантайме.
-10. **[HIGH] Недоступны 5 слотов экипировки + тяжёлая сериализация на каждый клик (`CompanionInventoryContainer:16-117`):** видны только `MAINHAND` и рюкзак (броню и щит нельзя снять/увидеть); каждый `setChanged()` на главном потоке перекодирует 32 `ItemStack` и весь `MemoryStore` в JSON.
-11. **[MEDIUM-HIGH] Дефекты `CompanionMenuScreen` (`CompanionMenuScreen:21-22, 130, 164-167, 238-252, 300-304`):** дубль импорта `Identifier`; `rebuildWidgets()` сбрасывает введённый текст в `EditBox`; ≥ 3 параметра перекрывают нижнюю панель; `requiredSkills` не проверяются; `openInventory` молча ничего не делает на дистанции > 10 блоков; статы в шапке статичны.
-12. **[MEDIUM-HIGH] Техдолг `api/`:** 26 `@Deprecated` методов в `CompanionView` (часть всё ещё вызывается из ядра), write-only `SoulMateRegistries`, отсутствие `try/catch` и cancellable pre-хуков в `SoulMateEvents`, отсутствие клиентского entrypoint `soulmate_client_addon`.
+- **Закрыты на Этапе 5 (#1–#9):**
+  1. Фильтрация `isSafeForPassivePickup` добавлена в `WorldPerceptionService` (`findNearestCollectibleDrop`, `findSafeFoodTarget`).
+  2. `UseBlockCallback` подключён в `WorldPermissionService` (`canInteractBlock`, `canAccessContainer`).
+  3. `MemoryStore`: ленивая гидратация в `compactSummary()`/`exportAllFacts()`, eviction при `forRespawn` для `preservedRawData`, O(1) `consumeDirty()` кэш.
+  4. `WaypointMemory` v2 + `WaypointGraphRouter` + `/companion waypoint`, `OwnerPreferenceMemory` (10t сэмплинг + `CareForOwnerImpulse`), `RelationshipMemory`, `SemanticFactMemory`, `MemoryConsolidationPipeline`, `DefaultMemoryQueryFacade`, `ItemPolicy.setPersonalGift`, 5 `CoreReactionRules`.
+  5. Гонка скинов: `AsyncSkinManager.onSkinDataReceived` сбрасывает `FAILED_UNTIL_NANOS`, `OnboardingScreen` предкэширует локальный PNG.
+  6. `WorldCompanionManager.onPlayerChangedDimension` и `applyProfileUpdate` больше не обходят `autoSpawnOnJoin = false`.
+  7. `cancelOrders` и `onCompanionDied` синхронно очищают `WorldCompanionManager.taskQueues`.
+  8. Единый `checkProtocolVersion` на всех C2S, `protocolVersion` + `canSend` в `PlayCompanionVoiceS2CPayload` (`PROTOCOL_VERSION = 5`), `PlayerLookup.tracking` в `broadcastProfileSync`.
+  9. `VoicePackRegistry` синхронизирован для потокобезопасных чтений/перезагрузок.
+- **Остались на Этапы 6 и 10 (#10–#12):**
+  10. **[HIGH — Этап 6]** Недоступны 5 слотов экипировки (`HEAD/CHEST/LEGS/FEET/OFFHAND`) в 27-слотовом `CompanionInventoryContainer` + тяжёлая сериализация на каждый клик.
+  11. **[MEDIUM-HIGH — Этап 6]** Дефекты `CompanionMenuScreen`: дубль импорта, сброс `EditBox` при `rebuildWidgets()`, коллизия кнопок при ≥ 3 параметрах, не проверяются `requiredSkills`, статичная шапка.
+  12. **[MEDIUM-HIGH — Этап 10]** Техдолг `api/`: 26 `@Deprecated` методов в `CompanionView`, write-only `SoulMateRegistries`, отсутствие `try/catch` и cancellable pre-хуков в `SoulMateEvents`, отсутствие клиентского entrypoint `soulmate_client_addon`.
 
 ---
 

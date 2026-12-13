@@ -2,6 +2,7 @@ package com.soulmate.core.entity;
 
 import com.soulmate.SoulMateMod;
 import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
+import com.soulmate.ai.mind.OwnerPreferenceMemory;
 import com.soulmate.api.CompanionView;
 import com.soulmate.api.appearance.VoiceEvent;
 import com.soulmate.api.bt.BlockPos3i;
@@ -326,9 +327,12 @@ public final class CompanionEntity extends PathfinderMob {
 			return false;
 		}
 		boolean hadActive = taskQueue.activeTask().isPresent() || requestQueue.activeRequest().isPresent();
+		taskQueue.activeTask().ifPresent(t ->
+				brain.memoryStore().get(OwnerPreferenceMemory.TYPE).observeCancelledTask(t.taskId().toString()));
 		taskQueue.clearAll();
 		requestQueue.clear();
 		if (level() instanceof ServerLevel serverLevel) {
+			WorldCompanionManager.get(serverLevel.getServer()).clearTaskQueue(ownerUuid);
 			brain.resetOnCancel(serverLevel);
 		} else {
 			brain.locomotion().clear();

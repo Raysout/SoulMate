@@ -4,16 +4,25 @@ import com.soulmate.ai.bt.RootCompanionTreeFactory;
 import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
 import com.soulmate.ai.bt.engine.BtDebugger;
 import com.soulmate.ai.mind.BrainEventBus;
+import com.soulmate.ai.mind.DefaultMemoryQueryFacade;
 import com.soulmate.ai.mind.EpisodicMemory;
 import com.soulmate.ai.mind.LongTermMemory;
+import com.soulmate.ai.mind.MemoryConsolidationPipeline;
 import com.soulmate.ai.mind.MemoryStore;
+import com.soulmate.ai.mind.OwnerPreferenceMemory;
 import com.soulmate.ai.mind.SpatialMemory;
 import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.mind.BrainEvent;
 import com.soulmate.api.mind.CompanionMechanic;
 import com.soulmate.api.mind.CompanionVitals;
+import com.soulmate.api.mind.EpisodicMemoryView;
+import com.soulmate.api.mind.LongTermMemoryView;
+import com.soulmate.api.mind.MemoryConsolidationContext;
+import com.soulmate.api.mind.MemoryQueryFacade;
+import com.soulmate.api.mind.MemoryStoreView;
 import com.soulmate.api.mind.MindState;
 import com.soulmate.api.mind.PersonalityProfile;
+import com.soulmate.api.mind.SpatialMemoryView;
 import com.soulmate.api.mind.WorldSituation;
 import com.soulmate.api.skill.SkillModifierQuery;
 import com.soulmate.config.SoulMateConfig;
@@ -68,12 +77,18 @@ public final class CompanionBrain {
 	private int pendingCreeperSaveEntityId = -1;
 	private long pendingCreeperSaveTick = Long.MIN_VALUE;
 	private long lastLongTermSampleTick = Long.MIN_VALUE;
+	private long lastOwnerMealSampleTick = Long.MIN_VALUE;
+	private long lastObservedOwnerMealTick = Long.MIN_VALUE;
+	private long lastConsolidationTick = Long.MIN_VALUE;
+	private final DefaultMemoryQueryFacade memoryQuery;
 
 	public CompanionBrain(CompanionEntity companion) {
 		this.companion = companion;
 		this.locomotion = new CompanionNavigationService(companion);
 		this.gaze = new GazeController(companion);
 		this.bodyLanguage = new BodyLanguageController(companion);
+		this.memoryQuery = new DefaultMemoryQueryFacade(
+				memoryStore, longTermMemory, () -> companion.mindState().snapshot());
 	}
 
 	public CompanionNavigationService locomotion() {
@@ -103,6 +118,11 @@ public final class CompanionBrain {
 	public MemoryStore memoryStore() {
 		ensureEagerModulesInitialized();
 		return memoryStore;
+	}
+
+	public MemoryQueryFacade memoryQuery() {
+		ensureEagerModulesInitialized();
+		return memoryQuery;
 	}
 
 	public void loadMemoryModules(Map<String, String> encoded) {
@@ -182,7 +202,11 @@ public final class CompanionBrain {
 	}
 
 	public boolean publishEvent(BrainEvent event) {
-		return event != null && eventBus().dispatch(companion.asView(), situation, event);
+		if (event == null) {
+			return false;
+		}
+		memoryStore.onBrainEvent(event, situation);
+		return eventBus().dispatch(companion.asView(), situation, event);
 	}
 
 	public WorldSituation situation() {
@@ -249,16 +273,26 @@ public final class CompanionBrain {
 				: null;
 		bodyLanguage.tick(level, owner, gameTime);
 
+		// 4a. Frequent 10-tick owner meal sampling (35t debounce) so 32-tick vanilla meals aren't missed
+		if (owner != null && owner.level() == level
+				&& (lastOwnerMealSampleTick == Long.MIN_VALUE || gameTime - lastOwnerMealSampleTick >= 10L)) {
+			lastOwnerMealSampleTick = gameTime;
+			if (owner.isUsingItem() && (lastObservedOwnerMealTick == Long.MIN_VALUE
+					|| gameTime - lastObservedOwnerMealTick >= 35L)) {
+				ItemStack used = owner.getUseItem();
+				if (ItemPolicy.isEdible(used)) {
+					String foodId = BuiltInRegistries.ITEM.getKey(used.getItem()).toString();
+					lastObservedOwnerMealTick = gameTime;
+					longTermMemory.observeFavoredFood(foodId);
+					memoryStore.get(OwnerPreferenceMemory.TYPE).observeOwnerMeal(foodId);
+				}
+			}
+		}
+
 		// 4b. Lightweight periodic LongTermMemory & DangerZone readiness sync (every 100 ticks)
 		if (lastLongTermSampleTick == Long.MIN_VALUE || gameTime - lastLongTermSampleTick >= 100L) {
 			lastLongTermSampleTick = gameTime;
 			longTermMemory.observeDayCount(level.getServer().overworld().getGameTime() / 24000L, gameTime);
-			if (owner != null && owner.level() == level && owner.isUsingItem()) {
-				ItemStack used = owner.getUseItem();
-				if (ItemPolicy.isEdible(used)) {
-					longTermMemory.observeFavoredFood(BuiltInRegistries.ITEM.getKey(used.getItem()).toString());
-				}
-			}
 			// Refresh active danger zones into 3D A* dynamic path penalties so companion avoids recent death/ambush spots
 			BlockPos3i myPos = new BlockPos3i(companion.getBlockX(), companion.getBlockY(), companion.getBlockZ());
 			var activeZones = spatialMemory.activeDangerZones(gameTime);
@@ -272,6 +306,13 @@ public final class CompanionBrain {
 							Math.min(18.0, 6.0 * zone.severity()), 120L, gameTime);
 				}
 			}
+		}
+
+		// 4c. Periodic memory consolidation pipeline (every 200 ticks, phase-staggered)
+		if (lastConsolidationTick == Long.MIN_VALUE
+				|| (gameTime - lastConsolidationTick >= 200L && ((gameTime + phase) % 200L == 0L))) {
+			lastConsolidationTick = gameTime;
+			consolidateMemories(level, MemoryConsolidationContext.Reason.PERIODIC);
 		}
 
 		// 5. Priority-layered Gaze controller (20 Hz; yields body/head pitch while horizontally diving/swimming)
@@ -318,7 +359,30 @@ public final class CompanionBrain {
 		}
 	}
 
+	public void consolidateMemories(ServerLevel level, MemoryConsolidationContext.Reason reason) {
+		ensureEagerModulesInitialized();
+		long now = level.getGameTime();
+		String dim = level.dimension().identifier().toString();
+		MemoryConsolidationContext ctx = new MemoryConsolidationContext() {
+			@Override public Reason reason() { return reason; }
+			@Override public long gameTime() { return now; }
+			@Override public String dimensionId() { return dim; }
+			@Override public MemoryStoreView memories() { return memoryStore; }
+			@Override public EpisodicMemoryView episodic() { return memory; }
+			@Override public SpatialMemoryView spatial() { return spatialMemory; }
+			@Override public LongTermMemoryView longTerm() { return longTermMemory; }
+			@Override public MindState mindState() { return companion.mindState().snapshot(); }
+			@Override public PersonalityProfile personality() { return personality; }
+			@Override public WorldSituation situation() { return situation; }
+		};
+		MemoryConsolidationPipeline.run(
+				memoryStore,
+				SoulMateRegistriesImpl.instance().memoryConsolidators().all(),
+				ctx);
+	}
+
 	public void onDeath(ServerLevel level) {
+		consolidateMemories(level, MemoryConsolidationContext.Reason.COMPANION_DIED);
 		resetOnCancel(level);
 	}
 

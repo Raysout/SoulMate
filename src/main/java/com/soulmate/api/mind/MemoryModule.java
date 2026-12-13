@@ -1,5 +1,7 @@
 package com.soulmate.api.mind;
 
+import java.util.List;
+
 /**
  * Pluggable cognitive memory module stored inside {@link MemoryStoreView}.
  * <p>
@@ -20,6 +22,24 @@ public interface MemoryModule {
 	 * Optional hook invoked when the companion enters or switches to a dimension (e.g., {@code minecraft:the_nether}).
 	 */
 	default void onDimensionChanged(String dimensionId) {
+	}
+
+	default void onBrainEvent(BrainEvent event, WorldSituation situation) {
+	}
+
+	default void onConsolidate(MemoryConsolidationContext ctx) {
+	}
+
+	default List<MemoryFact> exportFacts(MemoryFactQuery query) {
+		return List.of();
+	}
+
+	/**
+	 * Opt-in dirty-tracking hook for O(1) cached persistence in {@code MemoryStore}.
+	 * Default returns {@code true} so third-party modules always serialize without boilerplate.
+	 */
+	default boolean consumeDirty() {
+		return true;
 	}
 
 	/**

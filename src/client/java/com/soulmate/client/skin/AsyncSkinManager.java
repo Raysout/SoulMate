@@ -129,7 +129,8 @@ public final class AsyncSkinManager {
 		if (!SkinValidator.isValidSha256Hex(sha256Hex) || pngBytes == null || pngBytes.length == 0) {
 			return;
 		}
-		String cacheKey = "file:" + sha256Hex;
+		String cacheKey = "file:" + sha256Hex.toLowerCase(Locale.ROOT);
+		FAILED_UNTIL_NANOS.remove(cacheKey);
 		long epoch = SESSION_EPOCH.get();
 		IO_EXECUTOR.execute(() -> {
 			try {

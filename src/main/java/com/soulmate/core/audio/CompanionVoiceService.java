@@ -6,6 +6,7 @@ import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.network.PlayCompanionVoiceS2CPayload;
+import com.soulmate.network.SoulMateNetworking;
 import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -46,12 +47,14 @@ public final class CompanionVoiceService {
 
 		if (isUserCustom) {
 			PlayCompanionVoiceS2CPayload payload = new PlayCompanionVoiceS2CPayload(
+					SoulMateNetworking.PROTOCOL_VERSION,
 					companion.getId(),
 					profile.voicePackId(),
 					event,
 					fallbackSoundId);
 			for (ServerPlayer player : level.players()) {
-				if (player.distanceToSqr(companion) <= VOICE_BROADCAST_RADIUS_SQ) {
+				if (player.distanceToSqr(companion) <= VOICE_BROADCAST_RADIUS_SQ
+						&& ServerPlayNetworking.canSend(player, PlayCompanionVoiceS2CPayload.TYPE)) {
 					ServerPlayNetworking.send(player, payload);
 				}
 			}

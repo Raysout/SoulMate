@@ -93,7 +93,11 @@ public final class CareForOwnerImpulse implements UtilityImpulse {
 				return BtStatus.RUNNING;
 			}
 
-			int shared = bag.transferMatchingItemsToOwner("food", 1);
+			String favoriteFood = mind.query().favoriteOwnerFood().orElse("");
+			int shared = !favoriteFood.isBlank() ? bag.transferMatchingItemsToOwner(favoriteFood, 1) : 0;
+			if (shared <= 0) {
+				shared = bag.transferMatchingItemsToOwner("food", 1);
+			}
 			if (shared <= 0) {
 				return BtStatus.FAILURE;
 			}

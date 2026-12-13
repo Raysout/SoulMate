@@ -5,6 +5,12 @@ import com.soulmate.ai.bt.leaf.ActiveRequestBranchNode;
 import com.soulmate.ai.bt.leaf.ActiveTaskBranchNode;
 import com.soulmate.ai.bt.leaf.ReflexBranchNode;
 import com.soulmate.ai.bt.leaf.SurvivalNode;
+import com.soulmate.ai.mind.CoreReactionRules;
+import com.soulmate.ai.mind.LandmarkConsolidator;
+import com.soulmate.ai.mind.OwnerPreferenceMemory;
+import com.soulmate.ai.mind.RelationshipMemory;
+import com.soulmate.ai.mind.SemanticFactMemory;
+import com.soulmate.ai.mind.SocialPreferenceConsolidator;
 import com.soulmate.ai.mind.UtilityBranchNode;
 import com.soulmate.ai.mind.WaypointMemory;
 import com.soulmate.ai.mind.impulse.AmbientIdleImpulse;
@@ -103,8 +109,18 @@ public final class SoulMateCoreAddon implements SoulMateAddon {
 		registries.registerMechanic(new HungerMechanic());
 		registries.registerMechanic(new AutoArmorMechanic());
 
-		// Core pluggable memory modules (extendable by addons via SoulMateRegistries#registerMemoryModule)
+		// Core pluggable memory modules & consolidators (Memory v3)
 		registries.registerMemoryModule(WaypointMemory.TYPE);
+		registries.registerMemoryModule(OwnerPreferenceMemory.TYPE);
+		registries.registerMemoryModule(RelationshipMemory.TYPE);
+		registries.registerMemoryModule(SemanticFactMemory.TYPE);
+		registries.registerMemoryConsolidator(new LandmarkConsolidator());
+		registries.registerMemoryConsolidator(new SocialPreferenceConsolidator());
+
+		// Core non-interrupting micro-reaction rules
+		for (var rule : CoreReactionRules.defaults()) {
+			registries.registerReactionRule(rule);
+		}
 
 		// Reference orders (single source of truth for BT, UI, Skills, and AI Tool Schema)
 		registries.registerTask(ChopWoodTask.definition());

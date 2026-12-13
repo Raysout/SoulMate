@@ -1,5 +1,6 @@
 package com.soulmate.api.mind;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -32,7 +33,11 @@ public interface MemoryStoreView {
 	void reset(MemoryModuleType<?> type);
 
 	/**
-	 * Compact summary of all active pluggable modules for debug telemetry and Stage 6 dialogue prompts.
+	 * Compact summary of all active pluggable modules for debug telemetry and Stage 8 dialogue prompts.
 	 */
 	String compactSummary();
+
+	default List<MemoryFact> exportAllFacts(MemoryFactQuery query) {
+		return List.of();
+	}
 }

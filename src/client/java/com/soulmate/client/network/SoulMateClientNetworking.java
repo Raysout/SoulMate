@@ -90,12 +90,16 @@ public final class SoulMateClientNetworking {
 			AsyncSkinManager.onSkinRequestStatus(payload.sha256Hex(), payload.status());
 		});
 
-		ClientPlayNetworking.registerGlobalReceiver(PlayCompanionVoiceS2CPayload.TYPE, (payload, context) ->
-				context.client().execute(() -> CustomVoiceAudioPlayer.playInWorld(
-						payload.companionEntityId(),
-						payload.voicePackId(),
-						payload.voiceEvent(),
-						payload.fallbackSoundId())));
+		ClientPlayNetworking.registerGlobalReceiver(PlayCompanionVoiceS2CPayload.TYPE, (payload, context) -> {
+			if (payload.protocolVersion() != SoulMateNetworking.PROTOCOL_VERSION) {
+				return;
+			}
+			context.client().execute(() -> CustomVoiceAudioPlayer.playInWorld(
+					payload.companionEntityId(),
+					payload.voicePackId(),
+					payload.voiceEvent(),
+					payload.fallbackSoundId()));
+		});
 
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			SYNCED_PROFILES.clear();

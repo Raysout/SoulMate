@@ -11,6 +11,7 @@ import com.soulmate.api.mind.ExpressionMood;
 import com.soulmate.api.mind.ExpressionState;
 import com.soulmate.api.mind.Gesture;
 import com.soulmate.api.mind.LongTermMemoryView;
+import com.soulmate.api.mind.MemoryQueryFacade;
 import com.soulmate.api.mind.MemoryStoreView;
 import com.soulmate.api.mind.MindState;
 import com.soulmate.api.mind.OwnerHeldCategory;
@@ -307,6 +308,7 @@ final class CompanionSubViews {
 			}
 			@Override public LongTermMemoryView longTermMemory() { return entity.brain().longTermMemory(); }
 			@Override public MemoryStoreView memories() { return entity.brain().memoryStore(); }
+			@Override public MemoryQueryFacade query() { return entity.brain().memoryQuery(); }
 			@Override public long ownerAfkTicks() { return entity.brain().bodyLanguage().ownerTracker().afkTicks(); }
 			@Override public OwnerHeldCategory ownerHeldCategory() { return entity.brain().bodyLanguage().ownerTracker().heldCategory(); }
 			@Override public void publishEvent(BrainEvent event) { entity.brain().publishEvent(event); }

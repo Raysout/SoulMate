@@ -151,6 +151,19 @@ public final class ItemPolicy {
 		return custom != null && custom.copyTag().getBooleanOr("soulmate_gift", false);
 	}
 
+	public static void setPersonalGift(ItemStack stack, boolean gift) {
+		if (stack == null || stack.isEmpty()) {
+			return;
+		}
+		CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> {
+			if (gift) {
+				tag.putBoolean("soulmate_gift", true);
+			} else {
+				tag.remove("soulmate_gift");
+			}
+		});
+	}
+
 	/**
 	 * Classifies an item stack into a coarse thematic {@link ChestCategory} for multi-chest base sorting
 	 * and Mini-GOAP tool chest lookup.

@@ -111,5 +111,11 @@
   "param.soulmate.target": "Блок / #тег",
   "param.soulmate.item": "Предмет / #тег",
   "param.soulmate.duration": "Длительность (сек)",
-  "param.soulmate.resource": "Ресурс"
+  "param.soulmate.resource": "Ресурс",
+  "message.soulmate.waypoint.set": "Точка '%s' сохранена в (%s, %s, %s).",
+  "message.soulmate.waypoint.removed": "Точка '%s' удалена.",
+  "message.soulmate.waypoint.not_found": "Точка '%s' не найдена в этом измерении.",
+  "message.soulmate.waypoint.empty": "В этом измерении ещё нет сохранённых точек.",
+  "message.soulmate.waypoint.list": "Точки: %s",
+  "message.soulmate.waypoint.goto": "Иду к точке '%s' (%s, %s, %s)."
 }

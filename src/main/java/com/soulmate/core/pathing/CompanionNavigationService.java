@@ -1,5 +1,7 @@
 package com.soulmate.core.pathing;
 
+import com.soulmate.ai.mind.WaypointGraphRouter;
+import com.soulmate.ai.mind.WaypointMemory;
 import com.soulmate.ai.pathing.AStarPathfinder;
 import com.soulmate.ai.pathing.DynamicPathPenalties;
 import com.soulmate.ai.tactical.PersonalSpaceSolver;
@@ -326,7 +328,16 @@ public final class CompanionNavigationService {
 		lastJobFailed = false;
 		MinecraftTerrainView terrain = new MinecraftTerrainView(companion, level);
 		BlockPos3i start = resolveStartPos(level);
-		activeJob = new AStarPathfinder.BudgetedJob(terrain, start, goal, buildCapabilities(allowModifyTerrain));
+		AStarPathfinder.Goal effectiveGoal = goal;
+		var wpOpt = companion.brain().memoryStore().peek(WaypointMemory.TYPE)
+				.flatMap(wm -> WaypointGraphRouter.nextIntermediateWaypoint(
+						wm, start, new BlockPos3i(goal.targetX(), goal.targetY(), goal.targetZ())));
+		if (wpOpt.isPresent()) {
+			BlockPos3i hop = wpOpt.get();
+			effectiveGoal = AStarPathfinder.Goal.near(hop.x(), hop.y(), hop.z(), 3.0);
+			lastTacticalNote = "waypoint_hop:" + hop.x() + "," + hop.y() + "," + hop.z();
+		}
+		activeJob = new AStarPathfinder.BudgetedJob(terrain, start, effectiveGoal, buildCapabilities(allowModifyTerrain));
 	}
 
 	/**

@@ -5,7 +5,7 @@
 - **Key Capabilities**:
   - Per-player persistent companion (`WorldCompanionManager` SavedData + generation anti-dupe + dismiss/summon).
   - Hybrid Brain v2.5: Priority BT (`BehaviorBranchRegistry`) + Utility AI (12 `UtilityImpulse`s) + 3 proactive reflexes + tactical advisors + custom 3D A* pathfinding with `GlobalPathingBudget`.
-  - Pluggable Memory v2 (`EpisodicMemory`, dimension-aware `SpatialMemory`, `LongTermMemory`, `MemoryStore`, `MemoryModuleRegistry`, `WaypointMemory`).
+  - Pluggable Memory v3 (`EpisodicMemory`, dimension-aware `SpatialMemory`, `LongTermMemory`, dirty-cached `MemoryStore`, `MemoryModuleRegistry`, `MemoryConsolidatorRegistry`, `WaypointMemory` v2 + `WaypointGraphRouter`, `OwnerPreferenceMemory`, `RelationshipMemory`, `SemanticFactMemory`, `MemoryQueryFacade`, 5 `CoreReactionRules`).
   - Registry-driven Orders (`ChopWood`, `FindFood`, `MineBlocks`) and Soft Requests (`AskForItem`, `AskForHelp`, `AskToGather`).
   - Personalization: Onboarding UI, custom 64×64 PNG skins (anti-PNG-bomb `SkinValidator`, async `ServerSkinStorage`), custom mono `.ogg` voice packs, built-in female chest layer + zero-compile-dep `MethodHandle` bridge to Wildfire's Female Gender Mod 5.0.0+.
 
@@ -28,12 +28,12 @@
 │   ├── api/                              # Public addon contracts (0 imports from core/ai/feature/client)
 │   ├── core/                             # Thin CompanionEntity, brain orchestrator, state, components, world/pathing services, mechanics
 │   ├── ai/                               # Pure-Java BT engine, Utility AI, Memory v2, 3D A* pathfinder, reflexes, tactics, sensors
-│   ├── registry/                         # 14 central namespace-ID registries + SoulMateRegistriesImpl (freeze())
+│   ├── registry/                         # 15 central namespace-ID registries + SoulMateRegistriesImpl (freeze())
 │   ├── feature/                          # Isolated task & request implementations (tasks/, requests/)
-│   ├── network/                          # Versioned C2S/S2C CustomPacketPayload (PROTOCOL_VERSION = 4) + PacketRateLimiter
-│   ├── config/ / command/ / compat/      # SoulMateConfig, /companion commands, FGM common compat
+│   ├── network/                          # Versioned C2S/S2C CustomPacketPayload (PROTOCOL_VERSION = 5) + PacketRateLimiter
+│   ├── config/ / command/ / compat/      # SoulMateConfig, /companion commands (+ waypoint), FGM common compat
 ├── src/client/java/com/soulmate/client/  # Client-only code: renderer, model, visual layers, skins, audio, screens, networking
-├── src/test/java/com/soulmate/           # 113 JUnit 5 unit tests (17 suites)
+├── src/test/java/com/soulmate/           # 119 JUnit 5 unit tests (18 suites)
 └── src/gametest/java/com/soulmate/gametest/ # Modular live ClientGameTest suite (MC 26.3)
 ```
 

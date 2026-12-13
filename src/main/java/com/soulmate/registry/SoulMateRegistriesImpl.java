@@ -7,6 +7,7 @@ import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.api.bt.CompanionSensor;
 import com.soulmate.api.mind.CompanionMechanic;
+import com.soulmate.api.mind.MemoryConsolidator;
 import com.soulmate.api.mind.MemoryModuleType;
 import com.soulmate.api.mind.ReactionRule;
 import com.soulmate.api.mind.UtilityImpulse;
@@ -33,6 +34,7 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 	private final ReactionRuleRegistry reactionRules = new ReactionRuleRegistry();
 	private final CompanionMechanicRegistry mechanics = new CompanionMechanicRegistry();
 	private final MemoryModuleRegistry memoryModules = new MemoryModuleRegistry();
+	private final MemoryConsolidatorRegistry memoryConsolidators = new MemoryConsolidatorRegistry();
 	private volatile boolean frozen = false;
 
 	public static SoulMateRegistriesImpl instance() {
@@ -138,6 +140,12 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 		memoryModules.register(moduleType);
 	}
 
+	@Override
+	public void registerMemoryConsolidator(MemoryConsolidator consolidator) {
+		checkMutable("memoryConsolidators");
+		memoryConsolidators.register(consolidator);
+	}
+
 	public BehaviorBranchRegistry behaviorBranches() {
 		return behaviorBranches;
 	}
@@ -192,5 +200,9 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 
 	public MemoryModuleRegistry memoryModules() {
 		return memoryModules;
+	}
+
+	public MemoryConsolidatorRegistry memoryConsolidators() {
+		return memoryConsolidators;
 	}
 }

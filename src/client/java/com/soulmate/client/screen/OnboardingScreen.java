@@ -304,6 +304,7 @@ public final class OnboardingScreen extends Screen {
 				AsyncSkinManager.loadLocalFileAsync(
 						Path.of(rawPath),
 						validated -> {
+							AsyncSkinManager.onSkinDataReceived(validated.sha256Hex(), validated.pngBytes());
 							if (ClientPlayNetworking.canSend(UploadSkinC2SPayload.TYPE)) {
 								ClientPlayNetworking.send(new UploadSkinC2SPayload(
 										SoulMateNetworking.PROTOCOL_VERSION, validated.pngBytes()));

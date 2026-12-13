@@ -6,7 +6,9 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.soulmate.SoulMateMod;
+import com.soulmate.ai.mind.WaypointMemory;
 import com.soulmate.api.appearance.VoicePack;
+import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.api.request.CompanionRequestHandler;
 import com.soulmate.api.task.CompanionTaskDefinition;
@@ -76,6 +78,17 @@ public final class CompanionCommands {
 						.then(Commands.literal("follow").executes(ctx -> runStance(ctx, CompanionStance.FOLLOW)))
 						.then(Commands.literal("stay").executes(ctx -> runStance(ctx, CompanionStance.STAY)))
 						.then(Commands.literal("assist").executes(ctx -> runStance(ctx, CompanionStance.ASSIST))))
+				.then(Commands.literal("waypoint")
+						.then(Commands.literal("list").executes(CompanionCommands::runWaypointList))
+						.then(Commands.literal("set")
+								.then(Commands.argument("name", StringArgumentType.word())
+										.executes(ctx -> runWaypointSet(ctx, StringArgumentType.getString(ctx, "name")))))
+						.then(Commands.literal("remove")
+								.then(Commands.argument("name", StringArgumentType.word())
+										.executes(ctx -> runWaypointRemove(ctx, StringArgumentType.getString(ctx, "name")))))
+						.then(Commands.literal("goto")
+								.then(Commands.argument("name", StringArgumentType.word())
+										.executes(ctx -> runWaypointGoto(ctx, StringArgumentType.getString(ctx, "name"))))))
 				.then(Commands.literal("ask")
 						.then(Commands.argument("requestId", IdentifierArgument.id())
 								.suggests(REQUEST_SUGGESTIONS)
@@ -380,5 +393,99 @@ public final class CompanionCommands {
 		String msg = sb.toString();
 		ctx.getSource().sendSuccess(() -> Component.literal(msg), false);
 		return all.size();
+	}
+
+	private static int runWaypointSet(CommandContext<CommandSourceStack> ctx, String name) {
+		ServerPlayer player = ctx.getSource().getPlayer();
+		if (player == null) {
+			return 0;
+		}
+		CompanionEntity companion = WorldCompanionManager.get(ctx.getSource().getServer()).resolveExistingCompanion(player);
+		if (companion == null) {
+			ctx.getSource().sendFailure(Component.translatable("message.soulmate.command.no_companion"));
+			return 0;
+		}
+		BlockPos3i pos = new BlockPos3i(player.getBlockX(), player.getBlockY(), player.getBlockZ());
+		WaypointMemory wm = companion.brain().memoryStore().get(WaypointMemory.TYPE);
+		wm.rememberWaypoint(name, pos, player.level().getGameTime());
+		companion.syncStateToManagerNow();
+		ctx.getSource().sendSuccess(() -> Component.translatable(
+				"message.soulmate.waypoint.set", name, pos.x(), pos.y(), pos.z()), false);
+		return 1;
+	}
+
+	private static int runWaypointRemove(CommandContext<CommandSourceStack> ctx, String name) {
+		ServerPlayer player = ctx.getSource().getPlayer();
+		if (player == null) {
+			return 0;
+		}
+		CompanionEntity companion = WorldCompanionManager.get(ctx.getSource().getServer()).resolveExistingCompanion(player);
+		if (companion == null) {
+			ctx.getSource().sendFailure(Component.translatable("message.soulmate.command.no_companion"));
+			return 0;
+		}
+		boolean removed = companion.brain().memoryStore().peek(WaypointMemory.TYPE)
+				.map(wm -> wm.removeWaypoint(name))
+				.orElse(false);
+		if (!removed) {
+			ctx.getSource().sendFailure(Component.translatable("message.soulmate.waypoint.not_found", name));
+			return 0;
+		}
+		companion.syncStateToManagerNow();
+		ctx.getSource().sendSuccess(() -> Component.translatable("message.soulmate.waypoint.removed", name), false);
+		return 1;
+	}
+
+	private static int runWaypointList(CommandContext<CommandSourceStack> ctx) {
+		ServerPlayer player = ctx.getSource().getPlayer();
+		if (player == null) {
+			return 0;
+		}
+		CompanionEntity companion = WorldCompanionManager.get(ctx.getSource().getServer()).resolveExistingCompanion(player);
+		if (companion == null) {
+			ctx.getSource().sendFailure(Component.translatable("message.soulmate.command.no_companion"));
+			return 0;
+		}
+		Map<String, WaypointMemory.Waypoint> wps = companion.brain().memoryStore().peek(WaypointMemory.TYPE)
+				.map(WaypointMemory::allInActiveDimension)
+				.orElse(Map.of());
+		if (wps.isEmpty()) {
+			ctx.getSource().sendSuccess(() -> Component.translatable("message.soulmate.waypoint.empty"), false);
+			return 0;
+		}
+		StringBuilder sb = new StringBuilder();
+		for (WaypointMemory.Waypoint wp : wps.values()) {
+			if (!sb.isEmpty()) {
+				sb.append(", ");
+			}
+			sb.append(wp.name()).append(" (").append(wp.pos().x()).append(',').append(wp.pos().y()).append(',').append(wp.pos().z()).append(')');
+		}
+		String listText = sb.toString();
+		ctx.getSource().sendSuccess(() -> Component.translatable("message.soulmate.waypoint.list", listText), false);
+		return wps.size();
+	}
+
+	private static int runWaypointGoto(CommandContext<CommandSourceStack> ctx, String name) {
+		ServerPlayer player = ctx.getSource().getPlayer();
+		if (player == null) {
+			return 0;
+		}
+		CompanionEntity companion = WorldCompanionManager.get(ctx.getSource().getServer()).resolveExistingCompanion(player);
+		if (companion == null) {
+			ctx.getSource().sendFailure(Component.translatable("message.soulmate.command.no_companion"));
+			return 0;
+		}
+		Optional<WaypointMemory.Waypoint> wpOpt = companion.brain().memoryStore().peek(WaypointMemory.TYPE)
+				.flatMap(wm -> wm.getWaypoint(name));
+		if (wpOpt.isEmpty()) {
+			ctx.getSource().sendFailure(Component.translatable("message.soulmate.waypoint.not_found", name));
+			return 0;
+		}
+		WaypointMemory.Waypoint wp = wpOpt.get();
+		companion.applyStance(CompanionStance.STAY, wp.pos());
+		companion.syncStateToManagerNow();
+		ctx.getSource().sendSuccess(() -> Component.translatable(
+				"message.soulmate.waypoint.goto", wp.name(), wp.pos().x(), wp.pos().y(), wp.pos().z()), false);
+		return 1;
 	}
 }

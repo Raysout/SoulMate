@@ -9,6 +9,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 
 public record PlayCompanionVoiceS2CPayload(
+		int protocolVersion,
 		int companionEntityId,
 		Identifier voicePackId,
 		VoiceEvent voiceEvent,
@@ -19,6 +20,7 @@ public record PlayCompanionVoiceS2CPayload(
 
 	public static final StreamCodec<RegistryFriendlyByteBuf, PlayCompanionVoiceS2CPayload> STREAM_CODEC =
 			StreamCodec.composite(
+					ByteBufCodecs.VAR_INT, PlayCompanionVoiceS2CPayload::protocolVersion,
 					ByteBufCodecs.VAR_INT, PlayCompanionVoiceS2CPayload::companionEntityId,
 					Identifier.STREAM_CODEC, PlayCompanionVoiceS2CPayload::voicePackId,
 					ByteBufCodecs.stringUtf8(32).map(VoiceEvent::fromKey, VoiceEvent::key), PlayCompanionVoiceS2CPayload::voiceEvent,

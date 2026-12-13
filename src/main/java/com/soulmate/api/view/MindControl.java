@@ -10,6 +10,7 @@ import com.soulmate.api.mind.MemoryEvent;
 import com.soulmate.api.mind.MemoryEventType;
 import com.soulmate.api.mind.MemoryModule;
 import com.soulmate.api.mind.MemoryModuleType;
+import com.soulmate.api.mind.MemoryQueryFacade;
 import com.soulmate.api.mind.MemoryStoreView;
 import com.soulmate.api.mind.MilestoneRecord;
 import com.soulmate.api.mind.MindState;
@@ -73,6 +74,10 @@ public interface MindControl {
 
 	default MemoryStoreView memories() {
 		return NOOP_MEMORIES;
+	}
+
+	default MemoryQueryFacade query() {
+		return MemoryQueryFacade.EMPTY;
 	}
 
 	default long ownerAfkTicks() {

@@ -69,6 +69,9 @@ public final class WorldPerceptionService {
 			if (item.getOwner() == entity && item.getAge() < WorldInteractionService.SELF_THROWN_IGNORE_TICKS) {
 				return false;
 			}
+			if (!WorldPermissionService.isSafeForPassivePickup(entity, level, item)) {
+				return false;
+			}
 			// Skip drops resting motionless high overhead (e.g., stuck on top of tree leaves)
 			// so the companion never stands staring beneath a tree waiting for an item that isn't falling.
 			if (item.onGround() && item.getY() > entity.getY() + 2.5) {
@@ -110,7 +113,9 @@ public final class WorldPerceptionService {
 		AABB box = entity.getBoundingBox().inflate(radius, 6.0, radius);
 
 		List<ItemEntity> items = level.getEntitiesOfClass(ItemEntity.class, box,
-				item -> item.isAlive() && ItemPolicy.isEdible(item.getItem()));
+				item -> item.isAlive()
+						&& ItemPolicy.isEdible(item.getItem())
+						&& WorldPermissionService.isSafeForPassivePickup(entity, level, item));
 		items.sort(Comparator.comparingDouble(entity::distanceToSqr));
 		for (int i = 0; i < Math.min(items.size(), 6); i++) {
 			ItemEntity candidate = items.get(i);

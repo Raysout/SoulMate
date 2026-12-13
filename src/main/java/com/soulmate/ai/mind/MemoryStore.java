@@ -7,18 +7,25 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
+import com.soulmate.api.mind.BrainEvent;
+import com.soulmate.api.mind.MemoryConsolidationContext;
 import com.soulmate.api.mind.MemoryEvent;
+import com.soulmate.api.mind.MemoryFact;
+import com.soulmate.api.mind.MemoryFactQuery;
 import com.soulmate.api.mind.MemoryModule;
 import com.soulmate.api.mind.MemoryModuleType;
 import com.soulmate.api.mind.MemoryStoreView;
 import com.soulmate.api.mind.SpatialMemoryView;
+import com.soulmate.api.mind.WorldSituation;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,39 +33,39 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-/**
- * Runtime container for pluggable {@link MemoryModule} instances.
- * <p>
- * Features:
- * <ul>
- *   <li>Lazy instantiation &amp; lazy decoding from saved JSON strings keyed by {@link Identifier}.</li>
- *   <li>Pass-through preservation of unknown module IDs (e.g. from temporarily uninstalled addons) so world saves never lose data or crash.</li>
- *   <li>Automatic dispatch of {@link MemoryModule#onMemoryEvent} and {@link MemoryModule#onDimensionChanged}.</li>
- *   <li>Respects {@link MemoryModuleType#persistAcrossRespawn()} when encoding on companion death.</li>
- * </ul>
- */
 public final class MemoryStore implements MemoryStoreView {
 	private static final Logger LOGGER = LoggerFactory.getLogger("soulmate/memory");
 	private static final Gson COMPACT_GSON = new GsonBuilder().disableHtmlEscaping().create();
 	private static final int MAX_REENTRANT_EVENTS = 64;
 
 	private final Map<Identifier, Entry<?>> entries = new LinkedHashMap<>();
+	private final Map<String, MemoryModuleType<?>> knownTypes = new HashMap<>();
 	private final Map<String, String> preservedRawData = new HashMap<>();
 	private final Map<String, String> failedRawData = new HashMap<>();
 	private final ArrayDeque<MemoryEvent> pendingEvents = new ArrayDeque<>();
 	private boolean dispatchingEvent = false;
 	private String activeDimension = SpatialMemoryView.DEFAULT_DIMENSION;
 
-	private record Entry<T extends MemoryModule>(MemoryModuleType<T> type, T instance) {
+	private static final class Entry<T extends MemoryModule> {
+		final MemoryModuleType<T> type;
+		final T instance;
+		String cachedEncoded;
+		boolean hasCached;
+
+		Entry(MemoryModuleType<T> type, T instance) {
+			this.type = type;
+			this.instance = instance;
+		}
 	}
 
 	@Override
 	@SuppressWarnings("unchecked")
 	public <T extends MemoryModule> T get(MemoryModuleType<T> type) {
 		Objects.requireNonNull(type, "type");
+		knownTypes.putIfAbsent(type.id().toString(), type);
 		Entry<?> existing = entries.get(type.id());
 		if (existing != null) {
-			return (T) existing.instance();
+			return (T) existing.instance;
 		}
 		T created = decodeOrCreate(type);
 		created.onDimensionChanged(activeDimension);
@@ -70,9 +77,10 @@ public final class MemoryStore implements MemoryStoreView {
 	@SuppressWarnings("unchecked")
 	public <T extends MemoryModule> Optional<T> peek(MemoryModuleType<T> type) {
 		Objects.requireNonNull(type, "type");
+		knownTypes.putIfAbsent(type.id().toString(), type);
 		Entry<?> existing = entries.get(type.id());
 		if (existing != null) {
-			return Optional.of((T) existing.instance());
+			return Optional.of((T) existing.instance);
 		}
 		if (preservedRawData.containsKey(type.id().toString())) {
 			return Optional.of(get(type));
@@ -104,7 +112,23 @@ public final class MemoryStore implements MemoryStoreView {
 			return;
 		}
 		for (MemoryModuleType<?> type : registeredTypes) {
-			if (type != null && type.eagerLoad()) {
+			if (type == null) {
+				continue;
+			}
+			knownTypes.put(type.id().toString(), type);
+			if (type.eagerLoad()) {
+				get(type);
+			}
+		}
+	}
+
+	private void hydratePreservedKnownModules() {
+		if (preservedRawData.isEmpty() || knownTypes.isEmpty()) {
+			return;
+		}
+		for (String key : List.copyOf(preservedRawData.keySet())) {
+			MemoryModuleType<?> type = knownTypes.get(key);
+			if (type != null && !entries.containsKey(type.id())) {
 				get(type);
 			}
 		}
@@ -126,13 +150,32 @@ public final class MemoryStore implements MemoryStoreView {
 			int processed = 0;
 			while (current != null && processed++ <= MAX_REENTRANT_EVENTS) {
 				for (Entry<?> entry : List.copyOf(entries.values())) {
-					entry.instance().onMemoryEvent(current);
+					entry.instance.onMemoryEvent(current);
 				}
 				current = pendingEvents.pollFirst();
 			}
 		} finally {
 			pendingEvents.clear();
 			dispatchingEvent = false;
+		}
+	}
+
+	public void onBrainEvent(BrainEvent event, WorldSituation situation) {
+		if (event == null || entries.isEmpty()) {
+			return;
+		}
+		for (Entry<?> entry : List.copyOf(entries.values())) {
+			entry.instance.onBrainEvent(event, situation);
+		}
+	}
+
+	public void onConsolidate(MemoryConsolidationContext ctx) {
+		if (ctx == null) {
+			return;
+		}
+		hydratePreservedKnownModules();
+		for (Entry<?> entry : List.copyOf(entries.values())) {
+			entry.instance.onConsolidate(ctx);
 		}
 	}
 
@@ -145,65 +188,112 @@ public final class MemoryStore implements MemoryStoreView {
 		}
 		activeDimension = resolved;
 		for (Entry<?> entry : entries.values()) {
-			entry.instance().onDimensionChanged(resolved);
+			entry.instance.onDimensionChanged(resolved);
 		}
 	}
 
 	@Override
 	public String compactSummary() {
+		hydratePreservedKnownModules();
 		if (entries.isEmpty()) {
 			return "";
 		}
 		StringBuilder sb = new StringBuilder();
 		for (Entry<?> entry : entries.values()) {
-			String part = entry.instance().describeForDialogue();
+			String part = entry.instance.describeForDialogue();
 			if (part == null || part.isBlank()) {
 				continue;
 			}
 			if (sb.length() > 0) {
 				sb.append("; ");
 			}
-			sb.append(entry.type().id().getPath()).append('{').append(part).append('}');
+			sb.append(entry.type.id().getPath()).append('{').append(part).append('}');
 		}
 		return sb.toString();
 	}
 
-	/**
-	 * Encodes all persistent live modules plus any untouched raw entries (unknown addons or unaccessed saved modules)
-	 * into a compact {@code Identifier -> JSON} map ready for NBT and {@code CompanionRecord} persistence.
-	 */
+	@Override
+	public List<MemoryFact> exportAllFacts(MemoryFactQuery query) {
+		MemoryFactQuery effective = query == null ? MemoryFactQuery.top(16, 0L) : query;
+		hydratePreservedKnownModules();
+		if (entries.isEmpty()) {
+			return List.of();
+		}
+		List<MemoryFact> collected = new ArrayList<>();
+		for (Entry<?> entry : entries.values()) {
+			List<MemoryFact> moduleFacts = entry.instance.exportFacts(effective);
+			if (moduleFacts != null && !moduleFacts.isEmpty()) {
+				for (MemoryFact fact : moduleFacts) {
+					if (fact != null && !fact.value().isBlank()
+							&& (effective.matches(fact.key()) || effective.matches(fact.value()))) {
+						collected.add(fact);
+					}
+				}
+			}
+		}
+		if (collected.isEmpty()) {
+			return List.of();
+		}
+		collected.sort(Comparator.comparingDouble(MemoryFact::salience).reversed()
+				.thenComparing(Comparator.comparingLong(MemoryFact::gameTime).reversed()));
+		int limit = Math.min(collected.size(), effective.maxFacts());
+		return List.copyOf(collected.subList(0, limit));
+	}
+
 	public Map<String, String> encodeAll(boolean forRespawn) {
 		if (entries.isEmpty() && preservedRawData.isEmpty() && failedRawData.isEmpty()) {
 			return Map.of();
 		}
-		if (entries.isEmpty() && failedRawData.isEmpty()) {
-			return Collections.unmodifiableMap(new LinkedHashMap<>(preservedRawData));
-		}
 		Map<String, String> out = new LinkedHashMap<>();
 		if (!preservedRawData.isEmpty()) {
-			out.putAll(preservedRawData);
+			for (var e : preservedRawData.entrySet()) {
+				if (forRespawn) {
+					MemoryModuleType<?> known = knownTypes.get(e.getKey());
+					if (known != null && !known.persistAcrossRespawn()) {
+						continue;
+					}
+				}
+				out.put(e.getKey(), e.getValue());
+			}
 		}
 		if (!failedRawData.isEmpty()) {
-			out.putAll(failedRawData);
+			for (var e : failedRawData.entrySet()) {
+				if (forRespawn) {
+					MemoryModuleType<?> known = knownTypes.get(e.getKey());
+					if (known != null && !known.persistAcrossRespawn()) {
+						continue;
+					}
+				}
+				out.put(e.getKey(), e.getValue());
+			}
 		}
 		for (Entry<?> entry : entries.values()) {
-			String key = entry.type().id().toString();
-			if (!entry.type().isPersistent()) {
+			String key = entry.type.id().toString();
+			if (!entry.type.isPersistent()) {
 				out.remove(key);
 				continue;
 			}
-			if (forRespawn && !entry.type().persistAcrossRespawn()) {
+			if (forRespawn && !entry.type.persistAcrossRespawn()) {
 				out.remove(key);
 				continue;
 			}
-			if (entry.instance().isEmpty()) {
-				// Preserve failed raw payload if decode failed so transient codec bugs never wipe saved data
+			if (entry.instance.isEmpty()) {
+				entry.cachedEncoded = null;
+				entry.hasCached = false;
 				if (!failedRawData.containsKey(key)) {
 					out.remove(key);
 				}
 				continue;
 			}
-			String encoded = encodeEntry(entry);
+			boolean dirty = entry.instance.consumeDirty();
+			String encoded;
+			if (!dirty && entry.hasCached) {
+				encoded = entry.cachedEncoded;
+			} else {
+				encoded = encodeEntry(entry);
+				entry.cachedEncoded = encoded;
+				entry.hasCached = encoded != null && !encoded.isBlank();
+			}
 			if (encoded != null && !encoded.isBlank()) {
 				out.put(key, encoded);
 			} else if (!failedRawData.containsKey(key)) {
@@ -273,24 +363,24 @@ public final class MemoryStore implements MemoryStoreView {
 	}
 
 	private static <T extends MemoryModule> String encodeEntry(Entry<T> entry) {
-		Codec<T> codec = entry.type().codec();
+		Codec<T> codec = entry.type.codec();
 		if (codec == null) {
 			return null;
 		}
-		var result = codec.encodeStart(JsonOps.INSTANCE, entry.instance());
+		var result = codec.encodeStart(JsonOps.INSTANCE, entry.instance);
 		Optional<JsonElement> json = result.result();
 		if (json.isPresent()) {
 			JsonElement out = json.get();
-			if (entry.type().schemaVersion() > 0) {
+			if (entry.type.schemaVersion() > 0) {
 				JsonObject envelope = new JsonObject();
-				envelope.addProperty("v", entry.type().schemaVersion());
+				envelope.addProperty("v", entry.type.schemaVersion());
 				envelope.add("d", out);
 				out = envelope;
 			}
 			return COMPACT_GSON.toJson(out);
 		}
 		result.error().ifPresent(err -> LOGGER.warn(
-				"Failed to encode memory module '{}': {}", entry.type().id(), err.message()));
+				"Failed to encode memory module '{}': {}", entry.type.id(), err.message()));
 		return null;
 	}
 }

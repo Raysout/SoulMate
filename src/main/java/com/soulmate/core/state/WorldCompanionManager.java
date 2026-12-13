@@ -368,7 +368,7 @@ public final class WorldCompanionManager extends SavedData {
 	}
 
 	public void applyProfileUpdate(ServerPlayer owner, ProfileComponent requested) {
-		CompanionEntity companion = ensureCompanionForPlayer(owner);
+		CompanionEntity companion = resolveExistingCompanion(owner);
 		if (companion == null) {
 			return;
 		}
@@ -513,6 +513,8 @@ public final class WorldCompanionManager extends SavedData {
 		Optional<BlockPos> stayAnchorSnap = companion.stance() == CompanionStance.STAY
 				? companion.stayAnchor().map(a -> new BlockPos(a.x(), a.y(), a.z()))
 				: Optional.empty();
+		taskQueues.remove(ownerUuid);
+		companion.taskQueue().clearAll();
 		records.put(ownerUuid, existing
 				.withProfile(companion.profile())
 				.withMindState(companion.mindState().snapshot())
@@ -528,17 +530,23 @@ public final class WorldCompanionManager extends SavedData {
 		scheduleRespawn(ownerUuid, RESPAWN_COOLDOWN_TICKS);
 	}
 
+	public void clearTaskQueue(UUID ownerUuid) {
+		if (ownerUuid != null && taskQueues.remove(ownerUuid) != null) {
+			setDirty();
+		}
+	}
+
 	public void onPlayerChangedDimension(ServerPlayer player) {
 		UUID playerUuid = player.getUUID();
 		CompanionRecord existing = records.get(playerUuid);
-		if (existing != null && (existing.stance() == CompanionStance.STAY || existing.isDismissed())) {
+		if (existing == null || existing.stance() == CompanionStance.STAY || existing.isDismissed()) {
 			return;
 		}
 		ServerTaskScheduler.schedule(5, server -> {
 			ServerPlayer current = server.getPlayerList().getPlayer(playerUuid);
 			if (current != null && !current.isRemoved()) {
 				CompanionRecord latest = records.get(playerUuid);
-				if (latest == null || (latest.stance() != CompanionStance.STAY && !latest.isDismissed())) {
+				if (latest != null && latest.stance() != CompanionStance.STAY && !latest.isDismissed()) {
 					recallCompanion(current);
 				}
 			}

@@ -111,5 +111,11 @@
   "param.soulmate.target": "Target block / #tag",
   "param.soulmate.item": "Item / #tag",
   "param.soulmate.duration": "Duration (sec)",
-  "param.soulmate.resource": "Resource"
+  "param.soulmate.resource": "Resource",
+  "message.soulmate.waypoint.set": "Saved waypoint '%s' at (%s, %s, %s).",
+  "message.soulmate.waypoint.removed": "Removed waypoint '%s'.",
+  "message.soulmate.waypoint.not_found": "Waypoint '%s' not found in this dimension.",
+  "message.soulmate.waypoint.empty": "No waypoints remembered in this dimension yet.",
+  "message.soulmate.waypoint.list": "Waypoints: %s",
+  "message.soulmate.waypoint.goto": "Heading to waypoint '%s' (%s, %s, %s)."
 }

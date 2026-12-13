@@ -21,7 +21,7 @@ import java.util.Set;
 import java.util.UUID;
 
 public final class SoulMateNetworking {
-	public static final int PROTOCOL_VERSION = 4;
+	public static final int PROTOCOL_VERSION = 5;
 
 	private SoulMateNetworking() {
 	}
@@ -152,11 +152,11 @@ public final class SoulMateNetworking {
 		});
 
 		ServerPlayNetworking.registerGlobalReceiver(IssueTaskC2SPayload.TYPE, (payload, context) -> {
-			if (payload.protocolVersion() != PROTOCOL_VERSION
-					|| !PacketRateLimiter.allow(context.player().getUUID(), PacketRateLimiter.Category.GENERAL)) {
+			ServerPlayer player = context.player();
+			if (!checkProtocolVersion(payload.protocolVersion(), player)
+					|| !PacketRateLimiter.allow(player.getUUID(), PacketRateLimiter.Category.GENERAL)) {
 				return;
 			}
-			ServerPlayer player = context.player();
 			context.server().execute(() -> {
 				CompanionEntity companion = WorldCompanionManager.get(context.server())
 						.resolveExistingCompanion(player);
@@ -167,11 +167,11 @@ public final class SoulMateNetworking {
 		});
 
 		ServerPlayNetworking.registerGlobalReceiver(CancelTaskC2SPayload.TYPE, (payload, context) -> {
-			if (payload.protocolVersion() != PROTOCOL_VERSION
-					|| !PacketRateLimiter.allow(context.player().getUUID(), PacketRateLimiter.Category.GENERAL)) {
+			ServerPlayer player = context.player();
+			if (!checkProtocolVersion(payload.protocolVersion(), player)
+					|| !PacketRateLimiter.allow(player.getUUID(), PacketRateLimiter.Category.GENERAL)) {
 				return;
 			}
-			ServerPlayer player = context.player();
 			context.server().execute(() -> {
 				WorldCompanionManager.get(context.server())
 						.findLoadedCompanion(context.server(), player.getUUID())
@@ -180,11 +180,11 @@ public final class SoulMateNetworking {
 		});
 
 		ServerPlayNetworking.registerGlobalReceiver(SubmitRequestC2SPayload.TYPE, (payload, context) -> {
-			if (payload.protocolVersion() != PROTOCOL_VERSION
-					|| !PacketRateLimiter.allow(context.player().getUUID(), PacketRateLimiter.Category.GENERAL)) {
+			ServerPlayer player = context.player();
+			if (!checkProtocolVersion(payload.protocolVersion(), player)
+					|| !PacketRateLimiter.allow(player.getUUID(), PacketRateLimiter.Category.GENERAL)) {
 				return;
 			}
-			ServerPlayer player = context.player();
 			context.server().execute(() -> {
 				CompanionEntity companion = WorldCompanionManager.get(context.server())
 						.resolveExistingCompanion(player);
@@ -195,11 +195,11 @@ public final class SoulMateNetworking {
 		});
 
 		ServerPlayNetworking.registerGlobalReceiver(OpenInventoryC2SPayload.TYPE, (payload, context) -> {
-			if (payload.protocolVersion() != PROTOCOL_VERSION
-					|| !PacketRateLimiter.allow(context.player().getUUID(), PacketRateLimiter.Category.GENERAL)) {
+			ServerPlayer player = context.player();
+			if (!checkProtocolVersion(payload.protocolVersion(), player)
+					|| !PacketRateLimiter.allow(player.getUUID(), PacketRateLimiter.Category.GENERAL)) {
 				return;
 			}
-			ServerPlayer player = context.player();
 			context.server().execute(() -> {
 				CompanionEntity companion = WorldCompanionManager.get(context.server())
 						.resolveExistingCompanion(player);
@@ -210,11 +210,11 @@ public final class SoulMateNetworking {
 		});
 
 		ServerPlayNetworking.registerGlobalReceiver(SetStanceC2SPayload.TYPE, (payload, context) -> {
-			if (payload.protocolVersion() != PROTOCOL_VERSION
-					|| !PacketRateLimiter.allow(context.player().getUUID(), PacketRateLimiter.Category.GENERAL)) {
+			ServerPlayer player = context.player();
+			if (!checkProtocolVersion(payload.protocolVersion(), player)
+					|| !PacketRateLimiter.allow(player.getUUID(), PacketRateLimiter.Category.GENERAL)) {
 				return;
 			}
-			ServerPlayer player = context.player();
 			CompanionStance requested = CompanionStance.fromName(payload.stanceName());
 			context.server().execute(() -> {
 				CompanionEntity companion = WorldCompanionManager.get(context.server())
@@ -226,11 +226,11 @@ public final class SoulMateNetworking {
 		});
 
 		ServerPlayNetworking.registerGlobalReceiver(DismissCompanionC2SPayload.TYPE, (payload, context) -> {
-			if (payload.protocolVersion() != PROTOCOL_VERSION
-					|| !PacketRateLimiter.allow(context.player().getUUID(), PacketRateLimiter.Category.GENERAL)) {
+			ServerPlayer player = context.player();
+			if (!checkProtocolVersion(payload.protocolVersion(), player)
+					|| !PacketRateLimiter.allow(player.getUUID(), PacketRateLimiter.Category.GENERAL)) {
 				return;
 			}
-			ServerPlayer player = context.player();
 			context.server().execute(() -> WorldCompanionManager.get(context.server()).dismissCompanion(player));
 		});
 
@@ -280,7 +280,15 @@ public final class SoulMateNetworking {
 		}
 		ProfileSyncS2CPayload payload = new ProfileSyncS2CPayload(
 				PROTOCOL_VERSION, companion.getId(), companion.profile());
-		for (ServerPlayer player : level.players()) {
+		Set<ServerPlayer> recipients = new HashSet<>(PlayerLookup.tracking(companion));
+		UUID ownerUuid = companion.ownerUuid();
+		if (ownerUuid != null) {
+			ServerPlayer owner = level.getServer().getPlayerList().getPlayer(ownerUuid);
+			if (owner != null && owner.level() == level) {
+				recipients.add(owner);
+			}
+		}
+		for (ServerPlayer player : recipients) {
 			if (ServerPlayNetworking.canSend(player, ProfileSyncS2CPayload.TYPE)) {
 				ServerPlayNetworking.send(player, payload);
 			}

@@ -3,11 +3,15 @@ package com.soulmate.core.world;
 import com.soulmate.config.SoulMateConfig;
 import com.soulmate.core.entity.CompanionEntity;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Blocks;
@@ -15,6 +19,8 @@ import net.minecraft.world.level.block.entity.BaseContainerBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.UUID;
 
@@ -76,7 +82,10 @@ public final class WorldPermissionService {
 			return false;
 		}
 		MinecraftServer server = level.getServer();
-		return !server.isUnderSpawnProtection(level, pos, owner) && level.mayInteract(owner, pos);
+		if (server.isUnderSpawnProtection(level, pos, owner) || !level.mayInteract(owner, pos)) {
+			return false;
+		}
+		return isUseBlockAllowed(level, owner, pos);
 	}
 
 	public static boolean canAccessContainer(CompanionEntity companion, ServerLevel level, BlockPos pos) {
@@ -101,7 +110,13 @@ public final class WorldPermissionService {
 		if (be instanceof BaseContainerBlockEntity lockedContainer && !lockedContainer.canOpen(owner)) {
 			return false;
 		}
-		return true;
+		return isUseBlockAllowed(level, owner, pos);
+	}
+
+	private static boolean isUseBlockAllowed(ServerLevel level, ServerPlayer owner, BlockPos pos) {
+		BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
+		InteractionResult result = UseBlockCallback.EVENT.invoker().interact(owner, level, InteractionHand.MAIN_HAND, hit);
+		return result != InteractionResult.FAIL;
 	}
 
 	public static boolean isSafeForPassivePickup(CompanionEntity companion, ServerLevel level, ItemEntity item) {
