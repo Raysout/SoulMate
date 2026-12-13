@@ -229,13 +229,7 @@ public final class MinecraftTerrainView implements TerrainView {
 				&& !(block instanceof FenceGateBlock)) {
 			return CellType.SOLID;
 		}
-		if (block instanceof FireBlock
-				|| block instanceof CampfireBlock
-				|| block instanceof CactusBlock
-				|| block instanceof SweetBerryBushBlock
-				|| block instanceof MagmaBlock
-				|| block instanceof PowderSnowBlock
-				|| state.is(Blocks.WITHER_ROSE)) {
+		if (com.soulmate.core.world.TerrainSafetyHelper.isHazardBlock(state)) {
 			return CellType.HAZARD;
 		}
 		if (block instanceof DoorBlock door) {

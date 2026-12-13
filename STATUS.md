@@ -13,7 +13,7 @@
 | **1** | Ядро BT + Thin Entity + Персистентность | **Завершён** | Да (`runClientGameTest` + JUnit 5) |
 | **2** | Онбординг, Профиль, Пол, Свои голоса, Скины, FGM 5.0.0+ | **Завершён** | Да (`runClientGameTest` + скриншоты + реальный FGM JAR) |
 | **3** | Система приказов (`CompanionTaskRegistry`) + 3 действия | **Завершён** | Да (`runClientGameTest` + скриншот UI) |
-| **4** | Функция «Попросить» + Ядровый 3D A* + Плавание + **Мозг v2 / v2.1 / v2.2 / v2.5 + Харденинг (P0–P3, 2 раунда)** | **Завершён** | Да (`runClientGameTest` + **109 JUnit 5**) |
+| **4** | Функция «Попросить» + Ядровый 3D A* + Плавание + **Мозг v2 / v2.1 / v2.2 / v2.5 + Харденинг (P0–P3)** | **Завершён** | Да (`runClientGameTest` + **113 JUnit 5**) |
 | **5** | Ветка навыков (`SkillRegistry`, data-driven) | Не начат | — |
 | **6** | Чат + легковесный ИИ + `IntentBridge` | Не начат | — |
 | **7** | Встроенный движок плавных анимаций (Clean-Room), оптимизация, финализация | Запланирован | Записано в `ROADMAP.md` |
@@ -21,7 +21,7 @@
 ---
 
 ## Что реально проверено на Этапе 4 + Мозге v2–v2.5 + Харденинге (2026-12-13)
-- **JUnit 5 (`.\gradlew.bat build`):** **109 тестов** (16 наборов, включая `Wave1SafetyPoliciesTest`, `Wave2And3FixesTest`, `MemoryStoreTest`, `Phase2SecurityAndBudgetTest`, `Phase3MemoryAndPathingTest`, `LocalizationParityTest`), 0 ошибок.
+- **JUnit 5 (`.\gradlew.bat build`):** **113 тестов** (17 наборов, включая `MinusyFixesTest`, `Wave1SafetyPoliciesTest`, `Wave2And3FixesTest`, `MemoryStoreTest`, `Phase2SecurityAndBudgetTest`, `Phase3MemoryAndPathingTest`, `LocalizationParityTest`), 0 ошибок.
 - **Пост-`db1ef64` харденинг и полировка (Waves 1–4):**
   - **P0 (безопасность в мире и бою):** безопасная телепортация (`findSafePosNear`/`teleportForFollow` без телепорта при элитрах/`SPECTATOR`/`STAY`), локальный отход от опасности с сохранением `STAY` и тушением огня у воды без петли телепорта, `TreeStructureClassifier` (защита бревенчатых построек), `LivestockEnclosureDetector` + 24-блочная безопасная зона вокруг базы/якоря, защита именованных и непровоцированных нейтральных мобов, защита союзников/жителей/питомцев на линии огня лука.
   - **P1 (приваты, сундуки, сеть, персистенция, UI/i18n):** постоянная проверка чужих дропов/воронок, `UseBlockCallback` в `WorldPermissionService` + `DoorGateStepHandler`, доверенные сундуки (`allowUnrememberedChestBorrowing = false`) + возврат позаимствованного инструмента после `MineBlocksTask`, запрет ломать `BlockEntity` и расширенный `mine_denylist`, `IdentifierArgument.id()` + `greedyString()` в командах и подсказка `/companion summon`, `SkinRequestStatusS2CPayload` (`PROTOCOL_VERSION = 4`) + 10с TTL в `AsyncSkinManager` + предупреждение о несовпадении протокола, персистенция очереди задач (`TaskQueueComponent.Snapshot` в `CompanionEntity`), безопасная кнопка `Cancel` / двухшаговый `Dismiss` в `OnboardingScreen`, `#soulmate:companion_forbidden_food` + `DataComponents.USE_REMAINDER`, полная локализация внутренних сообщений задач и запросов (`en_us`/`ru_ru`).

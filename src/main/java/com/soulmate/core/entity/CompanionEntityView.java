@@ -131,9 +131,8 @@ final class CompanionEntityView implements CompanionView {
 		boolean inDirectHazard = entity.isInLava()
 				|| (entity.isInWater() && entity.getAirSupply() < 30)
 				|| !level.getFluidState(feet).isEmpty()
-				|| level.getBlockState(feet).getBlock() instanceof net.minecraft.world.level.block.FireBlock
-				|| level.getBlockState(feet).getBlock() instanceof net.minecraft.world.level.block.CampfireBlock
-				|| level.getBlockState(feet.below()).getBlock() instanceof net.minecraft.world.level.block.MagmaBlock;
+				|| com.soulmate.core.world.TerrainSafetyHelper.isHazardBlock(level.getBlockState(feet))
+				|| com.soulmate.core.world.TerrainSafetyHelper.isHazardBlock(level.getBlockState(feet.below()));
 
 		if (entity.isOnFire() && !inDirectHazard) {
 			// Residual fire on dry land: steer toward nearby water instead of teleport-spamming
@@ -355,8 +354,12 @@ final class CompanionEntityView implements CompanionView {
 		}
 		return BudgetedBlockScanner.stepScan(
 				level, cursor, budget,
-				(lvl, pos) -> BudgetedBlockScanner.matchesBlockOrTag(lvl.getBlockState(pos), blockOrTagSpec)
-						&& WorldPerceptionService.isBlockExposed(lvl, pos));
+				(lvl, pos) -> {
+					net.minecraft.world.level.block.state.BlockState st = lvl.getBlockState(pos);
+					return BudgetedBlockScanner.matchesBlockOrTag(st, blockOrTagSpec)
+							&& !com.soulmate.core.util.BuildingStructureGuard.isProtectedBuildingBlock(lvl, pos, st)
+							&& WorldPerceptionService.isBlockExposed(lvl, pos);
+				});
 	}
 
 	@Override
@@ -382,7 +385,9 @@ final class CompanionEntityView implements CompanionView {
 					if (!level.isLoaded(check)) {
 						continue;
 					}
-					if (!BudgetedBlockScanner.matchesBlockOrTag(level.getBlockState(check), blockOrTagSpec)
+					net.minecraft.world.level.block.state.BlockState checkState = level.getBlockState(check);
+					if (!BudgetedBlockScanner.matchesBlockOrTag(checkState, blockOrTagSpec)
+							|| com.soulmate.core.util.BuildingStructureGuard.isProtectedBuildingBlock(level, check, checkState)
 							|| !WorldPerceptionService.isBlockExposed(level, check)) {
 						continue;
 					}

@@ -289,10 +289,7 @@ public final class WorldInteractionService {
 					GazeController.Priority.INTERACT_AND_TOSS,
 					creeper.getX(), creeper.getEyeY(), creeper.getZ(), 6L, now);
 			retreatFromThreatSafe(entity, level, creeper, 6.5);
-			if (!"creeper_shield_retreat".equals(entity.navigationService().lastTacticalNote())) {
-				entity.brain().longTermMemory().recordOwnerRescue(now, "creeper_save");
-				entity.brain().driftPersonality(0.0f, 0.005f, 0.0f, 0.0f, 0.01f);
-			}
+			entity.brain().trackPendingCreeperEncounter(creeper.getId(), now);
 			entity.navigationService().setLastTacticalNote("creeper_shield_retreat");
 			return true;
 		}
@@ -612,36 +609,11 @@ public final class WorldInteractionService {
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
 		for (int dy = 2; dy >= -2; dy--) {
 			int y = baseY + dy;
-			if (!level.isLoaded(p.set(x, y, z))) {
-				continue;
+			if (TerrainSafetyHelper.isSafeStandingCell(level, p.set(x, y, z))) {
+				return Optional.of(new BlockPos3i(x, y, z));
 			}
-			BlockState feet = level.getBlockState(p.set(x, y, z));
-			BlockState head = level.getBlockState(p.set(x, y + 1, z));
-			BlockState floor = level.getBlockState(p.set(x, y - 1, z));
-			if (!feet.getCollisionShape(level, p.set(x, y, z)).isEmpty()
-					|| !head.getCollisionShape(level, p.set(x, y + 1, z)).isEmpty()
-					|| floor.getCollisionShape(level, p.set(x, y - 1, z)).isEmpty()) {
-				continue;
-			}
-			if (isCombatHazard(feet) || isCombatHazard(head) || isCombatHazard(floor)) {
-				continue;
-			}
-			return Optional.of(new BlockPos3i(x, y, z));
 		}
 		return Optional.empty();
-	}
-
-	private static boolean isCombatHazard(BlockState state) {
-		if (state.getFluidState().is(FluidTags.LAVA)) {
-			return true;
-		}
-		Block block = state.getBlock();
-		return block instanceof FireBlock
-				|| block instanceof MagmaBlock
-				|| block instanceof CactusBlock
-				|| block instanceof SweetBerryBushBlock
-				|| block instanceof CampfireBlock
-				|| block instanceof PowderSnowBlock;
 	}
 
 	public static Optional<BlockPos3i> findChestWithHarvestTool(

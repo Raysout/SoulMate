@@ -38,6 +38,9 @@ public final class TaskQueueComponent {
 				TASK_INSTANCE_CODEC.listOf().optionalFieldOf("pending", List.of()).forGetter(Snapshot::pending),
 				Codec.STRING.optionalFieldOf("last_status", "Idle").forGetter(Snapshot::lastStatusMessage)
 		).apply(instance, Snapshot::new));
+
+		public static final Codec<java.util.Map<java.util.UUID, Snapshot>> MAP_CODEC =
+				Codec.unboundedMap(UUIDUtil.STRING_CODEC, CODEC);
 	}
 
 	private TaskInstance activeTask;

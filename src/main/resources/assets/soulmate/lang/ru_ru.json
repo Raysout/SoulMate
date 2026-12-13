@@ -94,5 +94,22 @@
   "message.soulmate.request.ask_for_item.missing": "У меня сейчас нет «%s». Попроси меня собрать, если нужно!",
   "message.soulmate.request.ask_for_item.bringing": "Конечно! Несу тебе %sx %s.",
   "message.soulmate.request.ask_to_gather.busy": "Сейчас руки заняты — дай сначала закончить или отмени текущие приказы!",
-  "message.soulmate.request.ask_to_gather.accepted": "Конечно! Добуду для тебя %s %s."
+  "message.soulmate.request.ask_to_gather.accepted": "Конечно! Добуду для тебя %s %s.",
+  "task.soulmate.chop_wood.name": "Нарубить дерева",
+  "task.soulmate.chop_wood.desc": "Найти природные деревья рядом, безопасно срубить и принести.",
+  "task.soulmate.find_food.name": "Найти еду",
+  "task.soulmate.find_food.desc": "Собрать еду поблизости (дроп, спелый урожай или дичь).",
+  "task.soulmate.mine_blocks.name": "Добыть блоки",
+  "task.soulmate.mine_blocks.desc": "Найти и добыть нужные блоки или теги правильным инструментом.",
+  "request.soulmate.ask_for_item.name": "Попросить предмет",
+  "request.soulmate.ask_for_item.desc": "Попросить компаньона поделиться едой или вещами из сумки.",
+  "request.soulmate.ask_for_help.name": "Позвать на помощь",
+  "request.soulmate.ask_for_help.desc": "Позвать компаньона срочно подбежать и прикрыть тебя.",
+  "request.soulmate.ask_to_gather.name": "Попросить собрать",
+  "request.soulmate.ask_to_gather.desc": "Попросить компаньона добыть дерево, еду или указанный блок.",
+  "param.soulmate.count": "Количество",
+  "param.soulmate.target": "Блок / #тег",
+  "param.soulmate.item": "Предмет / #тег",
+  "param.soulmate.duration": "Длительность (сек)",
+  "param.soulmate.resource": "Ресурс"
 }

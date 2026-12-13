@@ -19,6 +19,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -149,7 +150,7 @@ public final class CompanionMenuScreen extends Screen {
 		for (int i = taskScrollOffset; i < visibleEnd; i++) {
 			final int index = i;
 			CompanionTaskDefinition def = tasks.get(i);
-			String label = (i == selectedTaskIndex ? "> " : "") + def.displayName();
+			String label = (i == selectedTaskIndex ? "> " : "") + localizedTaskName(def);
 			addRenderableWidget(Button.builder(Component.literal(label), btn -> selectTask(index))
 					.bounds(leftX, rowY, listW, 20)
 					.build());
@@ -175,7 +176,7 @@ public final class CompanionMenuScreen extends Screen {
 		for (int i = requestScrollOffset; i < visibleEnd; i++) {
 			final int index = i;
 			CompanionRequestHandler handler = requests.get(i);
-			String label = (i == selectedRequestIndex ? "> " : "") + handler.displayName();
+			String label = (i == selectedRequestIndex ? "> " : "") + localizedRequestName(handler);
 			addRenderableWidget(Button.builder(Component.literal(label), btn -> selectRequest(index))
 					.bounds(leftX, rowY, listW, 20)
 					.build());
@@ -238,7 +239,7 @@ public final class CompanionMenuScreen extends Screen {
 		int y = startY;
 		for (int i = 0; i < params.size(); i++) {
 			TaskParamSpec spec = params.get(i);
-			paramLabels.add(spec.name() + " (" + spec.type().name().toLowerCase() + ")");
+			paramLabels.add(localizedParamLabel(spec));
 			paramLabelY.add(y);
 			EditBox box = new EditBox(this.font, detailX, y + 12, detailW, 18, Component.literal(spec.name()));
 			box.setMaxLength(96);
@@ -342,23 +343,54 @@ public final class CompanionMenuScreen extends Screen {
 		String selDesc = "";
 		if (activeTab == Tab.ORDERS && !tasks.isEmpty()) {
 			CompanionTaskDefinition sel = tasks.get(selectedTaskIndex);
-			selTitle = sel.displayName();
-			selDesc = sel.description();
+			selTitle = localizedTaskName(sel);
+			selDesc = localizedTaskDesc(sel);
 		} else if (activeTab == Tab.ASK && !requests.isEmpty()) {
 			CompanionRequestHandler sel = requests.get(selectedRequestIndex);
-			selTitle = sel.displayName();
-			selDesc = sel.description();
+			selTitle = localizedRequestName(sel);
+			selDesc = localizedRequestDesc(sel);
 		}
 
 		if (!selTitle.isEmpty()) {
 			graphics.text(this.font, selTitle, detailX, topY, 0xFFFFE080);
-			String shortDesc = selDesc.length() > 38 ? selDesc.substring(0, 38) + "..." : selDesc;
+			String shortDesc = this.font.width(selDesc) > 186
+					? this.font.plainSubstrByWidth(selDesc, 178) + "..."
+					: selDesc;
 			graphics.text(this.font, shortDesc, detailX, topY + 12, 0xFFCCCCCC);
 		}
 
 		for (int i = 0; i < paramLabels.size(); i++) {
 			graphics.text(this.font, paramLabels.get(i), detailX, paramLabelY.get(i), 0xFFE0E0E0);
 		}
+	}
+
+	private static String localizedOrFallback(String key, String fallback) {
+		return Component.translatableWithFallback(key, fallback).getString();
+	}
+
+	private static String localizedTaskName(CompanionTaskDefinition def) {
+		Identifier id = def.id();
+		return localizedOrFallback("task." + id.getNamespace() + "." + id.getPath() + ".name", def.displayName());
+	}
+
+	private static String localizedTaskDesc(CompanionTaskDefinition def) {
+		Identifier id = def.id();
+		return localizedOrFallback("task." + id.getNamespace() + "." + id.getPath() + ".desc", def.description());
+	}
+
+	private static String localizedRequestName(CompanionRequestHandler handler) {
+		Identifier id = handler.id();
+		return localizedOrFallback("request." + id.getNamespace() + "." + id.getPath() + ".name", handler.displayName());
+	}
+
+	private static String localizedRequestDesc(CompanionRequestHandler handler) {
+		Identifier id = handler.id();
+		return localizedOrFallback("request." + id.getNamespace() + "." + id.getPath() + ".desc", handler.description());
+	}
+
+	private static String localizedParamLabel(TaskParamSpec spec) {
+		String key = "param.soulmate." + spec.name();
+		return localizedOrFallback(key, spec.name() + " (" + spec.type().name().toLowerCase(java.util.Locale.ROOT) + ")");
 	}
 
 	@Override

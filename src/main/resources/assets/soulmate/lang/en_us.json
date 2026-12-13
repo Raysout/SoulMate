@@ -94,5 +94,22 @@
   "message.soulmate.request.ask_for_item.missing": "I don't have any '%s' on me right now. Ask me to gather some if you need it!",
   "message.soulmate.request.ask_for_item.bringing": "Sure! Bringing you %sx %s.",
   "message.soulmate.request.ask_to_gather.busy": "My hands are full right now — let me finish or cancel my current orders first!",
-  "message.soulmate.request.ask_to_gather.accepted": "Of course! I'll gather %s %s for you."
+  "message.soulmate.request.ask_to_gather.accepted": "Of course! I'll gather %s %s for you.",
+  "task.soulmate.chop_wood.name": "Chop Wood",
+  "task.soulmate.chop_wood.desc": "Find natural trees nearby, chop logs safely, and deliver them.",
+  "task.soulmate.find_food.name": "Find Food",
+  "task.soulmate.find_food.desc": "Gather edible food nearby (drops, ripe crops, or wild animals).",
+  "task.soulmate.mine_blocks.name": "Mine Blocks",
+  "task.soulmate.mine_blocks.desc": "Find and mine matching blocks or tags with the right tool.",
+  "request.soulmate.ask_for_item.name": "Ask for Item",
+  "request.soulmate.ask_for_item.desc": "Ask your companion to share food or items from their bag.",
+  "request.soulmate.ask_for_help.name": "Ask for Help",
+  "request.soulmate.ask_for_help.desc": "Call your companion to hurry over and cover you right away.",
+  "request.soulmate.ask_to_gather.name": "Ask to Gather",
+  "request.soulmate.ask_to_gather.desc": "Politely ask your companion to gather wood, food, or blocks.",
+  "param.soulmate.count": "Count",
+  "param.soulmate.target": "Target block / #tag",
+  "param.soulmate.item": "Item / #tag",
+  "param.soulmate.duration": "Duration (sec)",
+  "param.soulmate.resource": "Resource"
 }

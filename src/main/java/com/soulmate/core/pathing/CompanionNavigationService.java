@@ -227,10 +227,17 @@ public final class CompanionNavigationService {
 	private record OwnerTarget(BlockPos3i pos, double reach) {
 	}
 
-	public boolean isReachable(ServerLevel level, int targetX, int targetY, int targetZ, double reachRadius, boolean allowBreak) {
+	public enum Reachability {
+		REACHABLE,
+		UNREACHABLE,
+		BUDGET_EXHAUSTED
+	}
+
+	public Reachability checkReachability(
+			ServerLevel level, int targetX, int targetY, int targetZ, double reachRadius, boolean allowBreak) {
 		long timeBudget = GlobalPathingBudget.allocateForStep(SoulMateConfig.current().astarTimeBudgetNanos());
 		if (timeBudget <= 0L) {
-			return false;
+			return Reachability.BUDGET_EXHAUSTED;
 		}
 		MinecraftTerrainView terrain = new MinecraftTerrainView(companion, level);
 		PathCapabilities caps = buildCapabilities(allowBreak).withBudget(600, 600);
@@ -241,7 +248,20 @@ public final class CompanionNavigationService {
 		PathResult res = probe.step(600, timeBudget);
 		GlobalPathingBudget.recordSpent(System.nanoTime() - t0);
 		lastResult = res;
-		return res.isFound();
+		if (res.isFound()) {
+			return Reachability.REACHABLE;
+		}
+		return res.status() == PathResult.Status.IN_PROGRESS
+				? Reachability.BUDGET_EXHAUSTED
+				: Reachability.UNREACHABLE;
+	}
+
+	/**
+	 * Returns {@code true} unless the target is definitively {@link Reachability#UNREACHABLE};
+	 * budget exhaustion does not falsely blacklist valid targets under load.
+	 */
+	public boolean isReachable(ServerLevel level, int targetX, int targetY, int targetZ, double reachRadius, boolean allowBreak) {
+		return checkReachability(level, targetX, targetY, targetZ, reachRadius, allowBreak) != Reachability.UNREACHABLE;
 	}
 
 	public void clear() {

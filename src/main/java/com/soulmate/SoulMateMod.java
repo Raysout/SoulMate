@@ -11,12 +11,14 @@ import com.soulmate.core.pathing.GlobalPathingBudget;
 import com.soulmate.core.skin.ServerSkinStorage;
 import com.soulmate.core.state.WorldCompanionManager;
 import com.soulmate.core.util.ServerTaskScheduler;
+import com.soulmate.core.world.DeathLootProtectionTracker;
 import com.soulmate.network.PacketRateLimiter;
 import com.soulmate.network.SoulMateNetworking;
 import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -76,6 +78,13 @@ public final class SoulMateMod implements ModInitializer {
 			ServerSkinStorage.shutdown();
 			PacketRateLimiter.clearAll();
 			GlobalPathingBudget.reset();
+			DeathLootProtectionTracker.clearAll();
+		});
+
+		ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
+			if (entity instanceof ServerPlayer victim) {
+				DeathLootProtectionTracker.onPlayerDeath(victim);
+			}
 		});
 
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->

@@ -3,15 +3,11 @@ package com.soulmate.core.world;
 import com.soulmate.config.SoulMateConfig;
 import com.soulmate.core.entity.CompanionEntity;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
-import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Blocks;
@@ -19,8 +15,6 @@ import net.minecraft.world.level.block.entity.BaseContainerBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gamerules.GameRules;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.Vec3;
 
 import java.util.UUID;
 
@@ -70,11 +64,7 @@ public final class WorldPermissionService {
 			return false;
 		}
 		MinecraftServer server = level.getServer();
-		if (server.isUnderSpawnProtection(level, pos, owner) || !level.mayInteract(owner, pos)) {
-			return false;
-		}
-		BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
-		return UseBlockCallback.EVENT.invoker().interact(owner, level, InteractionHand.MAIN_HAND, hit) != InteractionResult.FAIL;
+		return !server.isUnderSpawnProtection(level, pos, owner) && level.mayInteract(owner, pos);
 	}
 
 	public static boolean canInteractBlock(CompanionEntity companion, ServerLevel level, BlockPos pos) {
@@ -86,11 +76,7 @@ public final class WorldPermissionService {
 			return false;
 		}
 		MinecraftServer server = level.getServer();
-		if (server.isUnderSpawnProtection(level, pos, owner) || !level.mayInteract(owner, pos)) {
-			return false;
-		}
-		BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
-		return UseBlockCallback.EVENT.invoker().interact(owner, level, InteractionHand.MAIN_HAND, hit) != InteractionResult.FAIL;
+		return !server.isUnderSpawnProtection(level, pos, owner) && level.mayInteract(owner, pos);
 	}
 
 	public static boolean canAccessContainer(CompanionEntity companion, ServerLevel level, BlockPos pos) {
@@ -123,11 +109,20 @@ public final class WorldPermissionService {
 			return false;
 		}
 		// Never steal drops thrown by another player on multiplayer servers
+		UUID ownerUuid = companion.ownerUuid();
 		if (item.getOwner() instanceof Player thrower) {
-			UUID ownerUuid = companion.ownerUuid();
 			if (ownerUuid == null || !ownerUuid.equals(thrower.getUUID())) {
 				return false;
 			}
+		}
+		// Never vacuum up another player's death drops (vanilla Inventory.dropAll leaves getOwner() == null)
+		if (DeathLootProtectionTracker.isProtectedFromCompanion(
+				ownerUuid,
+				item.getUUID(),
+				level.dimension().identifier().toString(),
+				item.getX(), item.getY(), item.getZ(),
+				level.getGameTime())) {
+			return false;
 		}
 		// Never interfere with hopper-based farms / item sorters
 		BlockPos below = item.blockPosition().below();

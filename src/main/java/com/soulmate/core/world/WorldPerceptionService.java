@@ -480,26 +480,6 @@ public final class WorldPerceptionService {
 
 	private static boolean isSafeDryExploreCell(
 			ServerLevel level, BlockPos.MutableBlockPos p, int x, int y, int z) {
-		BlockState feet = level.getBlockState(p.set(x, y, z));
-		BlockState head = level.getBlockState(p.set(x, y + 1, z));
-		BlockState floor = level.getBlockState(p.set(x, y - 1, z));
-		if (!feet.getFluidState().isEmpty() || !head.getFluidState().isEmpty() || !floor.getFluidState().isEmpty()) {
-			return false;
-		}
-		if (!feet.getCollisionShape(level, p.set(x, y, z)).isEmpty()
-				|| !head.getCollisionShape(level, p.set(x, y + 1, z)).isEmpty()
-				|| floor.getCollisionShape(level, p.set(x, y - 1, z)).isEmpty()) {
-			return false;
-		}
-		return !isExploreHazard(feet) && !isExploreHazard(head) && !isExploreHazard(floor);
-	}
-
-	private static boolean isExploreHazard(BlockState state) {
-		if (state.getFluidState().is(FluidTags.LAVA)) {
-			return true;
-		}
-		Block b = state.getBlock();
-		return b instanceof FireBlock || b instanceof MagmaBlock || b instanceof CactusBlock
-				|| b instanceof SweetBerryBushBlock || b instanceof CampfireBlock || b instanceof PowderSnowBlock;
+		return TerrainSafetyHelper.isSafeStandingCell(level, p.set(x, y, z));
 	}
 }

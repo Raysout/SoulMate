@@ -194,8 +194,9 @@ public final class CompanionCommands {
 		if (player == null) {
 			return 0;
 		}
-		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).ensureCompanionForPlayer(player);
+		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).resolveExistingCompanion(player);
 		if (companion == null) {
+			ctx.getSource().sendFailure(Component.translatable("command.soulmate.no_record"));
 			return 0;
 		}
 		SoulMateNetworking.sendOpenOnboarding(player, companion);
@@ -207,8 +208,9 @@ public final class CompanionCommands {
 		if (player == null) {
 			return 0;
 		}
-		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).ensureCompanionForPlayer(player);
+		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).resolveExistingCompanion(player);
 		if (companion == null) {
+			ctx.getSource().sendFailure(Component.translatable("command.soulmate.no_record"));
 			return 0;
 		}
 		SoulMateNetworking.sendOpenMenu(player, companion);
@@ -220,8 +222,9 @@ public final class CompanionCommands {
 		if (player == null) {
 			return 0;
 		}
-		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).ensureCompanionForPlayer(player);
+		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).resolveExistingCompanion(player);
 		if (companion == null) {
+			ctx.getSource().sendFailure(Component.translatable("command.soulmate.no_record"));
 			return 0;
 		}
 		return companion.openInventoryMenu(player) ? 1 : 0;
@@ -232,8 +235,9 @@ public final class CompanionCommands {
 		if (player == null) {
 			return 0;
 		}
-		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).ensureCompanionForPlayer(player);
+		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).resolveExistingCompanion(player);
 		if (companion == null) {
+			ctx.getSource().sendFailure(Component.translatable("command.soulmate.no_record"));
 			return 0;
 		}
 		boolean enabled = companion.navigationService().togglePathDebug();
@@ -261,8 +265,9 @@ public final class CompanionCommands {
 		if (player == null) {
 			return 0;
 		}
-		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).ensureCompanionForPlayer(player);
+		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).resolveExistingCompanion(player);
 		if (companion == null) {
+			ctx.getSource().sendFailure(Component.translatable("command.soulmate.no_record"));
 			return 0;
 		}
 		return companion.setStanceFromOwner(player, stance) ? 1 : 0;
@@ -275,8 +280,9 @@ public final class CompanionCommands {
 		}
 		Identifier rawId = IdentifierArgument.getId(ctx, "taskId");
 		Identifier taskId = resolveTaskId(rawId);
-		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).ensureCompanionForPlayer(player);
+		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).resolveExistingCompanion(player);
 		if (companion == null) {
+			ctx.getSource().sendFailure(Component.translatable("command.soulmate.no_record"));
 			return 0;
 		}
 		Map<String, String> params = new HashMap<>();
@@ -306,8 +312,9 @@ public final class CompanionCommands {
 			ctx.getSource().sendFailure(Component.translatable("command.soulmate.unknown_request", reqId.toString()));
 			return 0;
 		}
-		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).ensureCompanionForPlayer(player);
+		CompanionEntity companion = WorldCompanionManager.get(player.level().getServer()).resolveExistingCompanion(player);
 		if (companion == null) {
+			ctx.getSource().sendFailure(Component.translatable("command.soulmate.no_record"));
 			return 0;
 		}
 		Map<String, String> params = new HashMap<>();

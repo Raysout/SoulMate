@@ -159,7 +159,7 @@ public final class SoulMateNetworking {
 			ServerPlayer player = context.player();
 			context.server().execute(() -> {
 				CompanionEntity companion = WorldCompanionManager.get(context.server())
-						.ensureCompanionForPlayer(player);
+						.resolveExistingCompanion(player);
 				if (companion != null) {
 					companion.issueOrder(player, payload.taskId(), payload.params());
 				}
@@ -187,7 +187,7 @@ public final class SoulMateNetworking {
 			ServerPlayer player = context.player();
 			context.server().execute(() -> {
 				CompanionEntity companion = WorldCompanionManager.get(context.server())
-						.ensureCompanionForPlayer(player);
+						.resolveExistingCompanion(player);
 				if (companion != null) {
 					companion.submitRequest(player, payload.requestId(), payload.params());
 				}
@@ -202,7 +202,7 @@ public final class SoulMateNetworking {
 			ServerPlayer player = context.player();
 			context.server().execute(() -> {
 				CompanionEntity companion = WorldCompanionManager.get(context.server())
-						.ensureCompanionForPlayer(player);
+						.resolveExistingCompanion(player);
 				if (companion != null) {
 					companion.openInventoryMenu(player);
 				}
@@ -218,7 +218,7 @@ public final class SoulMateNetworking {
 			CompanionStance requested = CompanionStance.fromName(payload.stanceName());
 			context.server().execute(() -> {
 				CompanionEntity companion = WorldCompanionManager.get(context.server())
-						.ensureCompanionForPlayer(player);
+						.resolveExistingCompanion(player);
 				if (companion != null) {
 					companion.setStanceFromOwner(player, requested);
 				}

@@ -65,6 +65,8 @@ public final class CompanionBrain {
 	private long lastPassivePickupTick = -1L;
 	private long lastRangedShotTick = Long.MIN_VALUE;
 	private long lastMeleeAttackTick = Long.MIN_VALUE;
+	private int pendingCreeperSaveEntityId = -1;
+	private long pendingCreeperSaveTick = Long.MIN_VALUE;
 	private long lastLongTermSampleTick = Long.MIN_VALUE;
 
 	public CompanionBrain(CompanionEntity companion) {
@@ -129,6 +131,30 @@ public final class CompanionBrain {
 
 	public void markMeleeAttackTick(long gameTime) {
 		this.lastMeleeAttackTick = gameTime;
+	}
+
+	public void trackPendingCreeperEncounter(int creeperEntityId, long gameTime) {
+		if (this.pendingCreeperSaveEntityId != creeperEntityId) {
+			this.pendingCreeperSaveEntityId = creeperEntityId;
+			this.pendingCreeperSaveTick = gameTime;
+		}
+	}
+
+	public void resolvePendingCreeperEncounter(ServerLevel level, net.minecraft.server.level.ServerPlayer owner, long gameTime) {
+		if (pendingCreeperSaveEntityId < 0) {
+			return;
+		}
+		net.minecraft.world.entity.Entity creeper = level.getEntity(pendingCreeperSaveEntityId);
+		boolean resolved = creeper == null || !creeper.isAlive() || (gameTime - pendingCreeperSaveTick >= 100L);
+		if (!resolved) {
+			return;
+		}
+		pendingCreeperSaveEntityId = -1;
+		pendingCreeperSaveTick = Long.MIN_VALUE;
+		if (owner != null && owner.isAlive() && companion.isAlive()) {
+			longTermMemory.recordOwnerRescue(gameTime, "creeper_save");
+			driftPersonality(0.0f, 0.005f, 0.0f, 0.0f, 0.01f);
+		}
 	}
 
 	public WorldSituationSampler.SamplerCache samplerCache() {
@@ -256,6 +282,14 @@ public final class CompanionBrain {
 
 		// 6. Pluggable periodic mechanics (hunger/regen, auto-armor, addon vitals)
 		tickMechanics(gameTime);
+
+		// 7. Resolve any pending creeper encounter milestone once the creeper dies/detonates and owner survived
+		if (pendingCreeperSaveEntityId >= 0) {
+			net.minecraft.server.level.ServerPlayer creeperOwner = companion.ownerUuid() != null
+					? level.getServer().getPlayerList().getPlayer(companion.ownerUuid())
+					: null;
+			resolvePendingCreeperEncounter(level, creeperOwner, gameTime);
+		}
 	}
 
 	private void tickMechanics(long gameTime) {
