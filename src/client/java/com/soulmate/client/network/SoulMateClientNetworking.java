@@ -6,11 +6,14 @@ import com.soulmate.client.audio.CustomVoiceAudioPlayer;
 import com.soulmate.client.screen.CompanionMenuScreen;
 import com.soulmate.client.screen.OnboardingScreen;
 import com.soulmate.client.skin.AsyncSkinManager;
+import com.soulmate.client.ui.CompanionThoughtBubbleTracker;
+import com.soulmate.client.ui.LearningToastHudWidget;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.entity.CompanionEntity;
+import com.soulmate.network.CompanionReactionS2CPayload;
 import com.soulmate.network.CompanionUiSnapshot;
 import com.soulmate.network.CompanionUiSyncS2CPayload;
-import com.soulmate.network.OpenCompanionMenuS2CPayload;
+import com.soulmate.network.LearningMomentS2CPayload;
 import com.soulmate.network.OpenOnboardingS2CPayload;
 import com.soulmate.network.PlayCompanionVoiceS2CPayload;
 import com.soulmate.network.ProfileSyncS2CPayload;
@@ -66,19 +69,6 @@ public final class SoulMateClientNetworking {
 			});
 		});
 
-		ClientPlayNetworking.registerGlobalReceiver(OpenCompanionMenuS2CPayload.TYPE, (payload, context) -> {
-			if (payload.protocolVersion() != SoulMateNetworking.PROTOCOL_VERSION) {
-				return;
-			}
-			SYNCED_PROFILES.put(payload.companionEntityId(), payload.profile());
-			context.client().execute(() -> context.client().gui.setScreen(new CompanionMenuScreen(
-					payload.profile(),
-					payload.activeTaskSummary(),
-					payload.inventoryItemCount(),
-					CompanionStance.fromName(payload.stanceName()),
-					payload.foodLevel())));
-		});
-
 		ClientPlayNetworking.registerGlobalReceiver(ProfileSyncS2CPayload.TYPE, (payload, context) -> {
 			if (payload.protocolVersion() != SoulMateNetworking.PROTOCOL_VERSION) {
 				return;
@@ -124,9 +114,32 @@ public final class SoulMateClientNetworking {
 					payload.fallbackSoundId()));
 		});
 
+		ClientPlayNetworking.registerGlobalReceiver(LearningMomentS2CPayload.TYPE, (payload, context) -> {
+			if (payload.protocolVersion() != SoulMateNetworking.PROTOCOL_VERSION) {
+				return;
+			}
+			context.client().execute(() -> LearningToastHudWidget.show(
+					payload.branchId(),
+					payload.newLevel(),
+					payload.viaObservation(),
+					payload.companionName()));
+		});
+
+		ClientPlayNetworking.registerGlobalReceiver(CompanionReactionS2CPayload.TYPE, (payload, context) -> {
+			if (payload.protocolVersion() != SoulMateNetworking.PROTOCOL_VERSION) {
+				return;
+			}
+			context.client().execute(() -> CompanionThoughtBubbleTracker.onReaction(
+					payload.companionEntityId(),
+					payload.thoughtKey(),
+					payload.deliveryMode()));
+		});
+
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			SYNCED_PROFILES.clear();
 			latestSnapshot = null;
+			LearningToastHudWidget.clear();
+			CompanionThoughtBubbleTracker.clearAll();
 			AsyncSkinManager.clearSessionCache();
 			CustomVoiceAudioPlayer.stopAll();
 		});

@@ -7,6 +7,7 @@ import com.soulmate.client.ui.CompanionUiTabRegistry;
 import com.soulmate.client.ui.SoulMateTheme;
 import com.soulmate.client.ui.tabs.JournalUiTab;
 import com.soulmate.client.ui.tabs.OverviewUiTab;
+import com.soulmate.client.ui.widget.SoulMateButton;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.network.CancelTaskC2SPayload;
 import com.soulmate.network.CompanionUiSnapshot;
@@ -19,7 +20,6 @@ import com.soulmate.network.WaypointGotoC2SPayload;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -31,8 +31,8 @@ import java.util.Map;
 
 /**
  * Thin, smoothly animated Variant 1 Tab-Host for SoulMate's Main Companion Menu.
- * All tabs are loaded dynamically from {@link CompanionUiTabRegistry}; future stages (Skills)
- * and third-party addons add tabs without modifying this class.
+ * Uses dynamic stance &amp; tab widths (zero ru_ru clipping), Dark Deepslate + Warm Gold widgets,
+ * and synchronized {@code g.pose()} open slide-in animations.
  */
 public final class CompanionMenuScreen extends Screen implements CompanionUiContext {
 	public enum Tab {
@@ -47,6 +47,7 @@ public final class CompanionMenuScreen extends Screen implements CompanionUiCont
 
 	private CompanionUiSnapshot snapshot;
 	private Identifier activeTabId = OverviewUiTab.ID;
+	private int tabPageOffset = 0;
 	private final Map<String, String> draftValues = new LinkedHashMap<>();
 	private final long openStartNanos = System.nanoTime();
 	private long tabSwitchNanos = System.nanoTime();
@@ -59,6 +60,8 @@ public final class CompanionMenuScreen extends Screen implements CompanionUiCont
 	private int contentY;
 	private int contentW;
 	private int contentH;
+	private int stanceStartX;
+	private int tabEndX;
 
 	public CompanionMenuScreen(CompanionUiSnapshot snapshot) {
 		super(Component.translatable("screen.soulmate.menu.title", snapshot.profile().name()));
@@ -82,8 +85,10 @@ public final class CompanionMenuScreen extends Screen implements CompanionUiCont
 		if (updated != null) {
 			boolean waypointsChanged = !updated.waypoints().equals(this.snapshot.waypoints());
 			boolean stanceChanged = !updated.stanceName().equals(this.snapshot.stanceName());
+			boolean summaryChanged = !updated.activeSummary().equals(this.snapshot.activeSummary());
+			boolean extrasChanged = !updated.extraSections().equals(this.snapshot.extraSections());
 			this.snapshot = updated;
-			if (waypointsChanged || stanceChanged) {
+			if (waypointsChanged || stanceChanged || summaryChanged || extrasChanged) {
 				rebuildWidgets();
 			}
 		}
@@ -131,35 +136,54 @@ public final class CompanionMenuScreen extends Screen implements CompanionUiCont
 
 	@Override
 	protected void init() {
-		panelW = Math.min(460, Math.max(360, this.width - 24));
-		panelH = Math.min(256, Math.max(216, this.height - 32));
+		panelW = Math.min(456, Math.max(300, this.width - 16));
+		if (panelW > this.width - 8) {
+			panelW = Math.max(240, this.width - 8);
+		}
+		panelH = Math.min(252, Math.max(212, this.height - 16));
+		if (panelH > this.height - 8) {
+			panelH = Math.max(196, this.height - 8);
+		}
 		panelX = (this.width - panelW) / 2;
 		panelY = (this.height - panelH) / 2;
 
-		// Top bar: 3 instant stance buttons + close [X]
+		// Top bar: dynamically sized stance buttons (zero ru_ru clipping) + close [✕]
 		CompanionStance activeStance = CompanionStance.fromName(snapshot.stanceName());
 		int closeX = panelX + panelW - 24;
-		int stanceW = 54;
-		int stanceStartX = closeX - (stanceW * 3 + 12);
 		int headerBtnY = panelY + 6;
 		CompanionStance[] stances = CompanionStance.values();
+		int[] stanceWidths = new int[stances.length];
+		int totalStanceW = 0;
+		for (int i = 0; i < stances.length; i++) {
+			Component label = Component.translatable(stances[i].translationKey());
+			stanceWidths[i] = Math.max(44, this.font.width(label) + 12);
+			totalStanceW += stanceWidths[i] + 3;
+		}
+		stanceStartX = closeX - totalStanceW - 24;
+		addRenderableWidget(new SoulMateButton(
+				stanceStartX, headerBtnY, 18, 18, Component.literal("⚙"), SoulMateButton.Style.SECONDARY,
+				btn -> {
+					if (this.minecraft != null) {
+						this.minecraft.gui.setScreen(new CompanionConfigScreen(this));
+					}
+				}));
+		int curX = stanceStartX + 21;
 		for (int i = 0; i < stances.length; i++) {
 			CompanionStance st = stances[i];
 			Component label = Component.translatable(st.translationKey());
-			Component btnLabel = st == activeStance ? Component.literal("[" + label.getString() + "]") : label;
-			addRenderableWidget(Button.builder(btnLabel, btn -> setStance(st))
-					.bounds(stanceStartX + i * (stanceW + 3), headerBtnY, stanceW, 18)
-					.build());
+			addRenderableWidget(new SoulMateButton(
+					curX, headerBtnY, stanceWidths[i], 18, label, SoulMateButton.Style.SECONDARY, btn -> setStance(st))
+					.setSelected(st == activeStance));
+			curX += stanceWidths[i] + 3;
 		}
-		addRenderableWidget(Button.builder(Component.literal("✕"), btn -> onClose())
-				.bounds(closeX, headerBtnY, 18, 18)
-				.build());
+		addRenderableWidget(new SoulMateButton(
+				closeX, headerBtnY, 18, 18, Component.literal("✕"), SoulMateButton.Style.GHOST_ICON, btn -> onClose()));
 
 		// Content area
 		contentX = panelX + 8;
-		contentY = panelY + 30;
+		contentY = panelY + 29;
 		contentW = panelW - 16;
-		contentH = panelH - 60;
+		contentH = panelH - 58;
 
 		List<CompanionUiTab> tabs = visibleTabs();
 		CompanionUiTab activeTab = resolveActiveTab(tabs);
@@ -167,18 +191,60 @@ public final class CompanionMenuScreen extends Screen implements CompanionUiCont
 			activeTab.buildWidgets(this, contentX, contentY, contentW, contentH);
 		}
 
-		// Bottom modular tab bar
-		int tabY = panelY + panelH - 24;
+		// Bottom modular tab bar with automatic ◀ / ▶ overflow pager guard
+		int tabY = panelY + panelH - 23;
+		int maxTabsW = panelW - 16;
+		int[] tabWidths = new int[tabs.size()];
+		int totalTabsW = 0;
+		for (int i = 0; i < tabs.size(); i++) {
+			tabWidths[i] = Math.max(50, this.font.width(tabs.get(i).title()) + 12);
+			totalTabsW += tabWidths[i] + 4;
+		}
+		boolean needsPager = totalTabsW > maxTabsW && tabs.size() > 1;
 		int tabX = panelX + 8;
-		for (CompanionUiTab tab : tabs) {
+		int rightLimit = panelX + panelW - 8;
+		if (needsPager) {
+			tabPageOffset = Math.max(0, Math.min(tabs.size() - 1, tabPageOffset));
+			addRenderableWidget(new SoulMateButton(
+					tabX, tabY, 16, 18, Component.literal("◀"), SoulMateButton.Style.SECONDARY,
+					b -> {
+						if (tabPageOffset > 0) {
+							tabPageOffset--;
+							rebuildWidgets();
+						}
+					}));
+			tabX += 19;
+			rightLimit -= 19;
+		} else {
+			tabPageOffset = 0;
+		}
+		int lastShown = tabPageOffset;
+		for (int i = tabPageOffset; i < tabs.size(); i++) {
+			CompanionUiTab tab = tabs.get(i);
+			int btnW = tabWidths[i];
+			if (needsPager && tabX + btnW > rightLimit && i > tabPageOffset) {
+				break;
+			}
 			boolean selected = tab.id().equals(activeTabId);
-			String rawTitle = tab.title().getString();
-			Component btnText = selected ? Component.literal("★ " + rawTitle) : tab.title();
-			int btnW = Math.max(66, this.font.width(btnText) + 14);
-			addRenderableWidget(Button.builder(btnText, btn -> selectTab(tab.id()))
-					.bounds(tabX, tabY, btnW, 18)
-					.build());
+			addRenderableWidget(new SoulMateButton(
+					tabX, tabY, btnW, 18, tab.title(), SoulMateButton.Style.TAB, btn -> selectTab(tab.id()))
+					.setSelected(selected));
 			tabX += btnW + 4;
+			lastShown = i;
+		}
+		if (needsPager) {
+			final int nextStart = Math.min(tabs.size() - 1, lastShown + 1);
+			addRenderableWidget(new SoulMateButton(
+					panelX + panelW - 24, tabY, 16, 18, Component.literal("▶"), SoulMateButton.Style.SECONDARY,
+					b -> {
+						if (tabPageOffset < nextStart) {
+							tabPageOffset++;
+							rebuildWidgets();
+						}
+					}));
+			tabEndX = panelX + panelW - 4;
+		} else {
+			tabEndX = tabX;
 		}
 	}
 
@@ -186,34 +252,44 @@ public final class CompanionMenuScreen extends Screen implements CompanionUiCont
 	public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
 		float openT = SoulMateTheme.easeOutCubic((System.nanoTime() - openStartNanos) / (float) OPEN_ANIM_NANOS);
 		float tabT = SoulMateTheme.easeOutCubic((System.nanoTime() - tabSwitchNanos) / (float) TAB_ANIM_NANOS);
-		int slideOffset = Math.round((1.0f - openT) * 10.0f);
+		int slideOffset = Math.round((1.0f - openT) * 8.0f);
 
 		g.fill(0, 0, this.width, this.height, SoulMateTheme.withAlpha(SoulMateTheme.BG_BACKDROP, openT));
+
+		g.pose().pushMatrix();
+		if (slideOffset != 0) {
+			g.pose().translate(0.0f, slideOffset);
+		}
+
 		SoulMateTheme.drawFramedPanel(
-				g, panelX, panelY + slideOffset, panelW, panelH,
+				g, panelX, panelY, panelW, panelH,
 				SoulMateTheme.withAlpha(SoulMateTheme.PANEL_BG, openT),
 				SoulMateTheme.GOLD_DARK, true);
 
-		// Header title
-		g.text(this.font,
-				"♥ SOULMATE • " + snapshot.profile().name(),
-				panelX + 10, panelY + 11 + slideOffset, SoulMateTheme.GOLD_BRIGHT, false);
+		// Header title (safely clamped before stance buttons)
+		String rawTitle = "♥ SOULMATE • " + snapshot.profile().name();
+		int maxTitleW = Math.max(40, stanceStartX - (panelX + 16));
+		g.text(this.font, this.font.plainSubstrByWidth(rawTitle, maxTitleW),
+				panelX + 10, panelY + 11, SoulMateTheme.GOLD_BRIGHT, false);
 
 		List<CompanionUiTab> tabs = visibleTabs();
 		CompanionUiTab activeTab = resolveActiveTab(tabs);
 		if (activeTab != null) {
 			activeTab.renderContent(
-					g, this.font, this, contentX, contentY + slideOffset, contentW, contentH,
-					mouseX, mouseY, Math.min(openT, tabT));
+					g, this.font, this, contentX, contentY, contentW, contentH,
+					mouseX, mouseY - slideOffset, Math.min(openT, tabT));
 		}
 
-		// Right-aligned bottom hint (Radial Wheel & native chat)
+		// Right-aligned bottom hint only if space permits without touching tabs
 		Component hint = Component.translatable("screen.soulmate.menu.footer_hint", snapshot.profile().name());
 		int hintW = this.font.width(hint);
-		g.text(this.font, hint, panelX + panelW - hintW - 10, panelY + panelH - 19 + slideOffset,
-				SoulMateTheme.TEXT_MUTED, false);
+		int hintX = panelX + panelW - hintW - 10;
+		if (hintX >= tabEndX + 6) {
+			g.text(this.font, hint, hintX, panelY + panelH - 18, SoulMateTheme.TEXT_MUTED, false);
+		}
 
-		super.extractRenderState(g, mouseX, mouseY, partialTick);
+		super.extractRenderState(g, mouseX, mouseY - slideOffset, partialTick);
+		g.pose().popMatrix();
 	}
 
 	@Override

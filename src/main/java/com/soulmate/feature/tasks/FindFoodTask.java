@@ -277,7 +277,7 @@ public final class FindFoodTask {
 						return deliverStep.tick(ctx);
 					}
 					view.social().notifyOwnerLocalized("message.soulmate.task.find_food.unreachable");
-					view.failActiveTask("");
+					view.orders().failActiveTask("");
 					return BtStatus.FAILURE;
 				}
 			}

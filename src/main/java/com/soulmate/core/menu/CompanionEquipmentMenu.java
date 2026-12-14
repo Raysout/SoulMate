@@ -30,25 +30,25 @@ public final class CompanionEquipmentMenu extends AbstractContainerMenu {
 		this.container = container;
 		container.startOpen(playerInventory.player);
 
-		// 6 Equipment slots laid out as a crisp cross on the left (slots 0..5)
-		addArmorSlot(container, CompanionInventoryContainer.SLOT_HEAD, 34, 18, EquipmentSlot.HEAD);
-		addArmorSlot(container, CompanionInventoryContainer.SLOT_CHEST, 34, 38, EquipmentSlot.CHEST);
-		addArmorSlot(container, CompanionInventoryContainer.SLOT_LEGS, 34, 58, EquipmentSlot.LEGS);
-		addArmorSlot(container, CompanionInventoryContainer.SLOT_FEET, 34, 78, EquipmentSlot.FEET);
-		addSlot(new Slot(container, CompanionInventoryContainer.SLOT_MAINHAND, 12, 38));
-		addSlot(new Slot(container, CompanionInventoryContainer.SLOT_OFFHAND, 56, 38));
+		// Left equipment rack surrounding the 3D doll pedestal (slots 0..5)
+		addArmorSlot(container, CompanionInventoryContainer.SLOT_HEAD, 12, 19, EquipmentSlot.HEAD);
+		addArmorSlot(container, CompanionInventoryContainer.SLOT_CHEST, 12, 37, EquipmentSlot.CHEST);
+		addArmorSlot(container, CompanionInventoryContainer.SLOT_LEGS, 12, 55, EquipmentSlot.LEGS);
+		addArmorSlot(container, CompanionInventoryContainer.SLOT_FEET, 12, 73, EquipmentSlot.FEET);
+		addSlot(new Slot(container, CompanionInventoryContainer.SLOT_MAINHAND, 82, 37));
+		addSlot(new Slot(container, CompanionInventoryContainer.SLOT_OFFHAND, 82, 55));
 
 		// 26 Backpack slots laid out as 3 rows (9 + 9 + 8) on the right (slots 6..31)
 		int bagSlot = CompanionInventoryContainer.EQUIP_SLOTS;
 		for (int row = 0; row < 3; row++) {
 			int cols = (row < 2) ? 9 : 8;
 			for (int col = 0; col < cols; col++) {
-				addSlot(new Slot(container, bagSlot++, 84 + col * 18, 28 + row * 18));
+				addSlot(new Slot(container, bagSlot++, 108 + col * 18, 35 + row * 18));
 			}
 		}
 
 		// Player inventory (3 rows x 9) + hotbar (9) centered at bottom
-		int playerInvX = 48;
+		int playerInvX = 57;
 		int playerInvY = 114;
 		for (int row = 0; row < 3; row++) {
 			for (int col = 0; col < 9; col++) {

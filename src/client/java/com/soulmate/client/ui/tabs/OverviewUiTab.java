@@ -1,14 +1,16 @@
 package com.soulmate.client.ui.tabs;
 
 import com.soulmate.SoulMateMod;
+import com.soulmate.client.ui.CompanionClientResolver;
 import com.soulmate.client.ui.CompanionUiContext;
+import com.soulmate.client.ui.CompanionUiFormatters;
 import com.soulmate.client.ui.CompanionUiTab;
 import com.soulmate.client.ui.SoulMateTheme;
+import com.soulmate.client.ui.widget.SoulMateButton;
+import com.soulmate.feature.tasks.UnloadToBaseTask;
 import com.soulmate.network.CompanionUiSnapshot;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -17,14 +19,25 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import java.util.List;
+import java.util.Map;
 
 /**
- * Variant 1 Main Dashboard Tab ("Главная ★"):
- * Left: Status, Vitals, Bond & Personality | Center: 6 Gear + 26 Bag Preview | Right: Active Task & Memory/Waypoints.
- * Zero AI chat clutter and zero giant orders grid (orders live in the [G] Radial Wheel).
+ * Variant 1 Main Dashboard Tab:
+ * Left: Live 3D Companion Doll + Vanilla Hearts/Food Sprites + Trust Bar + Trait Chips
+ * Center: 6 Gear Slots (with silhouettes &amp; tooltips) + Bag Preview + Unload to Base + Open Full Bag
+ * Right: Active Order + Memory &amp; Waypoints (100% localized, gender-aware).
  */
 public final class OverviewUiTab implements CompanionUiTab {
 	public static final Identifier ID = SoulMateMod.id("overview");
+
+	private static final String[] SLOT_TOOLTIP_KEYS = {
+			"screen.soulmate.slot.head",
+			"screen.soulmate.slot.chest",
+			"screen.soulmate.slot.legs",
+			"screen.soulmate.slot.feet",
+			"screen.soulmate.slot.mainhand",
+			"screen.soulmate.slot.offhand"
+	};
 
 	@Override
 	public Identifier id() {
@@ -43,24 +56,33 @@ public final class OverviewUiTab implements CompanionUiTab {
 
 	@Override
 	public void buildWidgets(CompanionUiContext ctx, int x, int y, int w, int h) {
-		int gap = 8;
-		int colW = (w - gap * 2) / 3;
-		int midX = x + colW + gap;
-		int rightX = midX + colW + gap;
+		int gap = 6;
+		int col1W = Math.round((w - gap * 2) * 0.34f);
+		int col2W = Math.round((w - gap * 2) * 0.32f);
+		int col3W = w - gap * 2 - col1W - col2W;
+		int midX = x + col1W + gap;
+		int rightX = midX + col2W + gap;
 
-		// Center column: "Open Full Bag" button
-		ctx.addWidget(Button.builder(
-						Component.translatable("screen.soulmate.menu.open_full_bag"),
-						btn -> ctx.openInventory())
-				.bounds(midX + 6, y + h - 24, colW - 12, 18)
-				.build());
+		// Center column: "Unload to Base" + "Open Full Bag"
+		ctx.addWidget(new SoulMateButton(
+				midX + 6, y + h - 41, col2W - 12, 17,
+				Component.translatable("screen.soulmate.menu.unload_to_base"),
+				SoulMateButton.Style.SECONDARY,
+				btn -> ctx.issueTask(UnloadToBaseTask.ID, Map.of())));
+		ctx.addWidget(new SoulMateButton(
+				midX + 6, y + h - 22, col2W - 12, 17,
+				Component.translatable("screen.soulmate.menu.open_full_bag"),
+				SoulMateButton.Style.PRIMARY_GOLD,
+				btn -> ctx.openInventory()));
 
-		// Right column: Cancel active task button
-		ctx.addWidget(Button.builder(
-						Component.translatable("screen.soulmate.menu.cancel"),
-						btn -> ctx.cancelOrder())
-				.bounds(rightX + colW - 56, y + 32, 50, 16)
-				.build());
+		// Right column: Cancel active order button
+		SoulMateButton cancelBtn = new SoulMateButton(
+				rightX + col3W - 56, y + 32, 50, 16,
+				Component.translatable("screen.soulmate.menu.cancel"),
+				SoulMateButton.Style.DANGER,
+				btn -> ctx.cancelOrder());
+		cancelBtn.active = CompanionUiFormatters.isActiveOrder(ctx.snapshot().activeSummary());
+		ctx.addWidget(cancelBtn);
 
 		// Right column: up to 3 quick Waypoint [Go] buttons
 		List<String> waypoints = ctx.snapshot().waypoints();
@@ -69,12 +91,12 @@ public final class OverviewUiTab implements CompanionUiTab {
 			String raw = waypoints.get(i);
 			int sep = raw.indexOf('|');
 			String wpName = sep > 0 ? raw.substring(0, sep) : raw;
-			int rowY = y + 86 + i * 20;
-			ctx.addWidget(Button.builder(
-							Component.translatable("screen.soulmate.menu.go"),
-							btn -> ctx.gotoWaypoint(wpName))
-					.bounds(rightX + colW - 44, rowY, 38, 16)
-					.build());
+			int rowY = y + 86 + i * 19;
+			ctx.addWidget(new SoulMateButton(
+					rightX + col3W - 44, rowY, 38, 16,
+					Component.translatable("screen.soulmate.menu.go"),
+					SoulMateButton.Style.SECONDARY,
+					btn -> ctx.gotoWaypoint(wpName)));
 		}
 	}
 
@@ -91,160 +113,213 @@ public final class OverviewUiTab implements CompanionUiTab {
 			int mouseY,
 			float anim) {
 		CompanionUiSnapshot s = ctx.snapshot();
-		int gap = 8;
-		int colW = (w - gap * 2) / 3;
-		int midX = x + colW + gap;
-		int rightX = midX + colW + gap;
+		boolean female = CompanionUiFormatters.isFemale(s.profile());
 
-		// === LEFT COLUMN: STATUS & BOND ===
-		SoulMateTheme.drawFramedPanel(g, x, y, colW, h, SoulMateTheme.CARD_BG, SoulMateTheme.BORDER_SLATE, false);
-		g.text(font, Component.translatable("screen.soulmate.overview.status"), x + 8, y + 6, SoulMateTheme.GOLD, false);
+		int gap = 6;
+		int col1W = Math.round((w - gap * 2) * 0.34f);
+		int col2W = Math.round((w - gap * 2) * 0.32f);
+		int col3W = w - gap * 2 - col1W - col2W;
+		int midX = x + col1W + gap;
+		int rightX = midX + col2W + gap;
 
-		// Companion emblem / pedestal card
-		int pedX = x + 8;
-		int pedY = y + 20;
-		int pedW = colW - 16;
-		int pedH = 54;
-		SoulMateTheme.drawFramedPanel(g, pedX, pedY, pedW, pedH, SoulMateTheme.CARD_INNER, SoulMateTheme.BORDER_SLATE, false);
-		float sway = (float) Math.sin(System.currentTimeMillis() / 650.0) * 1.5f;
-		g.centeredText(font, s.profile().name(), pedX + pedW / 2, pedY + 12 + Math.round(sway), SoulMateTheme.TEXT_PRIMARY);
-		String genderLabel = s.profile().genderId().getPath();
-		g.centeredText(font, genderLabel + " • " + s.bondTier(), pedX + pedW / 2, pedY + 28, SoulMateTheme.GOLD_BRIGHT);
-		g.centeredText(font, s.personalitySummary(), pedX + pedW / 2, pedY + 41, SoulMateTheme.TEXT_SECONDARY);
+		// === LEFT COLUMN: LIVE 3D DOLL, VANILLA HEARTS/FOOD, TRUST & TRAIT CHIPS ===
+		SoulMateTheme.drawFramedPanel(g, x, y, col1W, h, SoulMateTheme.CARD_BG, SoulMateTheme.BORDER_SLATE, false);
+		Component bondText = CompanionUiFormatters.bondTier(s.bondTier(), female);
+		String bondClip = font.plainSubstrByWidth(bondText.getString(), Math.max(30, col1W / 2 - 6));
+		int bondW = font.width(bondClip);
+		String statusClip = font.plainSubstrByWidth(
+				Component.translatable("screen.soulmate.overview.status").getString(),
+				Math.max(20, col1W - bondW - 20));
+		g.text(font, statusClip, x + 6, y + 6, SoulMateTheme.GOLD, false);
+		g.text(font, bondClip, x + col1W - bondW - 6, y + 6, SoulMateTheme.GOLD_BRIGHT, false);
 
-		// Vitals bars (HP, Food, Trust)
-		int statY = pedY + pedH + 8;
-		float hpFrac = s.maxHealth() > 0.0f ? s.health() / s.maxHealth() : 1.0f;
-		g.text(font, "HP: " + Math.round(s.health()) + "/" + Math.round(s.maxHealth()), x + 8, statY, SoulMateTheme.TEXT_PRIMARY, false);
-		SoulMateTheme.drawProgressBar(g, x + 8, statY + 10, colW - 16, 6, hpFrac * anim, SoulMateTheme.ACCENT_RED);
+		int pedX = x + 6;
+		int pedY = y + 17;
+		int pedW = col1W - 12;
+		int pedH = Math.max(58, h - 88);
+		SoulMateTheme.drawPedestalBackdrop(g, pedX, pedY, pedW, pedH);
+		CompanionClientResolver.renderCompanionDoll(
+				g, pedX + 2, pedY + 4, pedX + pedW - 2, pedY + pedH - 2,
+				mouseX, mouseY, s.entityId(), s.profile().skinRef());
 
-		statY += 22;
-		g.text(font, Component.translatable("screen.soulmate.menu.food", s.foodLevel()), x + 8, statY, SoulMateTheme.TEXT_PRIMARY, false);
-		SoulMateTheme.drawProgressBar(g, x + 8, statY + 10, colW - 16, 6, (s.foodLevel() / 20.0f) * anim, SoulMateTheme.GOLD);
+		// Subtle corner badges over pedestal: gender symbol (top-left) + localized mood (bottom-right, never overlapping nameplate)
+		SoulMateTheme.drawChip(g, font, Component.literal(female ? "♀" : "♂"),
+				pedX + 4, pedY + 4, 18, female ? SoulMateTheme.GOLD : SoulMateTheme.ACCENT_CYAN);
+		Component moodText = CompanionUiFormatters.mood(s.mood(), female);
+		int moodW = Math.min(pedW - 12, font.width(moodText) + 8);
+		SoulMateTheme.drawChip(g, font, moodText, pedX + pedW - moodW - 4, pedY + pedH - 16, moodW, SoulMateTheme.GOLD_DARK);
 
-		statY += 22;
+		// Vanilla Hearts + Food Drumsticks + Trust Bar + Trait Chips
+		int statY = pedY + pedH + 5;
+		SoulMateTheme.drawHeartRow(g, x + 6, statY, s.health(), s.maxHealth());
+		String hpStr = Math.round(s.health()) + "/" + Math.round(s.maxHealth());
+		g.text(font, hpStr, x + col1W - font.width(hpStr) - 6, statY + 1, SoulMateTheme.TEXT_PRIMARY, false);
+
+		statY += 12;
+		SoulMateTheme.drawFoodRow(g, x + 6, statY, s.foodLevel());
+		String foodStr = s.foodLevel() + "/20";
+		g.text(font, foodStr, x + col1W - font.width(foodStr) - 6, statY + 1, SoulMateTheme.TEXT_PRIMARY, false);
+
+		statY += 12;
 		int trustPct = Math.max(0, Math.min(100, Math.round(s.trust())));
-		g.text(font, Component.translatable("screen.soulmate.overview.trust", trustPct, s.bondTier()),
-				x + 8, statY, SoulMateTheme.TEXT_PRIMARY, false);
-		SoulMateTheme.drawProgressBar(g, x + 8, statY + 10, colW - 16, 6, (trustPct / 100.0f) * anim, SoulMateTheme.ACCENT_GREEN);
+		g.text(font, Component.translatable("screen.soulmate.overview.trust_label"), x + 6, statY, SoulMateTheme.TEXT_SECONDARY, false);
+		String pctStr = trustPct + "%";
+		g.text(font, pctStr, x + col1W - font.width(pctStr) - 6, statY, SoulMateTheme.GOLD_BRIGHT, false);
+		SoulMateTheme.drawProgressBar(g, x + 6, statY + 10, col1W - 12, 5, (trustPct / 100.0f) * anim, SoulMateTheme.ACCENT_GREEN);
 
-		statY += 22;
-		String moodKey = s.mood() >= 0.7f ? "screen.soulmate.mood.happy"
-				: (s.mood() >= 0.4f ? "screen.soulmate.mood.calm" : "screen.soulmate.mood.tired");
-		g.text(font, Component.translatable("screen.soulmate.overview.mood", Component.translatable(moodKey)),
-				x + 8, statY, SoulMateTheme.TEXT_SECONDARY, false);
-
-		// === CENTER COLUMN: EQUIPMENT CROSS (6) + BAG PREVIEW (26) ===
-		SoulMateTheme.drawFramedPanel(g, midX, y, colW, h, SoulMateTheme.CARD_BG, SoulMateTheme.BORDER_SLATE, false);
-		g.text(font, Component.translatable("screen.soulmate.overview.equipment"), midX + 8, y + 6, SoulMateTheme.GOLD, false);
-
-		int centerSlotX = midX + (colW - 18) / 2;
-		int equipY = y + 20;
-		// Cross: HEAD(0), CHEST(1), LEGS(2), FEET(3), MAINHAND(4) left, OFFHAND(5) right
-		int[][] equipCoords = {
-				{centerSlotX, equipY},
-				{centerSlotX, equipY + 20},
-				{centerSlotX, equipY + 40},
-				{centerSlotX, equipY + 60},
-				{centerSlotX - 24, equipY + 20},
-				{centerSlotX + 24, equipY + 20}
-		};
-		for (int i = 0; i < equipCoords.length; i++) {
-			int sx = equipCoords[i][0];
-			int sy = equipCoords[i][1];
-			String encoded = i < s.equippedItems().size() ? s.equippedItems().get(i) : "";
-			boolean gift = isGiftPreview(encoded);
-			SoulMateTheme.drawSlotBox(g, sx, sy, 18, gift);
-			renderPreviewItem(g, font, encoded, sx + 1, sy + 1);
+		statY += 19;
+		List<Component> chips = CompanionUiFormatters.traitChips(s.personalitySummary(), female);
+		int chipX = x + 6;
+		int maxChipEnd = x + col1W - 6;
+		for (int i = 0; i < chips.size(); i++) {
+			int avail = maxChipEnd - chipX;
+			if (avail < 28) {
+				break;
+			}
+			int used = SoulMateTheme.drawChip(g, font, chips.get(i), chipX, statY, avail,
+					i == 0 ? SoulMateTheme.GOLD : SoulMateTheme.ACCENT_CYAN);
+			chipX += used + 3;
 		}
 
-		// Compact bag preview (up to 18 visible slots in 6x3 grid)
-		int bagCols = 6;
-		int bagStartX = midX + (colW - bagCols * 18) / 2;
-		int bagStartY = equipY + 84;
-		int visibleBag = Math.min(18, s.bagPreviewItems().size());
+		// === CENTER COLUMN: 6 GEAR SLOTS (3x2 RACK) + BAG PREVIEW + TOOLTIPS ===
+		SoulMateTheme.drawFramedPanel(g, midX, y, col2W, h, SoulMateTheme.CARD_BG, SoulMateTheme.BORDER_SLATE, false);
+		g.text(font, Component.translatable("screen.soulmate.overview.equipment"), midX + 6, y + 6, SoulMateTheme.GOLD, false);
+
+		// Compact 3x2 gear rack: [HEAD, LEGS, MAINHAND] / [CHEST, FEET, OFFHAND]
+		int rackW = 18 * 3 + 6;
+		int rackX = midX + (col2W - rackW) / 2;
+		int rackY = y + 18;
+		int[][] rackCoords = {
+				{rackX, rackY},                 // 0: HEAD
+				{rackX, rackY + 19},            // 1: CHEST
+				{rackX + 19, rackY},            // 2: LEGS
+				{rackX + 19, rackY + 19},       // 3: FEET
+				{rackX + 42, rackY},            // 4: MAINHAND
+				{rackX + 42, rackY + 19}        // 5: OFFHAND
+		};
+		for (int i = 0; i < rackCoords.length; i++) {
+			int sx = rackCoords[i][0];
+			int sy = rackCoords[i][1];
+			String encoded = i < s.equippedItems().size() ? s.equippedItems().get(i) : "";
+			boolean gift = isGiftPreview(encoded);
+			boolean hovered = mouseX >= sx && mouseX < sx + 18 && mouseY >= sy && mouseY < sy + 18;
+			SoulMateTheme.drawSlotBox(g, sx, sy, 18, gift || hovered);
+			ItemStack stack = parsePreviewStack(encoded);
+			if (stack.isEmpty()) {
+				SoulMateTheme.drawSlotSilhouette(g, i, sx + 1, sy + 1);
+				if (hovered) {
+					g.setComponentTooltipForNextFrame(font, List.of(Component.translatable(SLOT_TOOLTIP_KEYS[i])), mouseX, mouseY);
+				}
+			} else {
+				renderPreviewStack(g, font, stack, gift, sx + 1, sy + 1);
+				if (hovered) {
+					g.setTooltipForNextFrame(font, stack, mouseX, mouseY);
+				}
+			}
+		}
+
+		// Bag preview grid (6x3 when tall, 6x2 when compact)
+		int bagCols = Math.min(6, Math.max(4, (col2W - 12) / 18));
+		int bagRows = h >= 186 ? 3 : 2;
+		int bagStartX = midX + (col2W - bagCols * 18) / 2;
+		int bagStartY = rackY + 43;
+		int visibleBag = Math.min(bagCols * bagRows, s.bagPreviewItems().size());
 		for (int i = 0; i < visibleBag; i++) {
 			int sx = bagStartX + (i % bagCols) * 18;
 			int sy = bagStartY + (i / bagCols) * 18;
 			String encoded = s.bagPreviewItems().get(i);
 			boolean gift = isGiftPreview(encoded);
-			SoulMateTheme.drawSlotBox(g, sx, sy, 18, gift);
-			renderPreviewItem(g, font, encoded, sx + 1, sy + 1);
+			boolean hovered = mouseX >= sx && mouseX < sx + 18 && mouseY >= sy && mouseY < sy + 18;
+			SoulMateTheme.drawSlotBox(g, sx, sy, 18, gift || hovered);
+			ItemStack stack = parsePreviewStack(encoded);
+			if (!stack.isEmpty()) {
+				renderPreviewStack(g, font, stack, gift, sx + 1, sy + 1);
+				if (hovered) {
+					g.setTooltipForNextFrame(font, stack, mouseX, mouseY);
+				}
+			}
 		}
 
 		// === RIGHT COLUMN: ACTIVE TASK & MEMORY / WAYPOINTS ===
-		SoulMateTheme.drawFramedPanel(g, rightX, y, colW, h, SoulMateTheme.CARD_BG, SoulMateTheme.BORDER_SLATE, false);
-		g.text(font, Component.translatable("screen.soulmate.overview.activity"), rightX + 8, y + 6, SoulMateTheme.GOLD, false);
+		SoulMateTheme.drawFramedPanel(g, rightX, y, col3W, h, SoulMateTheme.CARD_BG, SoulMateTheme.BORDER_SLATE, false);
+		g.text(font, Component.translatable("screen.soulmate.overview.activity"), rightX + 6, y + 6, SoulMateTheme.GOLD, false);
 
-		// Active task sub-card
-		SoulMateTheme.drawFramedPanel(g, rightX + 6, y + 18, colW - 12, 36, SoulMateTheme.CARD_INNER, SoulMateTheme.BORDER_SLATE, false);
-		String taskText = s.activeSummary().isBlank()
-				? Component.translatable("screen.soulmate.menu.idle").getString()
-				: s.activeSummary();
-		g.text(font, font.plainSubstrByWidth(taskText, colW - 72), rightX + 10, y + 23, SoulMateTheme.TEXT_PRIMARY, false);
-		SoulMateTheme.drawProgressBar(g, rightX + 10, y + 40, colW - 70, 6, s.activeProgress() * anim, SoulMateTheme.GOLD_BRIGHT);
+		SoulMateTheme.drawFramedPanel(g, rightX + 6, y + 17, col3W - 12, 36, SoulMateTheme.CARD_INNER, SoulMateTheme.BORDER_SLATE, false);
+		Component taskComp = CompanionUiFormatters.activityStatus(s.activeSummary(), female);
+		g.text(font, font.plainSubstrByWidth(taskComp.getString(), col3W - 72), rightX + 10, y + 22, SoulMateTheme.TEXT_PRIMARY, false);
+		SoulMateTheme.drawProgressBar(g, rightX + 10, y + 39, col3W - 70, 5, s.activeProgress() * anim, SoulMateTheme.GOLD_BRIGHT);
 
-		// Memory & Waypoints sub-card
-		int memY = y + 60;
-		SoulMateTheme.drawFramedPanel(g, rightX + 6, memY, colW - 12, h - 66, SoulMateTheme.CARD_INNER, SoulMateTheme.BORDER_SLATE, false);
-		g.text(font, Component.translatable("screen.soulmate.overview.memory"), rightX + 10, memY + 6, SoulMateTheme.GOLD, false);
+		int memY = y + 58;
+		SoulMateTheme.drawFramedPanel(g, rightX + 6, memY, col3W - 12, h - 64, SoulMateTheme.CARD_INNER, SoulMateTheme.BORDER_SLATE, false);
+		g.text(font, Component.translatable("screen.soulmate.overview.memory"), rightX + 10, memY + 5, SoulMateTheme.GOLD, false);
 
-		String homeStr = s.homeSummary().isBlank() ? "-" : s.homeSummary();
-		g.text(font, font.plainSubstrByWidth("Home: " + homeStr, colW - 22), rightX + 10, memY + 17, SoulMateTheme.TEXT_SECONDARY, false);
+		Component homeVal = s.homeSummary().isBlank()
+				? Component.translatable("screen.soulmate.common.none")
+				: Component.literal(s.homeSummary());
+		g.text(font, font.plainSubstrByWidth(
+				Component.translatable("screen.soulmate.overview.home", homeVal).getString(), col3W - 20),
+				rightX + 10, memY + 16, SoulMateTheme.TEXT_SECONDARY, false);
 
 		List<String> waypoints = s.waypoints();
 		if (waypoints.isEmpty()) {
 			g.text(font, Component.translatable("screen.soulmate.overview.no_waypoints"),
-					rightX + 10, memY + 32, SoulMateTheme.TEXT_MUTED, false);
+					rightX + 10, memY + 31, SoulMateTheme.TEXT_MUTED, false);
 		} else {
 			int limit = Math.min(3, waypoints.size());
 			for (int i = 0; i < limit; i++) {
 				String raw = waypoints.get(i);
 				int sep = raw.indexOf('|');
 				String wpName = sep > 0 ? raw.substring(0, sep) : raw;
-				int rowY = y + 89 + i * 20;
-				g.text(font, font.plainSubstrByWidth("• " + wpName, colW - 62), rightX + 10, rowY, SoulMateTheme.TEXT_PRIMARY, false);
+				Component wpLabel = CompanionUiFormatters.waypointDisplayName(wpName);
+				int rowY = y + 89 + i * 19;
+				g.text(font, font.plainSubstrByWidth("• " + wpLabel.getString(), col3W - 60),
+						rightX + 10, rowY, SoulMateTheme.TEXT_PRIMARY, false);
 			}
 		}
 
-		int footerY = y + h - 32;
-		String fav = s.favoriteFood().isBlank() ? "-" : CompanionUiSnapshot.shortItemName(s.favoriteFood());
-		g.text(font, font.plainSubstrByWidth("Food: " + fav, colW - 22), rightX + 10, footerY, SoulMateTheme.TEXT_SECONDARY, false);
+		int footerY = y + h - 30;
+		Component favFood = CompanionUiFormatters.itemDisplayName(s.favoriteFood());
+		g.text(font, font.plainSubstrByWidth(
+				Component.translatable("screen.soulmate.overview.fav_food", favFood).getString(), col3W - 20),
+				rightX + 10, footerY, SoulMateTheme.TEXT_SECONDARY, false);
 		g.text(font, Component.translatable("screen.soulmate.overview.world_stats", s.chestsCount(), s.dangerZonesCount()),
-				rightX + 10, footerY + 12, SoulMateTheme.TEXT_MUTED, false);
+				rightX + 10, footerY + 11, SoulMateTheme.TEXT_MUTED, false);
 	}
 
 	private static boolean isGiftPreview(String encoded) {
 		return encoded != null && encoded.endsWith("|1");
 	}
 
-	private static void renderPreviewItem(GuiGraphicsExtractor g, Font font, String encoded, int x, int y) {
+	private static ItemStack parsePreviewStack(String encoded) {
 		if (encoded == null || encoded.isBlank()) {
-			return;
+			return ItemStack.EMPTY;
 		}
 		String[] parts = encoded.split("\\|");
 		if (parts.length < 2) {
-			return;
+			return ItemStack.EMPTY;
 		}
 		Identifier id = Identifier.tryParse(parts[0]);
 		if (id == null) {
-			return;
+			return ItemStack.EMPTY;
 		}
 		Item item = BuiltInRegistries.ITEM.getValue(id);
 		if (item == null || item == Items.AIR) {
-			return;
+			return ItemStack.EMPTY;
 		}
 		int count = 1;
 		try {
 			count = Math.max(1, Integer.parseInt(parts[1]));
 		} catch (NumberFormatException ignored) {
 		}
-		ItemStack stack = new ItemStack(item, count);
+		return new ItemStack(item, count);
+	}
+
+	private static void renderPreviewStack(GuiGraphicsExtractor g, Font font, ItemStack stack, boolean gift, int x, int y) {
 		g.fakeItem(stack, x, y);
-		if (count > 1) {
+		if (stack.getCount() > 1) {
 			g.itemDecorations(font, stack, x, y);
 		}
-		if (parts.length >= 3 && "1".equals(parts[2])) {
+		if (gift) {
 			g.text(font, "★", x + 10, y - 1, SoulMateTheme.GOLD_BRIGHT, false);
 		}
 	}

@@ -96,9 +96,9 @@ public final class BehaviorTreeRunner {
 	}
 
 	private static int computeLodInterval(CompanionView view) {
-		if (view.isOwnerOnline() && view.isOwnerInSameDimension() && view.distanceToOwnerSq() <= NEAR_OWNER_DIST_SQ) {
+		if (view.social().isOwnerOnline() && view.social().isOwnerInSameDimension() && view.social().distanceToOwnerSq() <= NEAR_OWNER_DIST_SQ) {
 			// Higher responsiveness (10 Hz) while executing an explicit order/request so step transitions feel crisp
-			if (view.activeTask().isPresent() || view.activeRequest().isPresent()) {
+			if (view.orders().activeTask().isPresent() || view.orders().activeRequest().isPresent()) {
 				return ACTIVE_ORDER_INTERVAL_TICKS;
 			}
 			return NEAR_INTERVAL_TICKS;

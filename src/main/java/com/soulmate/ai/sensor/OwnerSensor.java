@@ -28,13 +28,13 @@ public final class OwnerSensor implements CompanionSensor {
 		BtBlackboard bb = ctx.blackboard();
 		long expiresAt = ctx.gameTime() + TTL_TICKS;
 
-		boolean present = view.isOwnerOnline() && view.isOwnerInSameDimension();
+		boolean present = view.social().isOwnerOnline() && view.social().isOwnerInSameDimension();
 		bb.set(CompanionMemoryKeys.OWNER_PRESENT, present, expiresAt);
 		bb.set(CompanionMemoryKeys.COMPANION_POS_SUMMARY, formatPos(view.x(), view.y(), view.z()), expiresAt);
 
 		if (present) {
-			bb.set(CompanionMemoryKeys.OWNER_DISTANCE_SQ, view.distanceToOwnerSq(), expiresAt);
-			bb.set(CompanionMemoryKeys.OWNER_POS_SUMMARY, formatPos(view.ownerX(), view.ownerY(), view.ownerZ()), expiresAt);
+			bb.set(CompanionMemoryKeys.OWNER_DISTANCE_SQ, view.social().distanceToOwnerSq(), expiresAt);
+			bb.set(CompanionMemoryKeys.OWNER_POS_SUMMARY, formatPos(view.social().ownerX(), view.social().ownerY(), view.social().ownerZ()), expiresAt);
 		} else {
 			bb.remove(CompanionMemoryKeys.OWNER_DISTANCE_SQ);
 			bb.remove(CompanionMemoryKeys.OWNER_POS_SUMMARY);

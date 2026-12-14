@@ -83,7 +83,7 @@ public record CompanionUiSnapshot(
 			Map<Identifier, String> extras = new LinkedHashMap<>(extraSize);
 			for (int i = 0; i < extraSize; i++) {
 				Identifier id = Identifier.STREAM_CODEC.decode(buf);
-				String val = buf.readUtf(512);
+				String val = buf.readUtf(4096);
 				extras.put(id, val);
 			}
 			return new CompanionUiSnapshot(
@@ -124,7 +124,7 @@ public record CompanionUiSnapshot(
 					break;
 				}
 				Identifier.STREAM_CODEC.encode(buf, e.getKey());
-				buf.writeUtf(clamp(e.getValue(), 512), 512);
+				buf.writeUtf(clamp(e.getValue(), 4096), 4096);
 			}
 		}
 	};
@@ -135,9 +135,9 @@ public record CompanionUiSnapshot(
 		var brain = companion.brain();
 		var query = brain.memoryQuery();
 		String activeSummary = companion.requestQueue().activeRequest()
-				.map(r -> "Ask: " + r.instance().requestId().getPath())
+				.map(r -> "req:" + r.instance().requestId())
 				.orElseGet(() -> companion.taskQueue().activeTask()
-						.map(t -> t.taskId().getPath())
+						.map(t -> "task:" + t.taskId())
 						.orElse(companion.taskQueue().lastStatusMessage()));
 		float progress = companion.taskQueue().activeTask().isPresent() ? 0.5f : 0.0f;
 

@@ -29,6 +29,9 @@ import com.soulmate.config.SoulMateConfig;
 import com.soulmate.core.component.ItemPolicy;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.pathing.CompanionNavigationService;
+import com.soulmate.core.progression.ProgressionAndHomeService;
+import com.soulmate.core.reaction.ContextualReactionService;
+import com.soulmate.core.skill.SkillComponent;
 import com.soulmate.core.world.WorldInteractionService;
 import com.soulmate.core.world.WorldSituationSampler;
 import com.soulmate.registry.SoulMateRegistriesImpl;
@@ -67,7 +70,7 @@ public final class CompanionBrain {
 	private BrainEventBus eventBus;
 	private WorldSituation situation = WorldSituation.EMPTY;
 	private String utilityDebugSummary = "idle";
-	private SkillModifierQuery skillModifiers = SkillModifierQuery.IDENTITY;
+	private SkillModifierQuery skillModifiersOverride;
 	private BehaviorTreeRunner btRunner;
 	private List<CompanionMechanic> mechanics;
 	private final Map<Identifier, Long> mechanicLastTick = new HashMap<>();
@@ -80,6 +83,7 @@ public final class CompanionBrain {
 	private long lastOwnerMealSampleTick = Long.MIN_VALUE;
 	private long lastObservedOwnerMealTick = Long.MIN_VALUE;
 	private long lastConsolidationTick = Long.MIN_VALUE;
+	private long lastEnvReactionSampleTick = Long.MIN_VALUE;
 	private final DefaultMemoryQueryFacade memoryQuery;
 
 	public CompanionBrain(CompanionEntity companion) {
@@ -222,11 +226,14 @@ public final class CompanionBrain {
 	}
 
 	public SkillModifierQuery skillModifiers() {
-		return skillModifiers;
+		if (skillModifiersOverride != null) {
+			return skillModifiersOverride;
+		}
+		return memoryStore.get(SkillComponent.TYPE).modifiers();
 	}
 
 	public void setSkillModifiers(SkillModifierQuery query) {
-		this.skillModifiers = query != null ? query : SkillModifierQuery.IDENTITY;
+		this.skillModifiersOverride = query;
 	}
 
 	public BehaviorTreeRunner btRunner() {
@@ -285,6 +292,7 @@ public final class CompanionBrain {
 					lastObservedOwnerMealTick = gameTime;
 					longTermMemory.observeFavoredFood(foodId);
 					memoryStore.get(OwnerPreferenceMemory.TYPE).observeOwnerMeal(foodId);
+					ContextualReactionService.onOwnerAteFood(level, companion, owner, gameTime);
 				}
 			}
 		}
@@ -308,11 +316,24 @@ public final class CompanionBrain {
 			}
 		}
 
-		// 4c. Periodic memory consolidation pipeline (every 200 ticks, phase-staggered)
+		// 4c. Periodic memory consolidation pipeline + Home Attachment v2 scan + gentle mood baseline drift (every 200 ticks, phase-staggered)
 		if (lastConsolidationTick == Long.MIN_VALUE
 				|| (gameTime - lastConsolidationTick >= 200L && ((gameTime + phase) % 200L == 0L))) {
 			lastConsolidationTick = gameTime;
+			companion.mindState().driftMoodTowardBaseline(0.015f);
+			if (owner != null && owner.level() == level) {
+				ProgressionAndHomeService.evaluateHomeAround(level, companion, owner.blockPosition());
+			} else {
+				ProgressionAndHomeService.evaluateHomeAround(level, companion, companion.blockPosition());
+			}
 			consolidateMemories(level, MemoryConsolidationContext.Reason.PERIODIC);
+		}
+
+		// 4d. Stage 14 periodic environment reaction sensor (every 60 ticks, phase-staggered)
+		if (lastEnvReactionSampleTick == Long.MIN_VALUE
+				|| (gameTime - lastEnvReactionSampleTick >= 60L && ((gameTime + phase) % 60L == 0L))) {
+			lastEnvReactionSampleTick = gameTime;
+			ContextualReactionService.sampleEnvironment(level, companion, owner, gameTime);
 		}
 
 		// 5. Priority-layered Gaze controller (20 Hz; yields body/head pitch while horizontally diving/swimming)

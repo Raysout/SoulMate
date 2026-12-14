@@ -26,16 +26,16 @@ public final class GiveRequestedItemNode implements BtNode {
 	@Override
 	public BtStatus tick(BtContext ctx) {
 		CompanionView view = ctx.companion();
-		if (!view.isOwnerOnline() || !view.isOwnerInSameDimension()) {
+		if (!view.social().isOwnerOnline() || !view.social().isOwnerInSameDimension()) {
 			reset();
 			view.social().notifyOwnerLocalized("message.soulmate.request.give_item.too_far");
-			view.failActiveRequest("");
+			view.orders().failActiveRequest("");
 			return BtStatus.FAILURE;
 		}
 		long now = ctx.gameTime();
-		view.stopNavigation();
+		view.motor().stop();
 		if (!tossed) {
-			if (!view.focusWorldAction(view.ownerX(), view.ownerEyeY(), view.ownerZ())) {
+			if (!view.body().focusWorldAction(view.social().ownerX(), view.social().ownerEyeY(), view.social().ownerZ())) {
 				return BtStatus.RUNNING;
 			}
 			tossedCount = view.transferMatchingItemsToOwner(itemSpec, requestedCount);
@@ -44,10 +44,10 @@ public final class GiveRequestedItemNode implements BtNode {
 			if (tossedCount <= 0) {
 				reset();
 				view.social().notifyOwnerLocalized("message.soulmate.request.give_item.none_left", itemSpec);
-				view.failActiveRequest("");
+				view.orders().failActiveRequest("");
 				return BtStatus.FAILURE;
 			}
-			view.swingHand();
+			view.body().swingHand();
 			return BtStatus.RUNNING;
 		}
 
@@ -58,7 +58,7 @@ public final class GiveRequestedItemNode implements BtNode {
 		int given = tossedCount;
 		reset();
 		view.social().notifyOwnerLocalized("message.soulmate.request.give_item.tossed", given, itemSpec);
-		view.completeActiveRequest("");
+		view.orders().completeActiveRequest("");
 		return BtStatus.SUCCESS;
 	}
 

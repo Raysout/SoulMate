@@ -127,3 +127,46 @@
   5. **Профилирование и полная регрессия:** замер MSPT/TPS (10–20 Друзей), полная регрессия `ClientGameTest` (включая боевой `CoverOwnerNode`, `SurvivalNode` лава/урон, ПКМ `mobInteract`), актуализация `ARCHITECTURE.md`, `EXTENDING.md`, `README.md`, `STATUS.md`.
 - **Критерий приёмки (DoD):**
   - `CheckApiIsolationTask`, `SampleAddon` тесты, все JUnit 5 и полный `ClientGameTest` проходят с 0 ошибками; документация для игроков и разработчиков аддонов полностью актуальна.
+
+---
+
+# Глава 2: «Живой Друг» (Этапы 11–18)
+
+> Подробные архитектурные спецификации и каталоги вынесены в:
+> - `docs/chapter2/GLOBAL_AUDIT_REPORT.md` — аудит Главы 1 (9 багов P1/P2), чистка, `SoulMateConfig` v2 + `CompanionConfigScreen`
+> - `docs/chapter2/CHAPTER_2_BRAIN_MEMORY_EMOTIONS.md` — Память v4, 12 эмоций, 4 оси характера, Мозг v3 (8 веток + наблюдательное обучение + Дом v2), UI Этапов 12–14
+> - `docs/chapter2/CHAPTER_2_NLU_INTERACTIONS_ANIMATIONS_UI.md` — NLU на 8 000+ фраз + локализация целей, Студия анимаций `tools/anim_studio/`, 12+ взаимодействий, UI Этапов 15–18
+> - `docs/chapter2/catalogs/ENVIRONMENT_REACTIONS_CATALOG.md` — полный каталог **107 реакций на окружающую среду** (6 пакетов)
+> - `docs/chapter2/catalogs/PLAYER_REACTIONS_CATALOG.md` — полный каталог **76 реакций на действия игрока** (6 пакетов)
+> - `docs/chapter2/catalogs/NLU_PHRASES_AND_REPLIES_CATALOG.md` — грамматика **10 880+ уникальных фраз** RU/EN, 120+ локализованных целей и матрица эмоциональных реплик (4 тона × 12 эмоций)
+
+## Этап 11: Хотфиксы глобального аудита (#1–#9), финальная чистка и `SoulMateConfig` v2
+- Закрыть все 9 P1/P2 дефектов из `GLOBAL_AUDIT_REPORT.md` (GUI-кукла `CompanionAnimState`, дальний `WaypointGoto`, `RelationshipMemory` dirty при `gratitude == 100`, `recallCompanion` очистка A*, публикация `BrainEvent`, ревизия `SkillRegistry` при `/reload`, выгруженный чанк `cancel`, виртуальные потоки `DialogueService` + RU `BondTier`, `stillValid` и ревизии синка).
+- Внедрить 7-секционный `SoulMateConfig` v2 с миграцией v1 и `/companion config reload`.
+
+## Этап 12: Память v4 — 12 эмоций, 4 оси характера и UI «Душа» + Конфиг v2
+- `EmotionPersonalityMemory` (`12` эмоций: радость, грусть, депрессия, злость, обида, привязанность, любопытство, тревога, гордость, благодарность, игривость, одиночество; `4` оси характера), `EmotionDecayMechanic`, `OrderAcceptancePolicy` (эмоциональные отказы).
+- **UI:** новая вкладка **`PsycheUiTab` («Душа»)** с 4 биполярными шкалами характера, сеткой 12 эмоций с тултипами (*причина + как успокоить*), баннером тона/отказа; шаг «Характер» в `OnboardingScreen`; индикатор доминирующей эмоции в HUD; внутриигровой 7-секционный **`CompanionConfigScreen`** (`[⚙]` в шапке `[K]`) + пагинация `◀ / ▶` нижней панели вкладок.
+
+## Этап 13: Мозг v3 (Наблюдательное обучение с нуля + Проактивная помощь), Дом v2 и Инспектор Дома
+- `LifeBranchRegistry` (8 веток: Лесоруб, Шахтёр, Садовод, Строитель, Охотник, Исследователь, Защитник, Мастер дома), `BranchProgressionMemory`, `OwnerEngagementTracker`, видимые моменты озарения, `ProactiveCoopImpulse`, `HomeAttachmentMemory` + `HomeEvidenceEvaluator` (гистерезис 2 проверок + переезд) + `HomeComfortImpulse`.
+- **UI:** золотой HUD-тост «Озарение» (`LearningMomentS2CPayload`) и бейдж активного коопа; подвкладки в `JournalUiTab` (`[ Дом и уют ]` с 6 шкалами улик, точками гистерезиса `●○`, `[Идти домой]` / `[Сбросить дом]` | `[ Прогресс ]` | `[ Память ]`).
+
+## Этап 14: 100+ Реакций на окружающую среду, 70+ Реакций на игрока и 3D-облачко мыслей
+- `EnvironmentReactionRegistry` (105+ JSON-правил в 6 пакетах), `PlayerReactionRegistry` (75+ JSON-правил в 6 пакетах), `ReactionDatapackLoader`, `ReactionArbiter` (3-уровневый анти-спам), `EnvironmentReactionSensor`, `PlayerActionReactionBridge`.
+- **UI:** плавное **3D-облачко мыслей** над головой Друга (`CompanionReactionS2CPayload`, с поддержкой `overhead | actionbar | chat | off`) + подвкладка `[ Реакции ]` в `JournalUiTab` с фильтрами `[Все | Мир | Игрок]` и кнопкой `[Тихий режим]`.
+
+## Этап 15: `IntentBridge` v2 — Композиционный NLU (8 000+ фраз), Локализация целей и Умный `ChatUiTab` v2
+- `IntentPatternRegistry`, `NluTokenizer` (стемминг + опечатки), `CompositionalNluEngine` (`>= 8 000` уникальных RU/EN фраз, проверенных автотестом), `LocalizedTargetResolver` (RU/EN названия блоков/предметов в приказах), `EmotionAwareReplyComposer`.
+- **UI:** обновлённый **`ChatUiTab` v2** — живая плашка **Intent Preview** над полем ввода (`✓ Приказ: Шахта • 16× Железная руда` / `🔒 Нужен навык`), кликабельные чипы автодополнения RU/EN целей, прокрутка истории колёсиком и категорийные быстрые фразы.
+
+## Этап 16: Clean-Room Студия анимаций (`tools/anim_studio/`), Движок анимаций v2 и Просмотрщик клипов
+- Браузерный редактор/превьюер анимаций с 3D-моделью 64×64 и валидатором `PoseBuffer`; 4-слойный `ProceduralAnimationEngine` v2 + `PlayCompanionClipS2CPayload` + 24+ JSON-клипа эмоций, реакций и катсцен.
+- **UI:** веб-GUI `tools/anim_studio/index.html` + внутриигровой стенд **`CompanionAnimPreviewScreen`** (`/companion anim preview` с фильтром слоёв, таймлайном, кнопкой `[Перезагрузить клипы]` и живой 3D-куклой).
+
+## Этап 17: 12+ Взаимодействий с Другом (4 тактильных ЛКМ + 8 мини-катсцен) и Тактильный HUD
+- `CompanionInteractionRegistry`, `CompanionHitZoneResolver`, `TactileInteractionClientController` (погладить, подёргать за щёчку, похлопать по плечу, взъерошить волосы с удержанием ЛКМ и вождением по зоне) + `InteractionDirector` (обнять, дать пять, подарить предмет, потанцевать, посидеть у костра, поделиться едой, подбодрить, извиниться).
+- **UI:** интерактивная **дуга прогресса тактильного прицела** (`soulmate:tactile_aim`) с подсветкой зоны и всплывающими чипами эмоций (`+Нежность`, `Обида снята`) + кнопка `[♥ Действия]` в `OverviewUiTab`.
+
+## Этап 18: Круговое меню `[G]` с категориями, Полноэкранное Дерево навыков `[J]` и Финальная проверка
+- **UI:** категории «Действия» ↔ «Приказы» в `[G]` (переключение скроллом/ПКМ/`[Tab]` + пагинация `Page 1/2` + локализованный поиск целей); вынос 8-веточного дерева навыков на клавишу `[J]` (`CompanionSkillTreeScreen` с перетаскиванием/зумом, шкалами наблюдательного XP, тултипами *«Как учится»* и кнопкой `[✦]` в шапке `[K]`); 100% паритет `en_us`/`ru_ru`, `checkApiIsolation`, бенчмарк 20 Друзей, `runClientGameTest` и обновление всей документации.

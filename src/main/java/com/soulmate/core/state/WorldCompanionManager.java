@@ -477,11 +477,13 @@ public final class WorldCompanionManager extends SavedData {
 			ServerLevel targetLevel = player.level();
 			if (companion.level() == targetLevel) {
 				companion.snapTo(safePos.x, safePos.y, safePos.z, player.getYRot(), 0.0f);
-				companion.getNavigation().stop();
 			} else {
 				companion.teleportTo(
 						targetLevel, safePos.x, safePos.y, safePos.z, Set.of(), player.getYRot(), 0.0f, false);
 			}
+			companion.getNavigation().stop();
+			companion.navigationService().clear();
+			companion.btRunner().wakeUp();
 			if (companion.stance() == CompanionStance.STAY) {
 				BlockPos recalledBlock = BlockPos.containing(safePos);
 				companion.applyStance(CompanionStance.STAY,

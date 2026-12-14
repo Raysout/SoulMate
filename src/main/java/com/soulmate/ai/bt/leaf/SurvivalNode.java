@@ -25,7 +25,7 @@ public final class SurvivalNode implements BtNode {
 				|| view.body().vitals().isStarving();
 		if (needsFood
 				&& (lastEatGameTime == Long.MIN_VALUE || now - lastEatGameTime >= EAT_COOLDOWN_TICKS)) {
-			if (view.tryEatFood()) {
+			if (view.bag().tryEatFood()) {
 				lastEatGameTime = now;
 				return BtStatus.SUCCESS;
 			}

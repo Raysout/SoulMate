@@ -9,6 +9,17 @@ import java.util.Optional;
  * Inventory, equipment, pickup, and self-care controls for a companion.
  */
 public interface BagControl {
+	BagControl NOOP = new BagControl() {
+		@Override public boolean equipBestToolFor(int x, int y, int z) { return false; }
+		@Override public int pickupNearbyItems(double radius) { return 0; }
+		@Override public int offerCollectedItemsToOwner(int maxStacks) { return 0; }
+		@Override public int transferMatchingItemsToOwner(String itemOrTagSpec, int maxCount) { return 0; }
+		@Override public int itemCount() { return 0; }
+		@Override public int edibleCount() { return 0; }
+		@Override public int placeableBlockCount() { return 0; }
+		@Override public boolean tryEatFood() { return false; }
+	};
+
 	boolean equipBestToolFor(int x, int y, int z);
 
 	int pickupNearbyItems(double radius);
@@ -94,14 +105,6 @@ public interface BagControl {
 	 * when standing within physical reach and an empty slot is available.
 	 */
 	default boolean returnBorrowedToolToChest(int chestX, int chestY, int chestZ, String borrowedItemId) {
-		return false;
-	}
-
-	/**
-	 * @deprecated Use physical two-step {@link #findChestWithHarvestTool} + walk + {@link #takeHarvestToolFromChest}.
-	 */
-	@Deprecated
-	default boolean tryAcquireHarvestToolFromBaseChest(int targetX, int targetY, int targetZ) {
 		return false;
 	}
 }

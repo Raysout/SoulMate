@@ -127,8 +127,8 @@ public final class FollowOwnerNode implements BtNode {
 
 		if (following || noticedFarGameTime != Long.MIN_VALUE) {
 			resetState();
-			view.stopNavigation();
-			view.lookAt(view.ownerX(), view.ownerEyeY(), view.ownerZ());
+			view.motor().stop();
+			view.body().lookAt(view.social().ownerX(), view.social().ownerEyeY(), view.social().ownerZ());
 		}
 		return BtStatus.FAILURE;
 	}
@@ -147,7 +147,7 @@ public final class FollowOwnerNode implements BtNode {
 	}
 
 	private boolean shouldRepath(CompanionView view, double ox, double oy, double oz, long now) {
-		if (!view.isNavigating() || lastRepathGameTime == Long.MIN_VALUE) {
+		if (!view.motor().isNavigating() || lastRepathGameTime == Long.MIN_VALUE) {
 			return true;
 		}
 		if (now - lastRepathGameTime >= REPATH_INTERVAL_TICKS) {
@@ -169,6 +169,6 @@ public final class FollowOwnerNode implements BtNode {
 	@Override
 	public void onStop(BtContext ctx) {
 		resetState();
-		ctx.companion().stopNavigation();
+		ctx.companion().motor().stop();
 	}
 }

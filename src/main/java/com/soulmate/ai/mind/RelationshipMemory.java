@@ -75,6 +75,7 @@ public final class RelationshipMemory implements MemoryModule {
 		switch (event.type()) {
 			case GREETED_OWNER, CARED_FOR_OWNER -> {
 				sharedRituals++;
+				dirty = true;
 				adjustGratitude(1.5f);
 			}
 			case PROTECTED_OWNER -> adjustGratitude(2.5f);
@@ -93,6 +94,7 @@ public final class RelationshipMemory implements MemoryModule {
 		while (cherishedGifts.size() > MAX_GIFTS) {
 			cherishedGifts.removeFirst();
 		}
+		dirty = true;
 		adjustGratitude(3.5f);
 	}
 

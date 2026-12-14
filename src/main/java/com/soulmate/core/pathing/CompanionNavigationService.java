@@ -140,7 +140,8 @@ public final class CompanionNavigationService {
 			AStarPathfinder.Goal goal,
 			double speed,
 			boolean allowModifyTerrain) {
-		this.activeSpeed = speed;
+		double effectiveSpeed = speed * companion.brain().skillModifiers().moveSpeedMultiplier();
+		this.activeSpeed = effectiveSpeed;
 		this.activeAllowModifyTerrain = allowModifyTerrain;
 
 		MinecraftTerrainView liveTerrain = acquireProbeTerrain(level);
@@ -174,7 +175,7 @@ public final class CompanionNavigationService {
 				if (result.steps().isEmpty()) {
 					return PathStepStatus.ARRIVED;
 				}
-				executor.setPath(result.steps(), speed, level.getGameTime());
+				executor.setPath(result.steps(), this.activeSpeed, level.getGameTime());
 				return PathStepStatus.MOVING;
 			}
 			lastJobFailed = false;
@@ -206,9 +207,10 @@ public final class CompanionNavigationService {
 	}
 
 	public PathStepStatus stepNavigateToOwner(ServerLevel level, ServerPlayer owner, double stopDistance, double speed) {
+		double effectiveSpeed = speed * companion.brain().skillModifiers().moveSpeedMultiplier();
 		this.trackingOwner = true;
-		this.activeSpeed = speed;
-		this.executor.setMoveSpeed(speed);
+		this.activeSpeed = effectiveSpeed;
+		this.executor.setMoveSpeed(effectiveSpeed);
 		OwnerTarget resolved = resolveOwnerNavTarget(level, owner, stopDistance);
 		AStarPathfinder.Goal goal = AStarPathfinder.Goal.near(
 				resolved.pos().x(), resolved.pos().y(), resolved.pos().z(), resolved.reach());
@@ -380,9 +382,12 @@ public final class CompanionNavigationService {
 		boolean canModify = allowModifyTerrain && cfg.allowTerrainModification();
 		int placeable = canModify ? companion.inventory().countPlaceableBlocks(companion) : 0;
 		int maxNodes = cfg.astarMaxNodes();
+		int dropHeight = PathCapabilities.FULL_DEFAULT.maxDropHeight()
+				+ companion.brain().skillModifiers().extraSafeDropHeight();
 		return PathCapabilities.FULL_DEFAULT
 				.withBreakBlocks(canModify)
 				.withPlaceBlocks(placeable)
+				.withMaxDropHeight(dropHeight)
 				.withBudget(maxNodes, maxNodes);
 	}
 

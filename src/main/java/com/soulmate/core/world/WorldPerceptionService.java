@@ -171,8 +171,6 @@ public final class WorldPerceptionService {
 				level, targetPos.getX(), targetPos.getY(), targetPos.getZ(), Math.sqrt(maxEndDistSq), false);
 	}
 
-	private static final double HOME_LIVESTOCK_SAFE_RADIUS_SQ = 24.0 * 24.0;
-
 	public static boolean isSafeWildFoodAnimal(ServerLevel level, Animal animal) {
 		return isSafeWildFoodAnimal(null, level, animal);
 	}
@@ -188,27 +186,6 @@ public final class WorldPerceptionService {
 		if (!(animal instanceof Pig || animal instanceof Cow || animal instanceof Sheep
 				|| animal instanceof Chicken || animal instanceof Rabbit)) {
 			return false;
-		}
-		// Never hunt livestock near remembered home base or STAY anchor
-		if (companion != null) {
-			Optional<BlockPos3i> homeOpt = companion.brain().spatialMemory().homeAnchor();
-			if (homeOpt.isPresent()) {
-				BlockPos3i home = homeOpt.get();
-				double dx = animal.getX() - (home.x() + 0.5);
-				double dz = animal.getZ() - (home.z() + 0.5);
-				if (dx * dx + dz * dz <= HOME_LIVESTOCK_SAFE_RADIUS_SQ) {
-					return false;
-				}
-			}
-			Optional<BlockPos3i> stayOpt = companion.stayAnchor();
-			if (stayOpt.isPresent()) {
-				BlockPos3i stay = stayOpt.get();
-				double dx = animal.getX() - (stay.x() + 0.5);
-				double dz = animal.getZ() - (stay.z() + 0.5);
-				if (dx * dx + dz * dz <= HOME_LIVESTOCK_SAFE_RADIUS_SQ) {
-					return false;
-				}
-			}
 		}
 		BlockPos.MutableBlockPos check = new BlockPos.MutableBlockPos();
 		int ax = animal.getBlockX(), ay = animal.getBlockY(), az = animal.getBlockZ();

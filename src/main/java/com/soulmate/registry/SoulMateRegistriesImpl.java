@@ -1,18 +1,26 @@
 package com.soulmate.registry;
 
+import com.soulmate.api.RegistryView;
 import com.soulmate.api.SoulMateRegistries;
+import com.soulmate.api.SoulMateRegistriesView;
 import com.soulmate.api.appearance.GenderProfile;
 import com.soulmate.api.appearance.SkinSource;
 import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.api.bt.CompanionSensor;
+import com.soulmate.api.dialogue.DialogueProvider;
 import com.soulmate.api.mind.CompanionMechanic;
 import com.soulmate.api.mind.MemoryConsolidator;
 import com.soulmate.api.mind.MemoryModuleType;
 import com.soulmate.api.mind.ReactionRule;
 import com.soulmate.api.mind.UtilityImpulse;
+import com.soulmate.api.mind.progression.LifeBranchDefinition;
+import com.soulmate.api.mind.reaction.ReactionDomain;
+import com.soulmate.api.mind.reaction.ReactionRuleDefinition;
 import com.soulmate.api.pathing.MovementRule;
 import com.soulmate.api.request.CompanionRequestHandler;
+import com.soulmate.api.skill.SkillEffectType;
+import com.soulmate.api.skill.SkillNodeDefinition;
 import com.soulmate.api.tactical.CompanionReflex;
 import com.soulmate.api.tactical.TacticalAdvisor;
 import com.soulmate.api.task.CompanionTaskDefinition;
@@ -37,6 +45,12 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 	private final MemoryModuleRegistry memoryModules = new MemoryModuleRegistry();
 	private final MemoryConsolidatorRegistry memoryConsolidators = new MemoryConsolidatorRegistry();
 	private final CompanionDataSectionRegistry uiDataProviders = new CompanionDataSectionRegistry();
+	private final SkillEffectRegistry skillEffects = new SkillEffectRegistry();
+	private final SkillRegistry skills = new SkillRegistry();
+	private final DialogueProviderRegistry dialogueProviders = new DialogueProviderRegistry();
+	private final LifeBranchRegistry lifeBranches = new LifeBranchRegistry();
+	private final ContextualReactionRegistry environmentReactions = new ContextualReactionRegistry(ReactionDomain.ENVIRONMENT);
+	private final ContextualReactionRegistry playerReactions = new ContextualReactionRegistry(ReactionDomain.PLAYER);
 	private volatile boolean frozen = false;
 
 	public static SoulMateRegistriesImpl instance() {
@@ -154,6 +168,42 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 		uiDataProviders.register(provider);
 	}
 
+	@Override
+	public void registerSkillEffectType(SkillEffectType effectType) {
+		checkMutable("skillEffects");
+		skillEffects.register(effectType);
+	}
+
+	@Override
+	public void registerSkill(SkillNodeDefinition skillNode) {
+		checkMutable("skills");
+		skills.registerStatic(skillNode);
+	}
+
+	@Override
+	public void registerDialogueProvider(DialogueProvider provider) {
+		checkMutable("dialogueProviders");
+		dialogueProviders.register(provider);
+	}
+
+	@Override
+	public void registerLifeBranch(LifeBranchDefinition branch) {
+		checkMutable("lifeBranches");
+		lifeBranches.registerStatic(branch);
+	}
+
+	@Override
+	public void registerEnvironmentReaction(ReactionRuleDefinition rule) {
+		checkMutable("environmentReactions");
+		environmentReactions.registerStatic(rule);
+	}
+
+	@Override
+	public void registerPlayerReaction(ReactionRuleDefinition rule) {
+		checkMutable("playerReactions");
+		playerReactions.registerStatic(rule);
+	}
+
 	public BehaviorBranchRegistry behaviorBranches() {
 		return behaviorBranches;
 	}
@@ -216,5 +266,90 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 
 	public CompanionDataSectionRegistry uiDataProviders() {
 		return uiDataProviders;
+	}
+
+	public SkillEffectRegistry skillEffects() {
+		return skillEffects;
+	}
+
+	public SkillRegistry skills() {
+		return skills;
+	}
+
+	public DialogueProviderRegistry dialogueProviders() {
+		return dialogueProviders;
+	}
+
+	public LifeBranchRegistry lifeBranches() {
+		return lifeBranches;
+	}
+
+	public ContextualReactionRegistry environmentReactions() {
+		return environmentReactions;
+	}
+
+	public ContextualReactionRegistry playerReactions() {
+		return playerReactions;
+	}
+
+	public SoulMateRegistriesView asReadOnlyView() {
+		return new SoulMateRegistriesView() {
+			@Override public RegistryView<CompanionTaskDefinition> tasks() {
+				return RegistryView.of(tasks::get, tasks::all);
+			}
+			@Override public RegistryView<CompanionRequestHandler> requests() {
+				return RegistryView.of(requests::get, requests::all);
+			}
+			@Override public RegistryView<SkillNodeDefinition> skills() {
+				return RegistryView.of(skills::get, skills::allSorted);
+			}
+			@Override public RegistryView<SkillEffectType> skillEffects() {
+				return RegistryView.of(skillEffects::get, skillEffects::all);
+			}
+			@Override public RegistryView<DialogueProvider> dialogueProviders() {
+				return RegistryView.of(dialogueProviders::get, dialogueProviders::allOrdered);
+			}
+			@Override public RegistryView<BehaviorBranch> behaviorBranches() {
+				return RegistryView.of(
+						id -> behaviorBranches.orderedBranches().stream().filter(b -> b.id().equals(id)).findFirst(),
+						behaviorBranches::orderedBranches);
+			}
+			@Override public RegistryView<CompanionSensor> sensors() {
+				return RegistryView.of(
+						id -> sensors.all().stream().filter(s -> s.id().equals(id)).findFirst(),
+						sensors::all);
+			}
+			@Override public RegistryView<UtilityImpulse> utilityImpulses() {
+				return RegistryView.of(
+						id -> utilityImpulses.all().stream().filter(u -> u.id().equals(id)).findFirst(),
+						utilityImpulses::all);
+			}
+			@Override public RegistryView<CompanionMechanic> mechanics() {
+				return RegistryView.of(
+						id -> mechanics.all().stream().filter(m -> m.id().equals(id)).findFirst(),
+						mechanics::all);
+			}
+			@Override public RegistryView<MemoryModuleType<?>> memoryModules() {
+				return RegistryView.of(memoryModules::get, memoryModules::all);
+			}
+			@Override public RegistryView<GenderProfile> genderProfiles() {
+				return RegistryView.of(genderProfiles::get, genderProfiles::all);
+			}
+			@Override public RegistryView<VoicePack> voicePacks() {
+				return RegistryView.of(voicePacks::get, voicePacks::all);
+			}
+			@Override public RegistryView<SkinSource> skinSources() {
+				return RegistryView.of(skinSources::get, skinSources::all);
+			}
+			@Override public RegistryView<LifeBranchDefinition> lifeBranches() {
+				return RegistryView.of(lifeBranches::get, lifeBranches::allOrdered);
+			}
+			@Override public RegistryView<ReactionRuleDefinition> environmentReactions() {
+				return RegistryView.of(environmentReactions::get, environmentReactions::allOrdered);
+			}
+			@Override public RegistryView<ReactionRuleDefinition> playerReactions() {
+				return RegistryView.of(playerReactions::get, playerReactions::allOrdered);
+			}
+		};
 	}
 }

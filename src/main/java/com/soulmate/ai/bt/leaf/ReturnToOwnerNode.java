@@ -29,21 +29,21 @@ public final class ReturnToOwnerNode implements BtNode {
 	@Override
 	public BtStatus tick(BtContext ctx) {
 		CompanionView view = ctx.companion();
-		if (!view.isOwnerOnline() || !view.isOwnerInSameDimension()) {
+		if (!view.social().isOwnerOnline() || !view.social().isOwnerInSameDimension()) {
 			reset();
 			return BtStatus.FAILURE;
 		}
-		double distSq = view.distanceToOwnerSq();
+		double distSq = view.social().distanceToOwnerSq();
 		if (!view.isStandingOnOwnScaffold() && distSq <= stopDistSq) {
-			view.stopNavigation();
+			view.motor().stop();
 			reset();
 			return BtStatus.SUCCESS;
 		}
 		// Never stand frozen right in front of the owner if A* already stopped within comfortable toss distance
-		if (!view.isStandingOnOwnScaffold() && distSq <= CLOSE_STALL_RADIUS_SQ && !view.isNavigating()) {
+		if (!view.isStandingOnOwnScaffold() && distSq <= CLOSE_STALL_RADIUS_SQ && !view.motor().isNavigating()) {
 			closeStallTicks += Math.max(1L, ctx.deltaTicks());
 			if (closeStallTicks >= CLOSE_STALL_FINISH_TICKS) {
-				view.stopNavigation();
+				view.motor().stop();
 				reset();
 				return BtStatus.SUCCESS;
 			}
@@ -54,13 +54,13 @@ public final class ReturnToOwnerNode implements BtNode {
 		if (startedAtGameTime == Long.MIN_VALUE) {
 			startedAtGameTime = now;
 		} else if (now - startedAtGameTime >= timeoutTicks) {
-			view.stopNavigation();
+			view.motor().stop();
 			reset();
-			return view.teleportNearOwner() ? BtStatus.SUCCESS : BtStatus.FAILURE;
+			return view.motor().teleportNearOwner() ? BtStatus.SUCCESS : BtStatus.FAILURE;
 		}
-		if (!view.isNavigating() || lastRepathGameTime == Long.MIN_VALUE
+		if (!view.motor().isNavigating() || lastRepathGameTime == Long.MIN_VALUE
 				|| now - lastRepathGameTime >= REPATH_INTERVAL_TICKS) {
-			view.navigateToOwner(speed);
+			view.motor().navigateToOwner(speed);
 			lastRepathGameTime = now;
 		}
 		return BtStatus.RUNNING;
@@ -75,6 +75,6 @@ public final class ReturnToOwnerNode implements BtNode {
 	@Override
 	public void onStop(BtContext ctx) {
 		reset();
-		ctx.companion().stopNavigation();
+		ctx.companion().motor().stop();
 	}
 }

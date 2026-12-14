@@ -75,15 +75,15 @@ public final class DepositOrOfferItemsNode implements BtNode {
 	public BtStatus tick(BtContext ctx) {
 		CompanionView view = ctx.companion();
 		long now = ctx.gameTime();
-		view.stopNavigation();
-		boolean ownerVisible = view.isOwnerOnline() && view.isOwnerInSameDimension();
+		view.motor().stop();
+		boolean ownerVisible = view.social().isOwnerOnline() && view.social().isOwnerInSameDimension();
 		if (ownerVisible && !tossed) {
 			// Kernel Look-Before-Act: face the owner cleanly before tossing items
-			if (!view.focusWorldAction(view.ownerX(), view.ownerEyeY(), view.ownerZ())) {
+			if (!view.body().focusWorldAction(view.social().ownerX(), view.social().ownerEyeY(), view.social().ownerZ())) {
 				return BtStatus.RUNNING;
 			}
 		} else if (ownerVisible) {
-			view.lookAt(view.ownerX(), view.ownerEyeY(), view.ownerZ());
+			view.body().lookAt(view.social().ownerX(), view.social().ownerEyeY(), view.social().ownerZ());
 		}
 
 		if (!tossed) {
@@ -93,7 +93,7 @@ public final class DepositOrOfferItemsNode implements BtNode {
 			tossed = true;
 			tossedAtGameTime = now;
 			if (tossedCount > 0) {
-				view.swingHand();
+				view.body().swingHand();
 				return BtStatus.RUNNING;
 			}
 		}
@@ -113,13 +113,13 @@ public final class DepositOrOfferItemsNode implements BtNode {
 			} else {
 				view.social().notifyOwnerLocalized(localizedKeyNoItems, localizedPrefixArgs);
 			}
-			view.completeActiveTask("");
+			view.orders().completeActiveTask("");
 			return BtStatus.SUCCESS;
 		}
 		String summary = given > 0
 				? completionPrefix + " (tossed " + given + " item(s))."
 				: completionPrefix + ".";
-		view.completeActiveTask(summary);
+		view.orders().completeActiveTask(summary);
 		return BtStatus.SUCCESS;
 	}
 

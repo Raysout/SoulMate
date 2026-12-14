@@ -54,7 +54,7 @@ public final class ExtinguishFireReflex implements CompanionReflex {
 		public BtStatus tick(BtContext ctx) {
 			CompanionView view = ctx.companion();
 			if (!view.isOnFire()) {
-				view.stopNavigation();
+				view.motor().stop();
 				return BtStatus.SUCCESS;
 			}
 			if (waterTarget == null) {
@@ -64,15 +64,15 @@ public final class ExtinguishFireReflex implements CompanionReflex {
 			if (startedAt == Long.MIN_VALUE) {
 				startedAt = now;
 			} else if (now - startedAt >= MAX_TICKS) {
-				view.stopNavigation();
+				view.motor().stop();
 				return BtStatus.FAILURE;
 			}
 			// Target waterTarget.y() + 1 (eye-level center) with reach 0.85 so A* steps fully INTO the water block
-			PathStepStatus status = view.stepAStarToBlock(
+			PathStepStatus status = view.motor().stepToBlock(
 					waterTarget.x(), waterTarget.y() + 1, waterTarget.z(),
 					0.85, 1.32, false, true, false);
 			if (status == PathStepStatus.UNREACHABLE) {
-				view.stopNavigation();
+				view.motor().stop();
 				return BtStatus.FAILURE;
 			}
 			return BtStatus.RUNNING;
@@ -80,7 +80,7 @@ public final class ExtinguishFireReflex implements CompanionReflex {
 
 		@Override
 		public void onStop(BtContext ctx) {
-			ctx.companion().stopNavigation();
+			ctx.companion().motor().stop();
 		}
 	}
 }

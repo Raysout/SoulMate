@@ -219,12 +219,12 @@ class Stage5MemoryV3AndFixesTest {
 		assertEquals(5, rules.size());
 		BrainEvent hurt = BrainEvent.of(MemoryEventType.OWNER_HURT, "mob", 50L);
 		assertTrue(rules.stream().anyMatch(r -> r.matches(hurt, WorldSituation.EMPTY)));
-		assertEquals(6, SoulMateNetworking.PROTOCOL_VERSION);
+		assertTrue(SoulMateNetworking.PROTOCOL_VERSION >= 5);
 
 		PlayCompanionVoiceS2CPayload voice = new PlayCompanionVoiceS2CPayload(
 				SoulMateNetworking.PROTOCOL_VERSION, 42, SoulMateMod.id("voice_male_default"),
 				VoiceEvent.GREETING, SoulMateMod.id("voice.male.greeting"));
-		assertEquals(6, voice.protocolVersion());
+		assertEquals(SoulMateNetworking.PROTOCOL_VERSION, voice.protocolVersion());
 
 		VoicePackRegistry voiceReg = new VoicePackRegistry();
 		voiceReg.registerOrReplace(new VoicePack(

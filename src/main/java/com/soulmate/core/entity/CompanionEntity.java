@@ -3,6 +3,8 @@ package com.soulmate.core.entity;
 import com.soulmate.SoulMateMod;
 import com.soulmate.ai.bt.engine.BehaviorTreeRunner;
 import com.soulmate.ai.mind.OwnerPreferenceMemory;
+import com.soulmate.ai.mind.WaypointMemory;
+import com.soulmate.ai.mind.impulse.StayNearAnchorImpulse;
 import com.soulmate.api.CompanionView;
 import com.soulmate.api.appearance.VoiceEvent;
 import com.soulmate.api.bt.BlockPos3i;
@@ -32,6 +34,7 @@ import com.soulmate.core.component.TaskQueueComponent;
 import com.soulmate.core.component.VitalsComponent;
 import com.soulmate.core.menu.CompanionEquipmentMenu;
 import com.soulmate.core.pathing.CompanionNavigationService;
+import com.soulmate.core.skill.SkillComponent;
 import com.soulmate.core.state.WorldCompanionManager;
 import com.soulmate.network.SoulMateNetworking;
 import com.soulmate.registry.SoulMateRegistriesImpl;
@@ -227,6 +230,7 @@ public final class CompanionEntity extends PathfinderMob {
 	public TaskQueueComponent taskQueue() { return taskQueue; }
 	public RequestQueueComponent requestQueue() { return requestQueue; }
 	public CompanionBrain brain() { return brain; }
+	public SkillComponent skills() { return brain.memoryStore().get(SkillComponent.TYPE); }
 	public CompanionNavigationService navigationService() { return brain.locomotion(); }
 	public CompanionView asView() { return view; }
 
@@ -258,12 +262,30 @@ public final class CompanionEntity extends PathfinderMob {
 			return false;
 		}
 		CompanionTaskDefinition def = defOpt.get();
+		if (!def.requiredSkills().isEmpty() && !skills().hasAllSkills(def.requiredSkills())) {
+			Identifier missing = def.requiredSkills().stream()
+					.filter(id -> !skills().hasSkill(id))
+					.findFirst()
+					.orElse(def.requiredSkills().iterator().next());
+			Component skillName = Component.translatableWithFallback(
+					"skill." + missing.getNamespace() + "." + missing.getPath() + ".name",
+					missing.getPath());
+			view.social().notifyOwnerLocalized("message.soulmate.task.skill_required", skillName);
+			CompanionVoiceService.play(this, VoiceEvent.DECLINE);
+			return false;
+		}
 		TaskInstance instance = new TaskInstance(
 				def.id(), def.normalizeParams(rawParams), requester.getUUID(), level().getGameTime());
+		if (!SoulMateEvents.fireBeforeTaskStart(view, instance)) {
+			return false;
+		}
 		taskQueue.replaceActive(instance);
 		SoulMateEvents.fireTaskStarted(view, instance);
 		CompanionVoiceService.play(this, VoiceEvent.AGREE);
-		view.social().notifyOwnerLocalized("message.soulmate.order_started", def.displayName());
+		Component taskLabel = Component.translatableWithFallback(
+				"task." + def.id().getNamespace() + "." + def.id().getPath() + ".name",
+				def.displayName());
+		view.social().notifyOwnerLocalized("message.soulmate.order_started", taskLabel);
 		return true;
 	}
 
@@ -276,8 +298,23 @@ public final class CompanionEntity extends PathfinderMob {
 			return false;
 		}
 		CompanionTaskDefinition def = defOpt.get();
+		if (!def.requiredSkills().isEmpty() && !skills().hasAllSkills(def.requiredSkills())) {
+			Identifier missing = def.requiredSkills().stream()
+					.filter(id -> !skills().hasSkill(id))
+					.findFirst()
+					.orElse(def.requiredSkills().iterator().next());
+			Component skillName = Component.translatableWithFallback(
+					"skill." + missing.getNamespace() + "." + missing.getPath() + ".name",
+					missing.getPath());
+			view.social().notifyOwnerLocalized("message.soulmate.task.skill_required", skillName);
+			CompanionVoiceService.play(this, VoiceEvent.DECLINE);
+			return false;
+		}
 		TaskInstance instance = new TaskInstance(
 				def.id(), def.normalizeParams(rawParams), ownerUuid, level().getGameTime());
+		if (!SoulMateEvents.fireBeforeTaskStart(view, instance)) {
+			return false;
+		}
 		boolean queued = taskQueue.enqueue(instance);
 		if (queued) {
 			SoulMateEvents.fireTaskStarted(view, instance);
@@ -298,10 +335,13 @@ public final class CompanionEntity extends PathfinderMob {
 		long gameTime = level().getGameTime();
 		RequestInstance instance = new RequestInstance(
 				handler.id(), handler.normalizeParams(rawParams), requester.getUUID(), gameTime);
+		if (!SoulMateEvents.fireBeforeRequestEvaluate(view, instance)) {
+			return Optional.empty();
+		}
 		RequestResult result = handler.evaluate(new RequestContext(view, instance, gameTime));
 		CompanionVoiceService.play(this, result.voiceEvent());
 		if (!result.responseMessage().isBlank()) {
-			view.notifyOwner(result.responseMessage());
+			view.social().notifyOwner(result.responseMessage());
 		}
 		if (result.outcome() == RequestResult.Outcome.ACCEPTED_ASYNC && result.followUpSubtree().isPresent()) {
 			requestQueue.setActive(new ActiveRequest(instance, result.followUpSubtree().get()));
@@ -321,6 +361,25 @@ public final class CompanionEntity extends PathfinderMob {
 		requester.openMenu(new SimpleMenuProvider(
 				(syncId, playerInv, p) -> new CompanionEquipmentMenu(syncId, playerInv, new CompanionInventoryContainer(this)),
 				Component.translatable("screen.soulmate.bag.title", profile.name())));
+		return true;
+	}
+
+	public boolean unlockSkill(ServerPlayer requester, Identifier skillId) {
+		if (ownerUuid == null || !ownerUuid.equals(requester.getUUID()) || skillId == null) {
+			return false;
+		}
+		var nodeOpt = SoulMateRegistriesImpl.instance().skills().get(skillId);
+		if (nodeOpt.isEmpty()) {
+			return false;
+		}
+		var node = nodeOpt.get();
+		if (!skills().unlock(node)) {
+			return false;
+		}
+		CompanionVoiceService.play(this, VoiceEvent.TASK_DONE);
+		Component skillName = Component.translatableWithFallback(node.nameTranslationKey(), node.id().getPath());
+		view.social().notifyOwnerLocalized("message.soulmate.skill.unlocked", skillName);
+		syncStateToManagerNow();
 		return true;
 	}
 
@@ -344,6 +403,31 @@ public final class CompanionEntity extends PathfinderMob {
 			view.social().notifyOwnerLocalized("message.soulmate.order_cancelled");
 		}
 		return hadActive;
+	}
+
+	public boolean gotoWaypoint(ServerPlayer requester, WaypointMemory.Waypoint wp) {
+		if (ownerUuid == null || !ownerUuid.equals(requester.getUUID()) || wp == null) {
+			return false;
+		}
+		taskQueue.clearAll();
+		requestQueue.clear();
+		if (level() instanceof ServerLevel serverLevel) {
+			WorldCompanionManager.get(serverLevel.getServer()).clearTaskQueue(ownerUuid);
+			brain.resetOnCancel(serverLevel);
+		} else {
+			brain.locomotion().clear();
+			brain.gaze().clearAll();
+		}
+		applyStance(CompanionStance.STAY, wp.pos());
+		brain.btRunner().blackboard().set(
+				StayNearAnchorImpulse.KEY_PENDING_ANCHOR_ARRIVAL,
+				Boolean.TRUE,
+				level().getGameTime() + 1200L);
+		brain.btRunner().wakeUp();
+		syncStateToManagerNow();
+		requester.sendSystemMessage(Component.translatable(
+				"message.soulmate.waypoint.goto", wp.name(), wp.pos().x(), wp.pos().y(), wp.pos().z()));
+		return true;
 	}
 
 	public BehaviorTreeRunner btRunner() {

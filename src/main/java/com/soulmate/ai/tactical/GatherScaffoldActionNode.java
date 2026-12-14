@@ -36,7 +36,7 @@ public final class GatherScaffoldActionNode implements BtNode {
 		elapsedTicks += dt;
 		if (elapsedTicks >= MAX_TICKS || (remaining <= 0 && pendingDropPos == null)) {
 			clearState(view);
-			view.stopNavigation();
+			view.motor().stop();
 			return BtStatus.SUCCESS;
 		}
 
@@ -49,7 +49,7 @@ public final class GatherScaffoldActionNode implements BtNode {
 				advanceQueue(view);
 				return (activeScaffoldPos == null && pendingDropPos == null) ? BtStatus.SUCCESS : BtStatus.RUNNING;
 			}
-			PathStepStatus walk = view.stepAStarToBlock(
+			PathStepStatus walk = view.motor().stepToBlock(
 					pendingDropPos.x(), pendingDropPos.y() + 1, pendingDropPos.z(),
 					1.35, speed, false, true, false);
 			if (walk == PathStepStatus.ARRIVED || walk == PathStepStatus.UNREACHABLE) {
@@ -70,8 +70,8 @@ public final class GatherScaffoldActionNode implements BtNode {
 			return BtStatus.RUNNING;
 		}
 		if (pos.distanceSqTo(view.x(), view.eyeY(), view.z()) <= BREAK_REACH_SQ) {
-			view.stopNavigation();
-			if (!view.focusWorldAction(pos.x() + 0.5, pos.y() + 0.5, pos.z() + 0.5)) {
+			view.motor().stop();
+			if (!view.body().focusWorldAction(pos.x() + 0.5, pos.y() + 0.5, pos.z() + 0.5)) {
 				return BtStatus.RUNNING;
 			}
 			view.equipBestToolFor(pos.x(), pos.y(), pos.z());
@@ -83,7 +83,7 @@ public final class GatherScaffoldActionNode implements BtNode {
 			breakProgress += perTick * dt;
 			int stage = Math.min(9, (int) (breakProgress * 10.0f));
 			view.showBreakStage(pos.x(), pos.y(), pos.z(), stage);
-			view.swingHand();
+			view.body().swingHand();
 			if (breakProgress >= 1.0f) {
 				view.showBreakStage(pos.x(), pos.y(), pos.z(), -1);
 				view.breakBlockWithDrops(pos.x(), pos.y(), pos.z());
@@ -94,11 +94,11 @@ public final class GatherScaffoldActionNode implements BtNode {
 			return BtStatus.RUNNING;
 		}
 
-		PathStepStatus nav = view.stepAStarToBlock(
+		PathStepStatus nav = view.motor().stepToBlock(
 				pos.x(), pos.y(), pos.z(), NAV_REACH, speed, false, true, false);
 		if (nav == PathStepStatus.UNREACHABLE) {
 			clearState(view);
-			view.stopNavigation();
+			view.motor().stop();
 			return BtStatus.FAILURE;
 		}
 		return BtStatus.RUNNING;
@@ -112,12 +112,12 @@ public final class GatherScaffoldActionNode implements BtNode {
 		remaining--;
 		if (remaining <= 0) {
 			activeScaffoldPos = null;
-			view.stopNavigation();
+			view.motor().stop();
 			return;
 		}
 		activeScaffoldPos = view.findSafeScaffoldSourceBlock(6).orElse(null);
 		if (activeScaffoldPos == null) {
-			view.stopNavigation();
+			view.motor().stop();
 		}
 	}
 
@@ -135,6 +135,6 @@ public final class GatherScaffoldActionNode implements BtNode {
 	@Override
 	public void onStop(BtContext ctx) {
 		clearState(ctx.companion());
-		ctx.companion().stopNavigation();
+		ctx.companion().motor().stop();
 	}
 }

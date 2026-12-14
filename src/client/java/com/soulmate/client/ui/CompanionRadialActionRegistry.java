@@ -13,20 +13,21 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 public final class CompanionRadialActionRegistry {
 	public record RadialAction(
 			Identifier id,
 			int order,
 			Function<CompanionUiSnapshot, Component> labelProvider,
-			ItemStack icon,
+			Supplier<ItemStack> iconSupplier,
 			int accentColor,
 			Consumer<CompanionUiSnapshot> onSelect) {
 
 		public RadialAction {
 			Objects.requireNonNull(id, "id");
 			Objects.requireNonNull(labelProvider, "labelProvider");
-			Objects.requireNonNull(icon, "icon");
+			Objects.requireNonNull(iconSupplier, "iconSupplier");
 			Objects.requireNonNull(onSelect, "onSelect");
 		}
 	}

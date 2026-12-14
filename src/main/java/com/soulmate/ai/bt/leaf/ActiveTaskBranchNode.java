@@ -24,7 +24,7 @@ public final class ActiveTaskBranchNode implements BtNode {
 
 	@Override
 	public BtStatus tick(BtContext ctx) {
-		Optional<TaskInstance> activeOpt = ctx.companion().activeTask();
+		Optional<TaskInstance> activeOpt = ctx.companion().orders().activeTask();
 		if (activeOpt.isEmpty()) {
 			stopCurrent(ctx);
 			return BtStatus.FAILURE;
@@ -35,7 +35,7 @@ public final class ActiveTaskBranchNode implements BtNode {
 			stopCurrent(ctx);
 			Optional<BtNode> built = taskRegistry.buildSubtree(active);
 			if (built.isEmpty()) {
-				ctx.companion().failActiveTask("Unknown task: " + active.taskId());
+				ctx.companion().orders().failActiveTask("Unknown task: " + active.taskId());
 				return BtStatus.FAILURE;
 			}
 			currentTask = active;

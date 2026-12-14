@@ -231,13 +231,6 @@ final class CompanionSubViews {
 						&& com.soulmate.core.world.WorldChestToolService.returnBorrowedToolToChest(
 								entity, level, new BlockPos(chestX, chestY, chestZ), borrowedItemId);
 			}
-
-			@Override
-			@SuppressWarnings("deprecation")
-			public boolean tryAcquireHarvestToolFromBaseChest(int targetX, int targetY, int targetZ) {
-				return entity.level() instanceof ServerLevel level
-						&& WorldInteractionService.tryAcquireToolFromNearbyChest(entity, level, new BlockPos(targetX, targetY, targetZ));
-			}
 		};
 	}
 

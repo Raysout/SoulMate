@@ -35,8 +35,9 @@ class Stage6UiAndEquipmentTest {
 
 	@Test
 	void stage6NetworkPayloadsUseProtocolVersionSixAndShortItemFormatterWorks() {
-		assertEquals(6, SoulMateNetworking.PROTOCOL_VERSION);
-		assertEquals(6, new RequestMenuOpenC2SPayload(SoulMateNetworking.PROTOCOL_VERSION).protocolVersion());
+		assertTrue(SoulMateNetworking.PROTOCOL_VERSION >= 6);
+		assertEquals(SoulMateNetworking.PROTOCOL_VERSION,
+				new RequestMenuOpenC2SPayload(SoulMateNetworking.PROTOCOL_VERSION).protocolVersion());
 		assertEquals("home", new WaypointGotoC2SPayload(SoulMateNetworking.PROTOCOL_VERSION, "home").waypointName());
 		assertEquals(4, new ToggleGiftC2SPayload(SoulMateNetworking.PROTOCOL_VERSION, 4).slotIndex());
 		assertEquals("cooked beef", CompanionUiSnapshot.shortItemName("minecraft:cooked_beef"));

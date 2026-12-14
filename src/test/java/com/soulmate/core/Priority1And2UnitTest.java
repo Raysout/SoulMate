@@ -815,7 +815,7 @@ final class Priority1And2UnitTest {
 		@Override public CompanionStance stance() { return CompanionStance.FOLLOW; }
 	}
 
-	private static class StubCompanionView implements CompanionView {
+	private static class StubCompanionView extends com.soulmate.testutil.BaseStubCompanionView {
 		@Override public UUID companionUuid() { return UUID.randomUUID(); }
 		@Override public UUID ownerUuid() { return UUID.randomUUID(); }
 		@Override public int generationId() { return 1; }

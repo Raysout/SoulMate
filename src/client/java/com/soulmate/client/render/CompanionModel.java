@@ -1,5 +1,6 @@
 package com.soulmate.client.render;
 
+import com.soulmate.client.anim.CompanionModelAnimator;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
@@ -28,6 +29,7 @@ public final class CompanionModel extends HumanoidModel<CompanionRenderState> {
 	@Override
 	public void setupAnim(CompanionRenderState state) {
 		super.setupAnim(state);
+		CompanionModelAnimator.applyToModel(this, state);
 		this.hat.visible = true;
 		this.jacket.visible = true;
 		this.leftSleeve.visible = true;

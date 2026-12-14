@@ -1,6 +1,13 @@
 package com.soulmate.core;
 
 import com.soulmate.SoulMateMod;
+import com.soulmate.core.dialogue.DialogueHistoryMemory;
+import com.soulmate.core.dialogue.LocalLlmProvider;
+import com.soulmate.core.dialogue.OfflineFallbackProvider;
+import com.soulmate.core.dialogue.OpenAiCompatProvider;
+import com.soulmate.core.skill.CoreSkillEffects;
+import com.soulmate.core.skill.SkillComponent;
+import com.soulmate.core.skill.SkillEventBus;
 import com.soulmate.ai.bt.leaf.ActiveRequestBranchNode;
 import com.soulmate.ai.bt.leaf.ActiveTaskBranchNode;
 import com.soulmate.ai.bt.leaf.ReflexBranchNode;
@@ -13,18 +20,30 @@ import com.soulmate.ai.mind.SemanticFactMemory;
 import com.soulmate.ai.mind.SocialPreferenceConsolidator;
 import com.soulmate.ai.mind.UtilityBranchNode;
 import com.soulmate.ai.mind.WaypointMemory;
+import com.soulmate.ai.mind.emotion.EmotionPersonalityMemory;
+import com.soulmate.ai.mind.emotion.OrderAcceptancePolicy;
+import com.soulmate.ai.mind.home.HomeAttachmentMemory;
+import com.soulmate.ai.mind.home.HomeConsolidator;
 import com.soulmate.ai.mind.impulse.AmbientIdleImpulse;
 import com.soulmate.ai.mind.impulse.CareForOwnerImpulse;
 import com.soulmate.ai.mind.impulse.CompanionFollowImpulse;
 import com.soulmate.ai.mind.impulse.CuriosityImpulse;
 import com.soulmate.ai.mind.impulse.DepositToBaseChestImpulse;
 import com.soulmate.ai.mind.impulse.EatWhenHungryImpulse;
+import com.soulmate.ai.mind.impulse.HomeComfortImpulse;
+import com.soulmate.ai.mind.impulse.ProactiveCoopImpulse;
 import com.soulmate.ai.mind.impulse.ProtectOwnerImpulse;
 import com.soulmate.ai.mind.impulse.RideVehicleWithOwnerImpulse;
 import com.soulmate.ai.mind.impulse.ShelterImpulse;
 import com.soulmate.ai.mind.impulse.SleepNearbyImpulse;
 import com.soulmate.ai.mind.impulse.SocialGreetingImpulse;
 import com.soulmate.ai.mind.impulse.StayNearAnchorImpulse;
+import com.soulmate.ai.mind.progression.BranchProgressionMemory;
+import com.soulmate.ai.mind.reaction.ReactionHistoryMemory;
+import com.soulmate.api.mind.reaction.ReactionDomain;
+import com.soulmate.core.progression.ProgressionAndHomeService;
+import com.soulmate.core.reaction.ReactionDatapackLoader;
+import com.soulmate.registry.LifeBranchRegistry;
 import com.soulmate.ai.pathing.rules.DoorAndGateRule;
 import com.soulmate.ai.pathing.rules.FluidAndClimbRule;
 import com.soulmate.ai.pathing.rules.TerrainModifyRule;
@@ -46,6 +65,7 @@ import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.core.audio.SoulMateSounds;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.mechanics.AutoArmorMechanic;
+import com.soulmate.core.mechanics.EmotionDecayMechanic;
 import com.soulmate.core.mechanics.HungerMechanic;
 import com.soulmate.feature.requests.AskForHelpRequest;
 import com.soulmate.feature.requests.AskForItemRequest;
@@ -53,6 +73,7 @@ import com.soulmate.feature.requests.AskToGatherRequest;
 import com.soulmate.feature.tasks.ChopWoodTask;
 import com.soulmate.feature.tasks.FindFoodTask;
 import com.soulmate.feature.tasks.MineBlocksTask;
+import com.soulmate.feature.tasks.UnloadToBaseTask;
 import com.soulmate.registry.SoulMateRegistriesImpl;
 
 /**
@@ -99,23 +120,60 @@ public final class SoulMateCoreAddon implements SoulMateAddon {
 		registries.registerUtilityImpulse(new SocialGreetingImpulse());
 		registries.registerUtilityImpulse(new CareForOwnerImpulse());
 		registries.registerUtilityImpulse(new DepositToBaseChestImpulse());
+		registries.registerUtilityImpulse(new ProactiveCoopImpulse());
+		registries.registerUtilityImpulse(new HomeComfortImpulse());
 		registries.registerUtilityImpulse(new ShelterImpulse());
 		registries.registerUtilityImpulse(new CuriosityImpulse());
 		registries.registerUtilityImpulse(new CompanionFollowImpulse());
 		registries.registerUtilityImpulse(new StayNearAnchorImpulse());
 		registries.registerUtilityImpulse(new AmbientIdleImpulse());
 
-		// Core pluggable periodic mechanics (hunger/regen, auto-armor)
+		// Core pluggable periodic mechanics (hunger/regen, auto-armor, emotion decay)
 		registries.registerMechanic(new HungerMechanic());
 		registries.registerMechanic(new AutoArmorMechanic());
+		registries.registerMechanic(new EmotionDecayMechanic());
 
-		// Core pluggable memory modules & consolidators (Memory v3)
+		// Core pluggable memory modules & consolidators (Memory v3/v4)
 		registries.registerMemoryModule(WaypointMemory.TYPE);
 		registries.registerMemoryModule(OwnerPreferenceMemory.TYPE);
 		registries.registerMemoryModule(RelationshipMemory.TYPE);
 		registries.registerMemoryModule(SemanticFactMemory.TYPE);
+		registries.registerMemoryModule(SkillComponent.TYPE);
+		registries.registerMemoryModule(DialogueHistoryMemory.TYPE);
+		registries.registerMemoryModule(EmotionPersonalityMemory.TYPE);
+		registries.registerMemoryModule(BranchProgressionMemory.TYPE);
+		registries.registerMemoryModule(HomeAttachmentMemory.TYPE);
+		registries.registerMemoryModule(ReactionHistoryMemory.TYPE);
+		registries.registerMemoryConsolidator(new HomeConsolidator());
 		registries.registerMemoryConsolidator(new LandmarkConsolidator());
 		registries.registerMemoryConsolidator(new SocialPreferenceConsolidator());
+
+		// Stage 7/8/12/13: Live UI section providers, 8 life branches & emotional refusal policy
+		for (var branch : LifeBranchRegistry.builtinDefaults()) {
+			registries.registerLifeBranch(branch);
+		}
+		for (var eff : CoreSkillEffects.defaults()) {
+			registries.registerSkillEffectType(eff);
+		}
+		registries.registerUiDataProvider(SkillEventBus.uiDataProvider());
+		registries.registerUiDataProvider(DialogueHistoryMemory.uiDataProvider());
+		registries.registerUiDataProvider(EmotionPersonalityMemory.uiDataProvider());
+		registries.registerUiDataProvider(ProgressionAndHomeService.uiDataProvider());
+		registries.registerUiDataProvider(ReactionHistoryMemory.uiDataProvider());
+		OrderAcceptancePolicy.registerHooks();
+
+		// Stage 14: 107 environment reactions + 76 player-action reactions (classpath defaults, overridable by datapacks)
+		for (var r : ReactionDatapackLoader.loadBuiltinFromClasspath(ReactionDomain.ENVIRONMENT)) {
+			registries.registerEnvironmentReaction(r);
+		}
+		for (var r : ReactionDatapackLoader.loadBuiltinFromClasspath(ReactionDomain.PLAYER)) {
+			registries.registerPlayerReaction(r);
+		}
+
+		// Stage 8: Pluggable AI / Offline Dialogue providers
+		registries.registerDialogueProvider(new LocalLlmProvider());
+		registries.registerDialogueProvider(new OpenAiCompatProvider());
+		registries.registerDialogueProvider(new OfflineFallbackProvider());
 
 		// Core non-interrupting micro-reaction rules
 		for (var rule : CoreReactionRules.defaults()) {
@@ -126,6 +184,7 @@ public final class SoulMateCoreAddon implements SoulMateAddon {
 		registries.registerTask(ChopWoodTask.definition());
 		registries.registerTask(FindFoodTask.definition());
 		registries.registerTask(MineBlocksTask.definition());
+		registries.registerTask(UnloadToBaseTask.definition());
 
 		// Reference soft contextual requests ("Ask" / Попросить)
 		registries.registerRequestHandler(new AskForItemRequest());

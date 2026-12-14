@@ -21,11 +21,11 @@ public final class EscapeEnclosureReflex implements CompanionReflex {
 
 	@Override
 	public boolean shouldTrigger(CompanionView view, long gameTime) {
-		return view.activeTask().isEmpty()
-				&& view.activeRequest().isEmpty()
-				&& view.isOwnerOnline()
-				&& view.isOwnerInSameDimension()
-				&& view.distanceToOwnerSq() <= MAX_OWNER_DIST_SQ
+		return view.orders().activeTask().isEmpty()
+				&& view.orders().activeRequest().isEmpty()
+				&& view.social().isOwnerOnline()
+				&& view.social().isOwnerInSameDimension()
+				&& view.social().distanceToOwnerSq() <= MAX_OWNER_DIST_SQ
 				&& view.isEnclosedInPitOrBox();
 	}
 
@@ -45,15 +45,15 @@ public final class EscapeEnclosureReflex implements CompanionReflex {
 			if (startedAt == Long.MIN_VALUE) {
 				startedAt = now;
 			} else if (now - startedAt >= MAX_TICKS) {
-				view.stopNavigation();
+				view.motor().stop();
 				return BtStatus.FAILURE;
 			}
 			// Never cancel an active escape path mid-jump (when isEnclosedInPitOrBox() temporarily returns false in air)
-			if (!view.isNavigating()) {
+			if (!view.motor().isNavigating()) {
 				if (!view.isEnclosedInPitOrBox()) {
 					return BtStatus.SUCCESS;
 				}
-				if (!view.navigateToOwner(1.12)) {
+				if (!view.motor().navigateToOwner(1.12)) {
 					return BtStatus.FAILURE;
 				}
 			}
@@ -62,7 +62,7 @@ public final class EscapeEnclosureReflex implements CompanionReflex {
 
 		@Override
 		public void onStop(BtContext ctx) {
-			ctx.companion().stopNavigation();
+			ctx.companion().motor().stop();
 		}
 	}
 }

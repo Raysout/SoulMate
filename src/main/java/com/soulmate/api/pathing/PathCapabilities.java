@@ -36,4 +36,10 @@ public record PathCapabilities(
 				canOpenDoors, canOpenFenceGates, canUseRedstoneActivators, canBreakBlocks,
 				availablePlaceBlocks, maxDropHeight, Math.max(64, maxNodes), Math.max(16, perStep));
 	}
+
+	public PathCapabilities withMaxDropHeight(int dropHeight) {
+		return new PathCapabilities(
+				canOpenDoors, canOpenFenceGates, canUseRedstoneActivators, canBreakBlocks,
+				availablePlaceBlocks, Math.max(1, Math.min(9, dropHeight)), maxExpandedNodes, budgetPerStep);
+	}
 }

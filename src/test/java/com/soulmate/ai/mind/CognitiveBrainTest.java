@@ -662,7 +662,7 @@ public class CognitiveBrainTest {
 			implements BtContext {
 	}
 
-	private static final class StubCompanionView implements CompanionView {
+	private static final class StubCompanionView extends com.soulmate.testutil.BaseStubCompanionView {
 		private final EpisodicMemory memory = new EpisodicMemory();
 		private WorldSituation situation = WorldSituation.EMPTY;
 		private MindState mindState = MindState.DEFAULT;

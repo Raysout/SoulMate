@@ -13,8 +13,10 @@ import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.api.request.CompanionRequestHandler;
 import com.soulmate.api.task.CompanionTaskDefinition;
 import com.soulmate.api.task.TaskParamSpec;
+import com.soulmate.config.SoulMateConfig;
 import com.soulmate.core.audio.CustomVoicePackLoader;
 import com.soulmate.core.component.ProfileComponent;
+import com.soulmate.core.dialogue.DialogueService;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.state.CompanionRecord;
 import com.soulmate.core.state.WorldCompanionManager;
@@ -71,6 +73,13 @@ public final class CompanionCommands {
 						.requires(CompanionCommands::hasAdminOrSingleplayerAccess)
 						.executes(CompanionCommands::runPathDebug))
 				.then(Commands.literal("cancel").executes(CompanionCommands::runCancel))
+				.then(Commands.literal("config")
+						.requires(CompanionCommands::hasAdminOrSingleplayerAccess)
+						.then(Commands.literal("reload").executes(CompanionCommands::runConfigReload)))
+				.then(Commands.literal("ai").executes(CompanionCommands::runAiStatus))
+				.then(Commands.literal("say")
+						.then(Commands.argument("message", StringArgumentType.greedyString())
+								.executes(ctx -> runSay(ctx, StringArgumentType.getString(ctx, "message")))))
 				.then(Commands.literal("voices")
 						.requires(CompanionCommands::hasAdminOrSingleplayerAccess)
 						.executes(CompanionCommands::runVoices))
@@ -106,6 +115,11 @@ public final class CompanionCommands {
 														ctx,
 														IntegerArgumentType.getInteger(ctx, "count"),
 														StringArgumentType.getString(ctx, "target"))))))));
+
+		// Stage 8: Quick chat shortcut /sm <message>
+		dispatcher.register(Commands.literal("sm")
+				.then(Commands.argument("message", StringArgumentType.greedyString())
+						.executes(ctx -> runSay(ctx, StringArgumentType.getString(ctx, "message")))));
 	}
 
 	private static int runDebug(CommandContext<CommandSourceStack> ctx) {
@@ -264,12 +278,21 @@ public final class CompanionCommands {
 		if (player == null) {
 			return 0;
 		}
-		Optional<CompanionEntity> loaded = WorldCompanionManager.get(player.level().getServer())
-				.findLoadedCompanion(player.level().getServer(), player.getUUID());
+		WorldCompanionManager manager = WorldCompanionManager.get(player.level().getServer());
+		manager.clearTaskQueue(player.getUUID());
+		Optional<CompanionEntity> loaded = manager.findLoadedCompanion(player.level().getServer(), player.getUUID());
 		if (loaded.isEmpty()) {
-			return 0;
+			return 1;
 		}
 		loaded.get().cancelOrders(player);
+		return 1;
+	}
+
+	private static int runConfigReload(CommandContext<CommandSourceStack> ctx) {
+		SoulMateConfig reloaded = SoulMateConfig.loadOrCreate(SoulMateMod.configFilePath());
+		ctx.getSource().sendSuccess(
+				() -> Component.translatable("command.soulmate.config_reloaded", reloaded.aiMode()),
+				false);
 		return 1;
 	}
 
@@ -481,11 +504,38 @@ public final class CompanionCommands {
 			ctx.getSource().sendFailure(Component.translatable("message.soulmate.waypoint.not_found", name));
 			return 0;
 		}
-		WaypointMemory.Waypoint wp = wpOpt.get();
-		companion.applyStance(CompanionStance.STAY, wp.pos());
-		companion.syncStateToManagerNow();
-		ctx.getSource().sendSuccess(() -> Component.translatable(
-				"message.soulmate.waypoint.goto", wp.name(), wp.pos().x(), wp.pos().y(), wp.pos().z()), false);
+		companion.gotoWaypoint(player, wpOpt.get());
+		return 1;
+	}
+
+	private static int runSay(CommandContext<CommandSourceStack> ctx, String message) {
+		ServerPlayer player = ctx.getSource().getPlayer();
+		if (player == null) {
+			ctx.getSource().sendFailure(Component.translatable("command.soulmate.player_only"));
+			return 0;
+		}
+		CompanionEntity companion = WorldCompanionManager.get(ctx.getSource().getServer()).resolveExistingCompanion(player);
+		if (companion == null) {
+			ctx.getSource().sendFailure(Component.translatable("message.soulmate.command.no_companion"));
+			return 0;
+		}
+		player.sendSystemMessage(Component.literal("[" + player.getName().getString() + " -> " + companion.profile().name() + "] " + message)
+				.withStyle(net.minecraft.ChatFormatting.GRAY));
+		return DialogueService.submitPlayerMessage(player, companion, message) ? 1 : 0;
+	}
+
+	private static int runAiStatus(CommandContext<CommandSourceStack> ctx) {
+		SoulMateConfig cfg = SoulMateConfig.current();
+		var providers = SoulMateRegistriesImpl.instance().dialogueProviders().allOrdered();
+		StringBuilder sb = new StringBuilder("[SoulMate AI] mode=").append(cfg.aiMode())
+				.append(", timeout=").append(cfg.aiTimeoutSeconds()).append("s");
+		for (var p : providers) {
+			sb.append("\n  - ").append(p.id()).append(" [mode=").append(p.modeKey())
+					.append(", prio=").append(p.priority())
+					.append(", available=").append(p.isAvailable()).append(']');
+		}
+		String out = sb.toString();
+		ctx.getSource().sendSuccess(() -> Component.literal(out), false);
 		return 1;
 	}
 }

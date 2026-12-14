@@ -3,9 +3,11 @@ package com.soulmate.core.world;
 import com.soulmate.ai.pathing.AStarPathfinder;
 import com.soulmate.ai.tactical.ThreatEvaluator;
 import com.soulmate.api.bt.BlockPos3i;
+import com.soulmate.api.skill.SkillXpSource;
 import com.soulmate.core.brain.GazeController;
 import com.soulmate.core.component.ItemPolicy;
 import com.soulmate.core.entity.CompanionEntity;
+import com.soulmate.core.skill.SkillEventBus;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -78,6 +80,11 @@ public final class WorldInteractionService {
 		boolean removed = level.removeBlock(pos, false);
 		level.levelEvent(2001, pos, Block.getId(state));
 		if (removed) {
+			float bonusChance = entity.brain().skillModifiers().bonusDropChance();
+			if (bonusChance > 0.0f && level.getRandom().nextFloat() < bonusChance) {
+				Block.dropResources(state, level, pos, null, entity, tool);
+			}
+			SkillEventBus.awardXp(entity, SkillXpSource.BLOCK_BROKEN);
 			String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
 			entity.brain().longTermMemory().recordBlockMined(blockId, level.getGameTime());
 			if (tool.isDamageableItem()) {
@@ -193,6 +200,15 @@ public final class WorldInteractionService {
 			}
 		}
 		level.setBlock(pos, consumedSeed ? crop.getStateForAge(0) : net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+		float bonusCropChance = entity.brain().skillModifiers().bonusDropChance();
+		if (bonusCropChance > 0.0f && level.getRandom().nextFloat() < bonusCropChance && !drops.isEmpty()) {
+			ItemStack bonus = drops.get(0).copy();
+			if (!bonus.isEmpty()) {
+				bonus.setCount(1);
+				Block.popResource(level, pos, bonus);
+			}
+		}
+		SkillEventBus.awardXp(entity, SkillXpSource.CROP_HARVESTED);
 		entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
 		return true;
 	}
@@ -321,7 +337,7 @@ public final class WorldInteractionService {
 			entity.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
 			ItemStack weapon = entity.getMainHandItem();
 			var damageSource = level.damageSources().mobAttack(entity);
-			float baseDamage = ItemPolicy.weaponAttackDamage(weapon);
+			float baseDamage = ItemPolicy.weaponAttackDamage(weapon) * entity.brain().skillModifiers().combatDamageMultiplier();
 			float damage = EnchantmentHelper.modifyDamage(level, weapon, primary, damageSource, baseDamage);
 			boolean hit = primary.hurtServer(level, damageSource, damage);
 			entity.brain().markMeleeAttackTick(now);
@@ -335,6 +351,7 @@ public final class WorldInteractionService {
 			}
 			if (hit && !primary.isAlive()) {
 				entity.brain().longTermMemory().recordMobKill(now);
+				SkillEventBus.awardXp(entity, SkillXpSource.OWNER_ASSISTED);
 				entity.brain().driftPersonality(0.0f, 0.01f, 0.0f, 0.0f, 0.0f);
 				if (owner.getHealth() <= owner.getMaxHealth() * 0.5f) {
 					entity.brain().longTermMemory().recordOwnerRescue(now, "saved_low_hp_owner");

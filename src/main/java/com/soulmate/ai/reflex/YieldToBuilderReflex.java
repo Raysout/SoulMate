@@ -24,8 +24,8 @@ public final class YieldToBuilderReflex implements CompanionReflex {
 
 	@Override
 	public boolean shouldTrigger(CompanionView view, long gameTime) {
-		return view.isOwnerOnline()
-				&& view.isOwnerInSameDimension()
+		return view.social().isOwnerOnline()
+				&& view.social().isOwnerInSameDimension()
 				&& view.isBlockingOwnerBuildAim()
 				&& view.findSafeSidestepPos().isPresent();
 	}
@@ -38,7 +38,7 @@ public final class YieldToBuilderReflex implements CompanionReflex {
 
 	@Override
 	public Optional<BtNode> tryTrigger(CompanionView view, long gameTime) {
-		if (!view.isOwnerOnline() || !view.isOwnerInSameDimension() || !view.isBlockingOwnerBuildAim()) {
+		if (!view.social().isOwnerOnline() || !view.social().isOwnerInSameDimension() || !view.isBlockingOwnerBuildAim()) {
 			return Optional.empty();
 		}
 		return view.findSafeSidestepPos().map(SidestepNode::new);
@@ -63,21 +63,21 @@ public final class YieldToBuilderReflex implements CompanionReflex {
 			if (startedAt == Long.MIN_VALUE) {
 				startedAt = now;
 			} else if (now - startedAt >= MAX_TICKS) {
-				view.stopNavigation();
+				view.motor().stop();
 				return BtStatus.SUCCESS;
 			}
 			double dx = (dest.x() + 0.5) - view.x();
 			double dz = (dest.z() + 0.5) - view.z();
 			if (dx * dx + dz * dz <= 0.65 * 0.65 && !view.isBlockingOwnerBuildAim()) {
-				view.stopNavigation();
-				view.lookAt(view.ownerX(), view.ownerEyeY(), view.ownerZ());
+				view.motor().stop();
+				view.body().lookAt(view.social().ownerX(), view.social().ownerEyeY(), view.social().ownerZ());
 				return BtStatus.SUCCESS;
 			}
 			// Target dest.y() + 1 (eye-level center) with reach 0.85 so A* walks cleanly onto the sidestep cell
-			PathStepStatus status = view.stepAStarToBlock(
+			PathStepStatus status = view.motor().stepToBlock(
 					dest.x(), dest.y() + 1, dest.z(), 0.85, 1.15, false, true, false);
 			if (status == PathStepStatus.ARRIVED || status == PathStepStatus.UNREACHABLE) {
-				view.stopNavigation();
+				view.motor().stop();
 				return BtStatus.SUCCESS;
 			}
 			return BtStatus.RUNNING;
@@ -85,7 +85,7 @@ public final class YieldToBuilderReflex implements CompanionReflex {
 
 		@Override
 		public void onStop(BtContext ctx) {
-			ctx.companion().stopNavigation();
+			ctx.companion().motor().stop();
 		}
 	}
 }

@@ -14,6 +14,22 @@ import java.util.Optional;
  * Physical body, pose, semantic expression channels, gaze, and animation controls for a companion.
  */
 public interface BodyControl {
+	BodyControl NOOP = new BodyControl() {
+		@Override public double x() { return 0; }
+		@Override public double y() { return 0; }
+		@Override public double eyeY() { return 1.62; }
+		@Override public double z() { return 0; }
+		@Override public int blockX() { return 0; }
+		@Override public int blockY() { return 0; }
+		@Override public int blockZ() { return 0; }
+		@Override public float health() { return 20f; }
+		@Override public float maxHealth() { return 20f; }
+		@Override public boolean isInWater() { return false; }
+		@Override public void lookAt(double x, double y, double z) {}
+		@Override public boolean focusWorldAction(double x, double y, double z) { return true; }
+		@Override public void swingHand() {}
+	};
+
 	double x();
 
 	double y();

@@ -88,7 +88,7 @@ public final class MoveToPosNode implements BtNode {
 		if (isWithinNaturalReach(view, target)
 				&& (!requireLineOfSight || view.hasLineOfSightToBlock(target.x(), target.y(), target.z(), allowThroughLeaves))) {
 			stopTactical(ctx);
-			view.stopNavigation();
+			view.motor().stop();
 			reset();
 			return BtStatus.SUCCESS;
 		}
@@ -110,12 +110,12 @@ public final class MoveToPosNode implements BtNode {
 		if (startedAtGameTime == Long.MIN_VALUE) {
 			startedAtGameTime = now;
 		} else if (now - startedAtGameTime >= timeoutTicks) {
-			view.stopNavigation();
+			view.motor().stop();
 			reset();
 			return BtStatus.FAILURE;
 		}
 
-		PathStepStatus stepStatus = view.stepAStarToBlock(
+		PathStepStatus stepStatus = view.motor().stepToBlock(
 				target.x(), target.y(), target.z(),
 				reachDistance, speed,
 				requireLineOfSight, allowThroughLeaves, allowModifyTerrain);
@@ -131,12 +131,12 @@ public final class MoveToPosNode implements BtNode {
 						startedAtGameTime = now;
 						noProgressTicks = 0L;
 						stalledNearTicks = 0L;
-						view.stopNavigation();
+						view.motor().stop();
 						return BtStatus.RUNNING;
 					}
 				}
 			}
-			view.stopNavigation();
+			view.motor().stop();
 			reset();
 			return BtStatus.FAILURE;
 		}
@@ -145,13 +145,13 @@ public final class MoveToPosNode implements BtNode {
 		if (stepStatus == PathStepStatus.ARRIVED) {
 			if (isWithinNaturalReach(view, target)
 					&& (!requireLineOfSight || view.hasLineOfSightToBlock(target.x(), target.y(), target.z(), allowThroughLeaves))) {
-				view.stopNavigation();
+				view.motor().stop();
 				reset();
 				return BtStatus.SUCCESS;
 			}
 			arrivedMismatchTicks += dt;
 			if (arrivedMismatchTicks >= 8L) {
-				view.stopNavigation();
+				view.motor().stop();
 				reset();
 				return BtStatus.FAILURE;
 			}
@@ -161,10 +161,10 @@ public final class MoveToPosNode implements BtNode {
 
 		double dx = (target.x() + 0.5) - view.x();
 		double dz = (target.z() + 0.5) - view.z();
-		if (dx * dx + dz * dz <= UNDER_TARGET_HORIZ_SQ && !view.isNavigating()) {
+		if (dx * dx + dz * dz <= UNDER_TARGET_HORIZ_SQ && !view.motor().isNavigating()) {
 			stalledNearTicks += dt;
 			if (stalledNearTicks >= UNREACHABLE_SETTLE_TICKS) {
-				view.stopNavigation();
+				view.motor().stop();
 				reset();
 				return BtStatus.FAILURE;
 			}
@@ -187,7 +187,7 @@ public final class MoveToPosNode implements BtNode {
 			} else {
 				noProgressTicks += dt;
 				if (noProgressTicks >= STUCK_NO_PROGRESS_TICKS) {
-					view.stopNavigation();
+					view.motor().stop();
 					reset();
 					return BtStatus.FAILURE;
 				}
@@ -230,6 +230,6 @@ public final class MoveToPosNode implements BtNode {
 	public void onStop(BtContext ctx) {
 		stopTactical(ctx);
 		reset();
-		ctx.companion().stopNavigation();
+		ctx.companion().motor().stop();
 	}
 }

@@ -55,7 +55,7 @@ public final class CollectDropsNode implements BtNode {
 		if (startedAtGameTime == Long.MIN_VALUE) {
 			startedAtGameTime = now;
 		} else if (now - startedAtGameTime >= timeoutTicks) {
-			view.stopNavigation();
+			view.motor().stop();
 			reset();
 			return BtStatus.SUCCESS;
 		}
@@ -65,7 +65,7 @@ public final class CollectDropsNode implements BtNode {
 
 		Optional<BlockPos3i> dropOpt = view.findNearestCollectibleDrop(searchRadius, optionalItemSpec, unreachableDrops);
 		if (dropOpt.isEmpty()) {
-			view.stopNavigation();
+			view.motor().stop();
 			reset();
 			return BtStatus.SUCCESS;
 		}
@@ -85,7 +85,7 @@ public final class CollectDropsNode implements BtNode {
 		double dz = (dropPos.z() + 0.5) - view.z();
 		double dy = Math.abs(dropPos.y() - view.y());
 		if (dx * dx + dz * dz <= ARRIVED_HORIZ_SQ && dy <= 1.8) {
-			view.stopNavigation();
+			view.motor().stop();
 			view.pickupNearbyItems(TOUCH_PICKUP_RADIUS);
 			waitingAtDropTicks += dt;
 			if (waitingAtDropTicks >= WAIT_FOR_FALL_TICKS) {
@@ -97,7 +97,7 @@ public final class CollectDropsNode implements BtNode {
 
 		// Allow dismantling own scaffold if descending from a tall tree to collect fallen logs at the base
 		boolean onScaffold = view.isStandingOnOwnScaffold();
-		PathStepStatus status = view.stepAStarToBlock(
+		PathStepStatus status = view.motor().stepToBlock(
 				dropPos.x(), dropPos.y(), dropPos.z(),
 				NAV_REACH, speed,
 				false, true, onScaffold);
@@ -143,7 +143,7 @@ public final class CollectDropsNode implements BtNode {
 		waitingAtDropTicks = 0L;
 		moveToDropTicks = 0L;
 		stalledMoveTicks = 0L;
-		view.stopNavigation();
+		view.motor().stop();
 		if (view.findNearestCollectibleDrop(searchRadius, optionalItemSpec, unreachableDrops).isEmpty()) {
 			reset();
 			return BtStatus.SUCCESS;
@@ -166,6 +166,6 @@ public final class CollectDropsNode implements BtNode {
 	@Override
 	public void onStop(BtContext ctx) {
 		reset();
-		ctx.companion().stopNavigation();
+		ctx.companion().motor().stop();
 	}
 }

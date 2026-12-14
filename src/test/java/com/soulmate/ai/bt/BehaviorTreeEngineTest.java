@@ -194,7 +194,7 @@ public class BehaviorTreeEngineTest {
 			implements BtContext {
 	}
 
-	public static class FakeCompanionView implements CompanionView {
+	public static class FakeCompanionView extends com.soulmate.testutil.BaseStubCompanionView {
 		public final UUID companionUuid = UUID.randomUUID();
 		public final UUID ownerUuid = UUID.randomUUID();
 		public double x = 0.0, y = 64.0, z = 0.0;

@@ -11,6 +11,16 @@ import java.util.Optional;
  * Active order and contextual request lifecycle controls.
  */
 public interface OrderControl {
+	OrderControl NOOP = new OrderControl() {
+		@Override public Optional<TaskInstance> activeTask() { return Optional.empty(); }
+		@Override public boolean enqueueOrder(Identifier taskId, Map<String, String> params) { return false; }
+		@Override public void completeActiveTask(String summary) {}
+		@Override public void failActiveTask(String reason) {}
+		@Override public Optional<ActiveRequest> activeRequest() { return Optional.empty(); }
+		@Override public void completeActiveRequest(String summary) {}
+		@Override public void failActiveRequest(String reason) {}
+	};
+
 	Optional<TaskInstance> activeTask();
 
 	boolean enqueueOrder(Identifier taskId, Map<String, String> params);

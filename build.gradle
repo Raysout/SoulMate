@@ -76,3 +76,42 @@ jar {
 		rename { "${it}_${projectName}" }
 	}
 }
+
+tasks.register('checkApiIsolation') {
+	group = 'verification'
+	description = 'Verifies that com.soulmate.api.** has zero imports from internal packages (core, ai, feature, registry, network, client).'
+	def apiDir = layout.projectDirectory.dir('src/main/java/com/soulmate/api')
+	inputs.dir(apiDir)
+	doLast {
+		def forbidden = ~/^\s*import\s+com\.soulmate\.(core|ai|feature|registry|network|client|config|command|compat)\./
+		def violations = []
+		def rootPath = apiDir.asFile.toPath()
+		java.nio.file.Files.walk(rootPath).withCloseable { stream ->
+			stream.filter { java.nio.file.Files.isRegularFile(it) && it.toString().endsWith('.java') }.forEach { path ->
+				def lines = java.nio.file.Files.readAllLines(path, java.nio.charset.StandardCharsets.UTF_8)
+				lines.eachWithIndex { line, idx ->
+					if (forbidden.matcher(line).find()) {
+						violations << "${path.fileName}:${idx + 1}: ${line.trim()}"
+					}
+				}
+			}
+		}
+		if (!violations.isEmpty()) {
+			throw new GradleException("API isolation violation(s) in com.soulmate.api**:\n" + violations.join('\n'))
+		}
+		logger.lifecycle("checkApiIsolation: PASS (0 forbidden imports in com.soulmate.api.**)")
+	}
+}
+
+tasks.named('check') {
+	dependsOn tasks.named('checkApiIsolation')
+}
+
+publishing {
+	publications {
+		create("mavenJava", MavenPublication) {
+			artifactId = project.name
+			from components.java
+		}
+	}
+}

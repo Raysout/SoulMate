@@ -23,4 +23,12 @@ public interface SkillModifierQuery {
 	default int extraSafeDropHeight() {
 		return 0;
 	}
+
+	default float bonusDropChance() {
+		return 0.0f;
+	}
+
+	default float combatDamageMultiplier() {
+		return 1.0f;
+	}
 }

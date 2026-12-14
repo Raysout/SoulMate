@@ -23,29 +23,29 @@ public final class CoverOwnerNode implements BtNode {
 	@Override
 	public BtStatus tick(BtContext ctx) {
 		CompanionView view = ctx.companion();
-		if (!view.isOwnerOnline() || !view.isOwnerInSameDimension()) {
+		if (!view.social().isOwnerOnline() || !view.social().isOwnerInSameDimension()) {
 			reset();
 			view.social().notifyOwnerLocalized("message.soulmate.request.cover.lost_sight");
-			view.failActiveRequest("");
+			view.orders().failActiveRequest("");
 			return BtStatus.FAILURE;
 		}
 
 		elapsedTicks += Math.max(1L, ctx.deltaTicks());
-		boolean assisted = view.assistOwnerAgainstHostiles(HOSTILE_DETECT_RADIUS);
+		boolean assisted = view.social().assistOwnerAgainstHostiles(HOSTILE_DETECT_RADIUS);
 		if (!assisted) {
-			if (view.distanceToOwnerSq() > COVER_RADIUS_SQ) {
-				view.navigateToOwner(1.18);
+			if (view.social().distanceToOwnerSq() > COVER_RADIUS_SQ) {
+				view.motor().navigateToOwner(1.18);
 			} else {
-				view.stopNavigation();
-				view.lookAt(view.ownerX(), view.ownerEyeY(), view.ownerZ());
+				view.motor().stop();
+				view.body().lookAt(view.social().ownerX(), view.social().ownerEyeY(), view.social().ownerZ());
 			}
 		}
 
 		if (elapsedTicks >= durationTicks) {
-			view.stopNavigation();
+			view.motor().stop();
 			reset();
 			view.social().notifyOwnerLocalized("message.soulmate.request.cover.all_clear");
-			view.completeActiveRequest("");
+			view.orders().completeActiveRequest("");
 			return BtStatus.SUCCESS;
 		}
 		return BtStatus.RUNNING;
@@ -58,6 +58,6 @@ public final class CoverOwnerNode implements BtNode {
 	@Override
 	public void onStop(BtContext ctx) {
 		reset();
-		ctx.companion().stopNavigation();
+		ctx.companion().motor().stop();
 	}
 }

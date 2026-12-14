@@ -18,7 +18,7 @@ public final class ActiveRequestBranchNode implements BtNode {
 
 	@Override
 	public BtStatus tick(BtContext ctx) {
-		Optional<ActiveRequest> activeOpt = ctx.companion().activeRequest();
+		Optional<ActiveRequest> activeOpt = ctx.companion().orders().activeRequest();
 		if (activeOpt.isEmpty()) {
 			stopCurrent(ctx);
 			return BtStatus.FAILURE;
@@ -34,11 +34,11 @@ public final class ActiveRequestBranchNode implements BtNode {
 		BtStatus status = currentSubtree.tick(ctx);
 		if (status != BtStatus.RUNNING) {
 			stopCurrent(ctx);
-			if (ctx.companion().activeRequest().isPresent()) {
+			if (ctx.companion().orders().activeRequest().isPresent()) {
 				if (status == BtStatus.SUCCESS) {
-					ctx.companion().completeActiveRequest("");
+					ctx.companion().orders().completeActiveRequest("");
 				} else {
-					ctx.companion().failActiveRequest("");
+					ctx.companion().orders().failActiveRequest("");
 				}
 			}
 		}

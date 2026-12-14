@@ -134,11 +134,11 @@ public final class MineBlocksTask {
 				}
 				chestMoveStep.onStop(ctx);
 				if (chestWalk == BtStatus.SUCCESS) {
-					if (!view.focusWorldAction(
+					if (!view.body().focusWorldAction(
 							borrowedToolChest.x() + 0.5, borrowedToolChest.y() + 0.5, borrowedToolChest.z() + 0.5)) {
 						return BtStatus.RUNNING;
 					}
-					view.swingHand();
+					view.body().swingHand();
 					view.bag().returnBorrowedToolToChest(
 							borrowedToolChest.x(), borrowedToolChest.y(), borrowedToolChest.z(), borrowedToolItemId);
 				}
@@ -256,14 +256,14 @@ public final class MineBlocksTask {
 					clearToolChest(ctx);
 					clearCurrentTarget(ctx);
 					view.social().notifyOwnerLocalized("message.soulmate.missing_tool", targetSpec);
-					view.failActiveTask("");
+					view.orders().failActiveTask("");
 					return BtStatus.FAILURE;
 				}
-				if (!view.focusWorldAction(
+				if (!view.body().focusWorldAction(
 						toolChestTarget.x() + 0.5, toolChestTarget.y() + 0.5, toolChestTarget.z() + 0.5)) {
 					return BtStatus.RUNNING;
 				}
-				view.swingHand();
+				view.body().swingHand();
 				BlockPos3i sourceChest = toolChestTarget;
 				Optional<String> borrowed = view.bag().borrowHarvestToolFromChest(
 						sourceChest.x(), sourceChest.y(), sourceChest.z(),
@@ -272,7 +272,7 @@ public final class MineBlocksTask {
 				if (borrowed.isEmpty() || !view.canHarvestBlock(currentTarget.x(), currentTarget.y(), currentTarget.z())) {
 					clearCurrentTarget(ctx);
 					view.social().notifyOwnerLocalized("message.soulmate.missing_tool", targetSpec);
-					view.failActiveTask("");
+					view.orders().failActiveTask("");
 					return BtStatus.FAILURE;
 				}
 				if (!borrowed.get().isBlank()) {
@@ -295,7 +295,7 @@ public final class MineBlocksTask {
 					}
 					clearCurrentTarget(ctx);
 					view.social().notifyOwnerLocalized("message.soulmate.missing_tool", targetSpec);
-					view.failActiveTask("");
+					view.orders().failActiveTask("");
 					return BtStatus.FAILURE;
 				}
 				BtStatus moveStatus = moveStep.tick(ctx);
@@ -313,7 +313,7 @@ public final class MineBlocksTask {
 				if (!view.canHarvestBlock(currentTarget.x(), currentTarget.y(), currentTarget.z())) {
 					clearCurrentTarget(ctx);
 					view.social().notifyOwnerLocalized("message.soulmate.missing_tool", targetSpec);
-					view.failActiveTask("");
+					view.orders().failActiveTask("");
 					return BtStatus.FAILURE;
 				}
 				inBreakPhase = true;

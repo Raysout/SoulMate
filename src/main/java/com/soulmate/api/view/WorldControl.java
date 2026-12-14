@@ -8,6 +8,17 @@ import java.util.Optional;
  * World interaction primitives (breaking, harvesting, hunting, beds, and block checks).
  */
 public interface WorldControl {
+	WorldControl NOOP = new WorldControl() {
+		@Override public boolean canHarvestBlock(int x, int y, int z) { return false; }
+		@Override public float destroyProgressPerTick(int x, int y, int z) { return 0f; }
+		@Override public void showBreakStage(int x, int y, int z, int stage) {}
+		@Override public boolean breakBlockWithDrops(int x, int y, int z) { return false; }
+		@Override public boolean isBlockAirOrReplaceable(int x, int y, int z) { return false; }
+		@Override public boolean hasLineOfSightToBlock(int x, int y, int z, boolean allowThroughLeaves) { return false; }
+		@Override public boolean harvestRipeCropAndReplant(int x, int y, int z) { return false; }
+		@Override public boolean huntWildFoodTarget(int entityId) { return false; }
+	};
+
 	boolean canHarvestBlock(int x, int y, int z);
 
 	float destroyProgressPerTick(int x, int y, int z);

@@ -1,7 +1,10 @@
 package com.soulmate.gametest;
 
 import com.soulmate.SoulMateMod;
+import com.soulmate.client.network.SoulMateClientNetworking;
+import com.soulmate.client.screen.CompanionEquipmentScreen;
 import com.soulmate.client.screen.CompanionMenuScreen;
+import com.soulmate.client.screen.CompanionRadialOrdersScreen;
 import com.soulmate.config.SoulMateConfig;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.state.WorldCompanionManager;
@@ -19,7 +22,6 @@ import com.soulmate.network.SubmitRequestC2SPayload;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -410,11 +412,23 @@ final class OrdersAndRequestsScenarios {
 
 			context.runOnClient(mc -> ClientPlayNetworking.send(
 					new OpenInventoryC2SPayload(SoulMateNetworking.PROTOCOL_VERSION)));
-			context.waitForScreen(ContainerScreen.class);
+			context.waitForScreen(CompanionEquipmentScreen.class);
 			context.waitTicks(5);
-			context.takeScreenshot("stage4_companion_inventory");
+			context.takeScreenshot("stage6_companion_equipment_32slot");
 			context.runOnClient(mc -> mc.gui.setScreen(null));
-			SoulMateMod.LOGGER.info("[Stage4GameTest] Passive pickup & 27-slot Companion Inventory GUI verified");
+			SoulMateMod.LOGGER.info("[Stage6GameTest] Passive pickup & 32-slot CompanionEquipmentScreen verified");
+
+			// === STAGE 6: Smoothly animated Radial Orders Wheel ===
+			context.runOnClient(mc -> {
+				var snap = SoulMateClientNetworking.latestSnapshot();
+				if (snap != null) {
+					mc.gui.setScreen(new CompanionRadialOrdersScreen(snap));
+				}
+			});
+			context.waitForScreen(CompanionRadialOrdersScreen.class);
+			context.waitTicks(6);
+			context.takeScreenshot("stage6_radial_orders_wheel");
+			context.runOnClient(mc -> mc.gui.setScreen(null));
 
 			// Position companion right in front of player holding its iron pickaxe to visually verify ItemInHandLayer
 			singleplayer.getServer().runOnServer(server -> {

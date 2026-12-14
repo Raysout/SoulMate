@@ -12,6 +12,7 @@ public final class PacketRateLimiter {
 	public enum Category {
 		SKIN_UPLOAD(2, 10_000_000_000L),
 		SKIN_REQUEST(10, 5_000_000_000L),
+		DIALOGUE(6, 10_000_000_000L),
 		GENERAL(20, 2_000_000_000L);
 
 		final int maxPermits;

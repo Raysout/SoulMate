@@ -6,7 +6,7 @@
   - Per-player persistent companion (`WorldCompanionManager` SavedData + generation anti-dupe + dismiss/summon).
   - Hybrid Brain v2.5: Priority BT (`BehaviorBranchRegistry`) + Utility AI (12 `UtilityImpulse`s) + 3 proactive reflexes + tactical advisors + custom 3D A* pathfinding with `GlobalPathingBudget`.
   - Pluggable Memory v3 (`EpisodicMemory`, dimension-aware `SpatialMemory`, `LongTermMemory`, dirty-cached `MemoryStore`, `MemoryModuleRegistry`, `MemoryConsolidatorRegistry`, `WaypointMemory` v2 + `WaypointGraphRouter`, `OwnerPreferenceMemory`, `RelationshipMemory`, `SemanticFactMemory`, `MemoryQueryFacade`, 5 `CoreReactionRules`).
-  - Registry-driven Orders (`ChopWood`, `FindFood`, `MineBlocks`) and Soft Requests (`AskForItem`, `AskForHelp`, `AskToGather`).
+  - Registry-driven Orders (`ChopWood`, `FindFood`, `MineBlocks`, `UnloadToBase`), Soft Requests (`AskForItem`, `AskForHelp`, `AskToGather`), Data-Driven Skills (`SkillRegistry` / `SkillEffectRegistry`), and Async AI Dialogue (`DialogueService`, `DialogueProviderRegistry`, `IntentBridge`, `ChatUiTab`, `@<Name>` / `/sm`).
   - Personalization: Onboarding UI, custom 64×64 PNG skins (anti-PNG-bomb `SkinValidator`, async `ServerSkinStorage`), custom mono `.ogg` voice packs, built-in female chest layer + zero-compile-dep `MethodHandle` bridge to Wildfire's Female Gender Mod 5.0.0+.
 
 ## 2. Technology Stack & Environment
@@ -28,12 +28,12 @@
 │   ├── api/                              # Public addon contracts (0 imports from core/ai/feature/client)
 │   ├── core/                             # Thin CompanionEntity, brain orchestrator, state, components, world/pathing services, mechanics
 │   ├── ai/                               # Pure-Java BT engine, Utility AI, Memory v2, 3D A* pathfinder, reflexes, tactics, sensors
-│   ├── registry/                         # 16 central namespace-ID registries + SoulMateRegistriesImpl (freeze())
+│   ├── registry/                         # 19 central namespace-ID registries + SoulMateRegistriesImpl (freeze())
 │   ├── feature/                          # Isolated task & request implementations (tasks/, requests/)
-│   ├── network/                          # Versioned C2S/S2C CustomPacketPayload (PROTOCOL_VERSION = 6) + CompanionUiSnapshot + PacketRateLimiter
-│   ├── config/ / command/ / compat/      # SoulMateConfig, /companion commands (+ waypoint), FGM common compat
-├── src/client/java/com/soulmate/client/  # Client-only code: renderer, model, visual layers, skins, audio, modular UI (tabs/radial/HUD/equipment), keybinds [K]/[G]/[H]
-├── src/test/java/com/soulmate/           # 122 JUnit 5 unit tests (19 suites)
+│   ├── network/                          # Versioned C2S/S2C CustomPacketPayload (PROTOCOL_VERSION = 8) + CompanionUiSnapshot + PacketRateLimiter
+│   ├── config/ / command/ / compat/      # SoulMateConfig, /companion + /sm commands, FGM common compat
+├── src/client/java/com/soulmate/client/  # Client-only code: renderer, model, clean-room animation adapter & resource-pack loader, visual layers, skins, audio, modular UI (tabs incl. SkillsUiTab & ChatUiTab, radial, HUD, equipment), keybinds [K]/[G]/[H]
+├── src/test/java/com/soulmate/           # 150 JUnit 5 unit tests (23 suites) + Stage10 SampleAddon & profiling
 └── src/gametest/java/com/soulmate/gametest/ # Modular live ClientGameTest suite (MC 26.3)
 ```
 
@@ -44,6 +44,6 @@
 - **Data Flow**: Fabric events / C2S payloads (rate-limited & protocol-checked) → `WorldCompanionManager` / `CompanionEntity` → `CompanionBrain` (Sensors → `Blackboard` → Priority BT + Utility AI + 3D A*) → World services (permission-checked) → DFU `Codec` persistence + S2C sync.
 
 ## 5. Build, Test & Run Cheatsheet
-- **Build & Unit Tests**: `.\gradlew.bat build` or `.\gradlew.bat test`
+- **Build & Unit Tests + API Isolation**: `.\gradlew.bat build` (runs `checkApiIsolation` + 150 JUnit 5 tests)
 - **Live Client GameTests**: `.\gradlew.bat runClientGameTest`
 - **Run Dev Client**: `.\gradlew.bat runClient`

@@ -25,13 +25,13 @@ public final class IdleLookAroundNode implements BtNode {
 
 		boolean ownerPresent = ctx.blackboard()
 				.get(CompanionMemoryKeys.OWNER_PRESENT, now)
-				.orElse(view.isOwnerOnline() && view.isOwnerInSameDimension());
+				.orElse(view.social().isOwnerOnline() && view.social().isOwnerInSameDimension());
 		double distSq = ctx.blackboard()
 				.get(CompanionMemoryKeys.OWNER_DISTANCE_SQ, now)
-				.orElse(view.distanceToOwnerSq());
+				.orElse(view.social().distanceToOwnerSq());
 
 		if (ownerPresent && distSq <= LOOK_AT_OWNER_DIST_SQ) {
-			view.lookAt(view.ownerX(), view.ownerEyeY(), view.ownerZ());
+			view.body().lookAt(view.social().ownerX(), view.social().ownerEyeY(), view.social().ownerZ());
 			return BtStatus.RUNNING;
 		}
 
@@ -43,7 +43,7 @@ public final class IdleLookAroundNode implements BtNode {
 			nextGlanceGameTime = now + GLANCE_INTERVAL_TICKS;
 		}
 
-		view.lookAt(view.x() + glanceOffsetX, view.y() + 1.5, view.z() + glanceOffsetZ);
+		view.body().lookAt(view.x() + glanceOffsetX, view.y() + 1.5, view.z() + glanceOffsetZ);
 		return BtStatus.RUNNING;
 	}
 

@@ -5,6 +5,7 @@ import com.soulmate.api.bt.BlockPos3i;
 import com.soulmate.api.bt.BtContext;
 import com.soulmate.api.bt.BtNode;
 import com.soulmate.api.bt.BtStatus;
+import com.soulmate.api.bt.MemoryKey;
 import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.api.mind.EpisodicMemoryView;
 import com.soulmate.api.mind.ImpulseCategory;
@@ -18,11 +19,15 @@ import net.minecraft.resources.Identifier;
 import java.util.Optional;
 
 /**
- * Anchor-holding impulse active exclusively in {@link CompanionStance#STAY}:
- * keeps the companion calmly within an 8-block radius of its stay anchor without following or teleporting to the owner.
+ * Anchor-holding and explicit waypoint-travel impulse active in {@link CompanionStance#STAY}:
+ * - In passive hold mode: gently returns to the stay anchor if drifted beyond 8 blocks.
+ * - In explicit {@code gotoWaypoint} mode ({@link #KEY_PENDING_ANCHOR_ARRIVAL}): walks all the way to {@code <= 2.5} blocks
+ *   using progress-based stall detection instead of a flat 120-tick timeout so long multi-hop routes succeed reliably.
  */
 public final class StayNearAnchorImpulse implements UtilityImpulse {
 	public static final Identifier ID = SoulMateMod.id("stay_near_anchor");
+	public static final MemoryKey<Boolean> KEY_PENDING_ANCHOR_ARRIVAL = MemoryKey.of(
+			SoulMateMod.id("pending_anchor_arrival"), Boolean.class);
 	private static final double MAX_DRIFT_DIST_SQ = 8.0 * 8.0;
 	private static final double RETURN_STOP_DIST_SQ = 2.5 * 2.5;
 
@@ -54,7 +59,18 @@ public final class StayNearAnchorImpulse implements UtilityImpulse {
 		var body = ctx.companion().body();
 		double dx = (anchor.x() + 0.5) - body.x();
 		double dz = (anchor.z() + 0.5) - body.z();
-		if (dx * dx + dz * dz > MAX_DRIFT_DIST_SQ) {
+		double distSq = dx * dx + dz * dz;
+
+		boolean pendingArrival = ctx.blackboard().get(KEY_PENDING_ANCHOR_ARRIVAL, ctx.gameTime())
+				.orElse(false);
+		if (pendingArrival) {
+			if (distSq <= RETURN_STOP_DIST_SQ) {
+				ctx.blackboard().remove(KEY_PENDING_ANCHOR_ARRIVAL);
+				return ImpulseScore.NONE;
+			}
+			return ImpulseScore.of(0.92, 10, 10, "goto_stay_anchor");
+		}
+		if (distSq > MAX_DRIFT_DIST_SQ) {
 			return ImpulseScore.of(0.78, 16, 20, "return_to_stay_anchor");
 		}
 		return ImpulseScore.NONE;
@@ -67,9 +83,13 @@ public final class StayNearAnchorImpulse implements UtilityImpulse {
 	}
 
 	private static final class ReturnToAnchorNode implements BtNode {
-		private static final long TIMEOUT_TICKS = 120L;
+		private static final long STALL_TIMEOUT_TICKS = 45L;
+		private static final long MAX_TRAVEL_TICKS = 1200L;
+		private static final double PROGRESS_EPSILON = 0.45;
 		private final BlockPos3i anchor;
 		private long startedAt = Long.MIN_VALUE;
+		private long lastProgressAt = Long.MIN_VALUE;
+		private double bestDistSq = Double.POSITIVE_INFINITY;
 
 		ReturnToAnchorNode(BlockPos3i anchor) {
 			this.anchor = anchor;
@@ -79,29 +99,52 @@ public final class StayNearAnchorImpulse implements UtilityImpulse {
 		public BtStatus tick(BtContext ctx) {
 			if (anchor == null || ctx.companion().mind().stance() != CompanionStance.STAY) {
 				ctx.companion().motor().stop();
+				ctx.blackboard().remove(KEY_PENDING_ANCHOR_ARRIVAL);
 				return BtStatus.FAILURE;
 			}
 			var body = ctx.companion().body();
 			var motor = ctx.companion().motor();
 			long now = ctx.gameTime();
-			if (startedAt == Long.MIN_VALUE) {
-				startedAt = now;
-			} else if (now - startedAt >= TIMEOUT_TICKS) {
-				motor.stop();
-				return BtStatus.FAILURE;
-			}
 
 			double dx = (anchor.x() + 0.5) - body.x();
 			double dz = (anchor.z() + 0.5) - body.z();
-			if (dx * dx + dz * dz <= RETURN_STOP_DIST_SQ) {
+			double distSq = dx * dx + dz * dz;
+
+			if (distSq <= RETURN_STOP_DIST_SQ) {
 				motor.stop();
+				ctx.blackboard().remove(KEY_PENDING_ANCHOR_ARRIVAL);
 				return BtStatus.SUCCESS;
 			}
+
+			if (startedAt == Long.MIN_VALUE) {
+				startedAt = now;
+				lastProgressAt = now;
+				bestDistSq = distSq;
+			} else {
+				double bestDist = Math.sqrt(bestDistSq);
+				double curDist = Math.sqrt(distSq);
+				if (curDist <= bestDist - PROGRESS_EPSILON) {
+					bestDistSq = distSq;
+					lastProgressAt = now;
+				}
+				if (now - lastProgressAt >= STALL_TIMEOUT_TICKS || now - startedAt >= MAX_TRAVEL_TICKS) {
+					motor.stop();
+					ctx.blackboard().remove(KEY_PENDING_ANCHOR_ARRIVAL);
+					return BtStatus.FAILURE;
+				}
+			}
+
 			PathStepStatus status = motor.stepToBlock(
-					anchor.x(), anchor.y() + 1, anchor.z(), 2.2, 1.05, false, true, false);
+					anchor.x(), anchor.y(), anchor.z(), 2.0, 1.10, false, true, false);
 			if (status == PathStepStatus.UNREACHABLE) {
 				motor.stop();
+				ctx.blackboard().remove(KEY_PENDING_ANCHOR_ARRIVAL);
 				return BtStatus.FAILURE;
+			}
+			if (status == PathStepStatus.ARRIVED) {
+				motor.stop();
+				ctx.blackboard().remove(KEY_PENDING_ANCHOR_ARRIVAL);
+				return BtStatus.SUCCESS;
 			}
 			return BtStatus.RUNNING;
 		}
@@ -109,6 +152,8 @@ public final class StayNearAnchorImpulse implements UtilityImpulse {
 		@Override
 		public void onStop(BtContext ctx) {
 			startedAt = Long.MIN_VALUE;
+			lastProgressAt = Long.MIN_VALUE;
+			bestDistSq = Double.POSITIVE_INFINITY;
 			ctx.companion().motor().stop();
 		}
 	}

@@ -9,6 +9,11 @@ import com.soulmate.api.appearance.VoiceEvent;
 import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.client.audio.CustomVoiceAudioPlayer;
 import com.soulmate.client.skin.AsyncSkinManager;
+import com.soulmate.client.ui.CompanionClientResolver;
+import com.soulmate.client.ui.CompanionUiFormatters;
+import com.soulmate.client.ui.SoulMateTheme;
+import com.soulmate.client.ui.widget.SoulMateButton;
+import com.soulmate.client.ui.widget.SoulMateEditBox;
 import com.soulmate.compat.gender.WildfireGenderCompat;
 import com.soulmate.core.audio.CustomVoicePackLoader;
 import com.soulmate.core.audio.SoulMateSounds;
@@ -61,9 +66,18 @@ public final class OnboardingScreen extends Screen {
 	private Button skinSourceButton;
 	private Button skinModelButton;
 	private Button presetButton;
-	private Button dismissButton;
+	private SoulMateButton dismissButton;
 	private boolean confirmDismissArmed = false;
 	private long confirmDismissExpiresAtMs = 0L;
+	private final long openStartNanos = System.nanoTime();
+	private int panelX;
+	private int panelY;
+	private int panelW;
+	private int panelH;
+	private int previewX;
+	private int previewY;
+	private int previewW;
+	private int previewH;
 
 	public OnboardingScreen(ProfileComponent initialProfile) {
 		super(Component.translatable("screen.soulmate.onboarding.title"));
@@ -112,78 +126,74 @@ public final class OnboardingScreen extends Screen {
 
 	@Override
 	protected void init() {
-		int panelW = 240;
-		int left = (this.width - panelW) / 2;
-		int y = Math.max(36, (this.height - 210) / 2);
+		panelW = Math.min(368, Math.max(300, this.width - 16));
+		panelH = 204;
+		panelX = (this.width - panelW) / 2;
+		panelY = (this.height - panelH) / 2;
 
-		this.nameBox = new EditBox(this.font, left, y, panelW, 20, Component.translatable("screen.soulmate.onboarding.name"));
+		previewW = 96;
+		previewH = panelH - 36;
+		previewX = panelX + 10;
+		previewY = panelY + 26;
+
+		int formX = previewX + previewW + 10;
+		int formW = panelX + panelW - formX - 10;
+		int y = panelY + 26;
+
+		// Row 1: Companion name (full width)
+		this.nameBox = new SoulMateEditBox(this.font, formX, y, formW, 20, Component.translatable("screen.soulmate.onboarding.name"));
 		this.nameBox.setMaxLength(ProfileComponent.MAX_NAME_LENGTH);
 		this.nameBox.setValue(draftName);
 		this.nameBox.setResponder(val -> this.draftName = val);
 		addRenderableWidget(this.nameBox);
 		y += 26;
 
-		boolean genderCompatActive = WildfireGenderCompat.isBridgeActive();
-		int genderBtnW = genderCompatActive ? 156 : panelW;
-		this.genderButton = addRenderableWidget(Button.builder(genderLabel(), btn -> cycleGender())
-				.bounds(left, y, genderBtnW, 20)
-				.build());
-		if (genderCompatActive) {
-			this.genderCompatButton = addRenderableWidget(Button.builder(
-							Component.translatable("screen.soulmate.onboarding.gender_compat"),
-							btn -> this.minecraft.gui.setScreen(new FemaleGenderCompatScreen(this)))
-					.bounds(left + 160, y, 80, 20)
-					.build());
-			this.genderCompatButton.active = genders.get(genderIndex).femaleModel();
-		} else {
-			this.genderCompatButton = null;
-		}
+		// Row 2: Gender (50%) + Skin Model (50%)
+		int halfW = (formW - 4) / 2;
+		this.genderButton = addRenderableWidget(new SoulMateButton(
+				formX, y, halfW, 20, genderLabel(), SoulMateButton.Style.SECONDARY, btn -> cycleGender()));
+		this.genderCompatButton = null;
+		this.skinModelButton = addRenderableWidget(new SoulMateButton(
+				formX + halfW + 4, y, formW - halfW - 4, 20, skinModelLabel(), SoulMateButton.Style.SECONDARY, btn -> toggleSkinModel()));
 		y += 24;
 
-		this.voiceButton = addRenderableWidget(Button.builder(voiceLabel(), btn -> cycleVoice())
-				.bounds(left, y, 138, 20)
-				.build());
-		addRenderableWidget(Button.builder(Component.translatable("screen.soulmate.onboarding.voice_test"), btn -> testVoice())
-				.bounds(left + 142, y, 42, 20)
-				.build());
-		addRenderableWidget(Button.builder(Component.translatable("screen.soulmate.onboarding.voice_reload"), btn -> reloadCustomVoices())
-				.bounds(left + 188, y, 52, 20)
-				.build());
+		// Row 3: Voice Pack (full width — zero clipping)
+		this.voiceButton = addRenderableWidget(new SoulMateButton(
+				formX, y, formW, 20, voiceLabel(), SoulMateButton.Style.SECONDARY, btn -> cycleVoice()));
 		y += 24;
 
-		this.skinSourceButton = addRenderableWidget(Button.builder(skinSourceLabel(), btn -> cycleSkinSource())
-				.bounds(left, y, 146, 20)
-				.build());
-		this.skinModelButton = addRenderableWidget(Button.builder(skinModelLabel(), btn -> toggleSkinModel())
-				.bounds(left + 150, y, 90, 20)
-				.build());
+		// Row 4: Skin Source (full width — zero clipping)
+		this.skinSourceButton = addRenderableWidget(new SoulMateButton(
+				formX, y, formW, 20, skinSourceLabel(), SoulMateButton.Style.SECONDARY, btn -> cycleSkinSource()));
 		y += 24;
 
-		this.presetButton = addRenderableWidget(Button.builder(presetLabel(), btn -> cyclePreset())
-				.bounds(left, y, panelW, 20)
-				.build());
-		this.skinInputBox = new EditBox(this.font, left, y, panelW, 20, Component.translatable("screen.soulmate.onboarding.skin_input"));
+		// Row 5: Preset selector or Skin Input (full width)
+		this.presetButton = addRenderableWidget(new SoulMateButton(
+				formX, y, formW, 20, presetLabel(), SoulMateButton.Style.SECONDARY, btn -> cyclePreset()));
+		this.skinInputBox = new SoulMateEditBox(this.font, formX, y, formW, 20, Component.translatable("screen.soulmate.onboarding.skin_input"));
 		this.skinInputBox.setMaxLength(260);
 		this.skinInputBox.setValue(draftSkinInput);
 		this.skinInputBox.setResponder(val -> this.draftSkinInput = val);
 		addRenderableWidget(this.skinInputBox);
 		updateSkinInputVisibility();
-		y += 30;
+		y += 28;
 
-		addRenderableWidget(Button.builder(Component.translatable("screen.soulmate.onboarding.save"), btn -> saveAndClose())
-				.bounds(left, y, 152, 22)
-				.build());
+		// Row 6: Save (62%) + Cancel/Dismiss (38%)
+		int cancelW = Math.round(formW * 0.38f);
+		int saveW = formW - cancelW - 4;
+		addRenderableWidget(new SoulMateButton(
+				formX, y, saveW, 22, Component.translatable("screen.soulmate.onboarding.save"),
+				SoulMateButton.Style.PRIMARY_GOLD, btn -> saveAndClose()));
 		if (initialProfile.configured()) {
-			// Editing an existing companion (/companion customize): show safe Cancel instead of 1-click Dismiss
-			this.dismissButton = addRenderableWidget(Button.builder(
-							Component.translatable("screen.soulmate.onboarding.cancel"), btn -> this.onClose())
-					.bounds(left + 156, y, 84, 22)
-					.build());
+			this.dismissButton = addRenderableWidget(new SoulMateButton(
+					formX + saveW + 4, y, cancelW, 22,
+					Component.translatable("screen.soulmate.onboarding.cancel"),
+					SoulMateButton.Style.SECONDARY, btn -> this.onClose()));
 		} else {
-			this.dismissButton = addRenderableWidget(Button.builder(
-							Component.translatable("screen.soulmate.onboarding.dismiss"), btn -> dismissAndClose())
-					.bounds(left + 156, y, 84, 22)
-					.build());
+			this.dismissButton = addRenderableWidget(new SoulMateButton(
+					formX + saveW + 4, y, cancelW, 22,
+					Component.translatable("screen.soulmate.onboarding.dismiss"),
+					SoulMateButton.Style.DANGER, btn -> dismissAndClose()));
 		}
 
 		setInitialFocus(this.nameBox);
@@ -350,33 +360,65 @@ public final class OnboardingScreen extends Screen {
 	}
 
 	private Component genderLabel() {
-		return Component.translatable("screen.soulmate.onboarding.gender", genders.get(genderIndex).displayName());
+		GenderProfile g = genders.get(genderIndex);
+		ProfileComponent dummy = new ProfileComponent(draftName, g.id(), voicePacks.get(voiceIndex).id(),
+				initialProfile.skinRef(), true);
+		return Component.translatable("screen.soulmate.onboarding.gender", CompanionUiFormatters.genderDisplay(dummy));
 	}
 
 	private Component voiceLabel() {
-		return Component.translatable("screen.soulmate.onboarding.voice", voicePacks.get(voiceIndex).displayName());
+		return Component.translatable("screen.soulmate.onboarding.voice",
+				CompanionUiFormatters.voicePackDisplay(voicePacks.get(voiceIndex).id()));
 	}
 
 	private Component skinSourceLabel() {
-		return Component.translatable("screen.soulmate.onboarding.skin_source", skinSources.get(skinSourceIndex).displayName());
+		return Component.translatable("screen.soulmate.onboarding.skin_source",
+				CompanionUiFormatters.skinSourceDisplay(skinSources.get(skinSourceIndex).id()));
 	}
 
 	private Component skinModelLabel() {
-		return Component.translatable("screen.soulmate.onboarding.skin_model", skinModelType.key());
+		return Component.translatable("screen.soulmate.onboarding.skin_model",
+				CompanionUiFormatters.skinModelDisplay(skinModelType));
 	}
 
 	private Component presetLabel() {
 		return Component.translatable("screen.soulmate.onboarding.skin_preset", AsyncSkinManager.PRESET_NAMES.get(presetIndex));
 	}
 
+	private SkinRef currentDraftSkinRef() {
+		SkinSource source = skinSources.get(skinSourceIndex);
+		String val = ProfileComponent.SKIN_SOURCE_PRESET.equals(source.id())
+				? AsyncSkinManager.PRESET_NAMES.get(presetIndex)
+				: draftSkinInput.trim();
+		return new SkinRef(source.id(), val, skinModelType);
+	}
+
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		int topY = Math.max(16, (this.height - 210) / 2 - 20);
-		graphics.centeredText(this.font, this.title, this.width / 2, topY, 0xFFFFFFFF);
-		if (!statusMessage.isEmpty()) {
-			graphics.centeredText(this.font, statusMessage, this.width / 2, topY + 178, statusColor);
+		float t = SoulMateTheme.easeOutCubic((System.nanoTime() - openStartNanos) / (float) 170_000_000L);
+		int dy = Math.round((1.0f - t) * 8.0f);
+
+		graphics.fill(0, 0, this.width, this.height, SoulMateTheme.withAlpha(SoulMateTheme.BG_BACKDROP, t));
+		graphics.pose().pushMatrix();
+		if (dy != 0) {
+			graphics.pose().translate(0.0f, dy);
 		}
+		SoulMateTheme.drawFramedPanel(graphics, panelX, panelY, panelW, panelH,
+				SoulMateTheme.withAlpha(SoulMateTheme.PANEL_BG, t), SoulMateTheme.GOLD_DARK, true);
+		graphics.centeredText(this.font, this.title, panelX + panelW / 2, panelY + 10, SoulMateTheme.GOLD_BRIGHT);
+
+		// Left live draft skin preview pedestal
+		SoulMateTheme.drawPedestalBackdrop(graphics, previewX, previewY, previewW, previewH);
+		CompanionClientResolver.draw2DSkinDoll(
+				graphics, currentDraftSkinRef(), previewX + previewW / 2, previewY + previewH - 22, 3);
+		String previewName = draftName.isBlank() ? "..." : this.font.plainSubstrByWidth(draftName, previewW - 10);
+		graphics.centeredText(this.font, previewName, previewX + previewW / 2, previewY + previewH - 14, SoulMateTheme.GOLD_BRIGHT);
+
+		if (!statusMessage.isEmpty()) {
+			graphics.centeredText(this.font, statusMessage, panelX + panelW / 2, panelY + panelH - 12, statusColor);
+		}
+		super.extractRenderState(graphics, mouseX, mouseY - dy, partialTick);
+		graphics.pose().popMatrix();
 	}
 
 	@Override

@@ -300,3 +300,97 @@ registries.registerMovementRule(new MovementRule() {
        @Override public void tick(CompanionView view, long gameTime) { /* обновление состояния */ }
    });
    ```
+
+---
+
+## 6. Как добавить новый навык через датапак или `SkillEffectType` (Этап 7)
+
+### Вариант А: Чистый датапак (0 строк Java)
+Положи JSON-файл в `data/<namespace>/soulmate/skills/<skill_id>.json` — он автоматически подхватится на старте мира и при `/reload`, и появится во вкладке **«Навыки»** (`SkillsUiTab`):
+```json
+{
+  "branch": "soulmate:gathering",
+  "tier": 2,
+  "cost": 1,
+  "icon": "minecraft:golden_pickaxe",
+  "prerequisites": ["soulmate:swift_hands"],
+  "effects": [
+    { "type": "soulmate:break_speed", "amount": 0.25 },
+    { "type": "soulmate:bonus_drop_chance", "amount": 0.10 }
+  ]
+}
+```
+Встроенные типы эффектов: `soulmate:break_speed`, `soulmate:move_speed`, `soulmate:scan_radius`, `soulmate:safe_drop_height`, `soulmate:bonus_drop_chance`, `soulmate:combat_damage`.
+Для локализации добавь ключи `skill.<namespace>.<skill_id>.name` и `skill.<namespace>.<skill_id>.desc` в ресурспак/мод.
+
+### Вариант Б: Собственный `SkillEffectType` из аддона
+Зарегистрируй новый тип эффекта в `SoulMateAddon#register(SoulMateRegistries)` — без правок `SkillComponent` или UI:
+```java
+registries.registerSkillEffectType(new SkillEffectType() {
+    @Override public Identifier id() { return Identifier.fromNamespaceAndPath("myaddon", "acrobat_drop"); }
+    @Override public void apply(double amount, SkillModifierAccumulator acc) {
+        acc.addExtraSafeDropHeight((int) Math.round(amount));
+    }
+});
+```
+Чтобы заблокировать приказ до открытия навыка, передай его `Identifier` в поле `requiredSkills` при создании `CompanionTaskDefinition`.
+
+---
+
+## 11. Добавление собственного ИИ-провайдера диалогов (Этап 8)
+
+Реализуй `com.soulmate.api.dialogue.DialogueProvider` и зарегистрируй его в `SoulMateAddon#register`:
+
+```java
+registries.registerDialogueProvider(new DialogueProvider() {
+    @Override public Identifier id() { return Identifier.fromNamespaceAndPath("myaddon", "custom_llm"); }
+    @Override public int priority() { return 15; } // между LocalLlmProvider (10) и OpenAiCompatProvider (20)
+    @Override public String modeKey() { return "custom"; }
+    @Override public boolean isAvailable() { return true; }
+
+    @Override
+    public DialogueResponse respond(DialogueContext ctx) {
+        // ctx полностью неизменяемый и вызывается на daemon-потоке (без доступа к live Entity/Level)
+        return new DialogueResponse("Привет, " + ctx.ownerName() + "!", ActionIntent.NONE, id().toString());
+    }
+});
+```
+
+- Все приказы (`CompanionTaskRegistry`) и просьбы (`RequestHandlerRegistry`) автоматически попадают в `ctx.availableTools()` с учётом открытых навыков (`ctx.unlockedSkills()`).
+- Для безопасного разбора текстового/JSON ответа модели и исполнения команд через BT используй `IntentBridge.parseResponse(...)`.
+- API-ключи для `OpenAiCompatProvider` задаются **только** через переменную окружения `SOULMATE_API_KEY` или git-ignored файл `config/soulmate.secret` (`{"apiKey":"..."}`).
+
+---
+
+## 12. Добавление или переопределение клипов анимаций (Этап 9)
+
+- **Через ресурс-пак (без кода):** положи JSON-файл в `assets/<namespace>/soulmate/animations/<clip_name>.json` (например, `assets/soulmate/soulmate/animations/gesture_wave.json` переопределит встроенный жест `WAVE`):
+```json
+{
+  "duration": 1.2,
+  "looping": true,
+  "bones": {
+    "right_arm": [
+      { "time": 0.0, "rot": [-2.35, 0.0, 0.15], "easing": "ease_in_out" },
+      { "time": 0.6, "rot": [-2.55, 0.0, 0.55], "easing": "ease_out" }
+    ]
+  }
+}
+```
+- **Через клиентский код:** зарегистрируй `AnimationClip` в `CompanionAnimationClipRegistry.register(clip)` или через клиентский entrypoint `"soulmate_client_addon"`. Доступные кости: `head`, `body`, `right_arm`, `left_arm`, `right_leg`, `left_leg`; функции сглаживания: `linear`, `ease_in_out`, `ease_out`.
+
+---
+
+## 13. Addon API v1.0, клиентский entrypoint и `SoulMateEvents` v2 (Этап 10)
+
+- **Проверка версии и чтение реестров:** `SoulMateApi.version()` (`1.0.0`) и read-only `SoulMateApi.registries()` (`tasks()`, `requests()`, `skills()`, `dialogueProviders()` и др.).
+- **Клиентский entrypoint (`fabric.mod.json`):**
+```json
+"entrypoints": {
+  "soulmate_addon": ["com.example.MyCommonAddon"],
+  "soulmate_client_addon": ["com.example.MyClientAddon"]
+}
+```
+  В `SoulMateClientAddon#registerClient(SoulMateClientRegistries)` доступны `registerUiTab`, `registerHudWidget`, `registerRadialAction`, `registerVisualLayer`, `registerAnimationClip`.
+- **Cancellable pre-хуки (`SoulMateEvents` v2):** `onBeforeTaskStart`, `onBeforeRequestEvaluate`, `onBeforeDialogueTurn` (возврат `false` отменяет действие; все слушатели изолированы в `try/catch`).
+- **CI-проверка изоляции API:** `.\gradlew.bat checkApiIsolation` гарантирует 0 импортов внутренних пакетов из `com.soulmate.api.**`.
