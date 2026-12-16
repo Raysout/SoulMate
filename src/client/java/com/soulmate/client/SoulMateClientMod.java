@@ -6,6 +6,7 @@ import com.soulmate.client.anim.CompanionAnimationClipLoader;
 import com.soulmate.client.api.SoulMateClientAddon;
 import com.soulmate.client.api.SoulMateClientRegistries;
 import com.soulmate.client.audio.CustomVoiceAudioPlayer;
+import com.soulmate.client.interaction.TactileInteractionClientController;
 import com.soulmate.core.anim.AnimationClip;
 import com.soulmate.core.anim.CompanionAnimState;
 import com.soulmate.core.anim.CompanionAnimationClipRegistry;
@@ -17,6 +18,7 @@ import com.soulmate.client.render.layers.BuiltinFemaleChestLayer;
 import com.soulmate.client.render.layers.FemaleGenderCompatLayer;
 import com.soulmate.client.screen.CompanionEquipmentScreen;
 import com.soulmate.client.screen.CompanionRadialOrdersScreen;
+import com.soulmate.client.screen.CompanionSkillTreeScreen;
 import com.soulmate.client.skin.AsyncSkinManager;
 import com.soulmate.client.ui.CompanionHudOverlay;
 import com.soulmate.client.ui.CompanionHudWidgetRegistry;
@@ -52,6 +54,7 @@ public final class SoulMateClientMod implements ClientModInitializer {
 	private static KeyMapping openMenuKey;
 	private static KeyMapping radialOrdersKey;
 	private static KeyMapping toggleHudKey;
+	private static KeyMapping skillTreeKey;
 
 	public static KeyMapping radialOrdersKey() {
 		return radialOrdersKey;
@@ -76,12 +79,15 @@ public final class SoulMateClientMod implements ClientModInitializer {
 				"key.soulmate.radial_orders", InputConstants.KEY_G, KEY_CATEGORY));
 		toggleHudKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
 				"key.soulmate.toggle_hud", InputConstants.KEY_H, KEY_CATEGORY));
+		skillTreeKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+				"key.soulmate.skill_tree", InputConstants.KEY_J, KEY_CATEGORY));
 
 		HudElementRegistry.addLast(SoulMateMod.id("companion_hud"),
 				(graphics, tickCounter) -> CompanionHudOverlay.render(graphics));
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			CustomVoiceAudioPlayer.onClientTick(client);
+			TactileInteractionClientController.tick(client);
 			handleClientKeybinds(client);
 		});
 
@@ -126,6 +132,14 @@ public final class SoulMateClientMod implements ClientModInitializer {
 				CompanionUiSnapshot snap = SoulMateClientNetworking.latestSnapshot();
 				if (snap != null) {
 					client.gui.setScreen(new CompanionRadialOrdersScreen(snap));
+				}
+			}
+		}
+		while (skillTreeKey.consumeClick()) {
+			if (client.gui.screen() == null) {
+				CompanionUiSnapshot snap = SoulMateClientNetworking.latestSnapshot();
+				if (snap != null) {
+					client.gui.setScreen(new CompanionSkillTreeScreen(snap, null));
 				}
 			}
 		}

@@ -3,18 +3,24 @@ package com.soulmate.client.network;
 import com.soulmate.SoulMateMod;
 import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.client.audio.CustomVoiceAudioPlayer;
+import com.soulmate.client.interaction.TactileInteractionClientController;
+import com.soulmate.client.screen.CompanionAnimPreviewScreen;
 import com.soulmate.client.screen.CompanionMenuScreen;
 import com.soulmate.client.screen.OnboardingScreen;
 import com.soulmate.client.skin.AsyncSkinManager;
 import com.soulmate.client.ui.CompanionThoughtBubbleTracker;
 import com.soulmate.client.ui.LearningToastHudWidget;
+import com.soulmate.core.anim.CompanionAnimState;
 import com.soulmate.core.component.ProfileComponent;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.network.CompanionReactionS2CPayload;
 import com.soulmate.network.CompanionUiSnapshot;
 import com.soulmate.network.CompanionUiSyncS2CPayload;
+import com.soulmate.network.InteractionFeedbackS2CPayload;
 import com.soulmate.network.LearningMomentS2CPayload;
+import com.soulmate.network.OpenAnimPreviewS2CPayload;
 import com.soulmate.network.OpenOnboardingS2CPayload;
+import com.soulmate.network.PlayCompanionClipS2CPayload;
 import com.soulmate.network.PlayCompanionVoiceS2CPayload;
 import com.soulmate.network.ProfileSyncS2CPayload;
 import com.soulmate.network.SkinDataS2CPayload;
@@ -135,11 +141,35 @@ public final class SoulMateClientNetworking {
 					payload.deliveryMode()));
 		});
 
+		ClientPlayNetworking.registerGlobalReceiver(PlayCompanionClipS2CPayload.TYPE, (payload, context) -> {
+			if (payload.protocolVersion() != SoulMateNetworking.PROTOCOL_VERSION) {
+				return;
+			}
+			context.client().execute(() -> CompanionAnimState.getOrCreate(payload.companionEntityId())
+					.playSyncedClip(payload.clipId(), payload.durationSeconds(), payload.weight()));
+		});
+
+		ClientPlayNetworking.registerGlobalReceiver(OpenAnimPreviewS2CPayload.TYPE, (payload, context) -> {
+			if (payload.protocolVersion() != SoulMateNetworking.PROTOCOL_VERSION) {
+				return;
+			}
+			context.client().execute(() -> context.client().gui.setScreen(new CompanionAnimPreviewScreen()));
+		});
+
+		ClientPlayNetworking.registerGlobalReceiver(InteractionFeedbackS2CPayload.TYPE, (payload, context) -> {
+			if (payload.protocolVersion() != SoulMateNetworking.PROTOCOL_VERSION) {
+				return;
+			}
+			context.client().execute(() -> TactileInteractionClientController.showFeedback(
+					payload.feedbackKey(), payload.accentRgb()));
+		});
+
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			SYNCED_PROFILES.clear();
 			latestSnapshot = null;
 			LearningToastHudWidget.clear();
 			CompanionThoughtBubbleTracker.clearAll();
+			TactileInteractionClientController.clear();
 			AsyncSkinManager.clearSessionCache();
 			CustomVoiceAudioPlayer.stopAll();
 		});

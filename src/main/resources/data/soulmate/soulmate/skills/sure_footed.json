@@ -1,0 +1,11 @@
+{
+  "branch": "soulmate:survival",
+  "tier": 2,
+  "cost": 1,
+  "icon": "minecraft:feather",
+  "prerequisites": ["soulmate:nimble_stride"],
+  "effects": [
+    { "type": "soulmate:safe_drop_height", "amount": 2 },
+    { "type": "soulmate:scan_radius", "amount": 2 }
+  ]
+}

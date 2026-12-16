@@ -1,0 +1,185 @@
+{
+    "duration":  1,
+    "looping":  true,
+    "layer":  "UPPER_BODY",
+    "blendIn":  0.12,
+    "blendOut":  0.18,
+    "bones":  {
+                  "right_arm":  [
+                                    {
+                                        "time":  0,
+                                        "rot":  [
+                                                    -2.5,
+                                                    0,
+                                                    0.25
+                                                ],
+                                        "easing":  "ease_in_out",
+                                        "pos":  [
+                                                    0,
+                                                    0,
+                                                    0
+                                                ]
+                                    },
+                                    {
+                                        "time":  0.5,
+                                        "rot":  [
+                                                    -2.8,
+                                                    0,
+                                                    0.45
+                                                ],
+                                        "easing":  "ease_in_out",
+                                        "pos":  [
+                                                    0,
+                                                    -0.6,
+                                                    0
+                                                ]
+                                    },
+                                    {
+                                        "time":  1,
+                                        "rot":  [
+                                                    -2.5,
+                                                    0,
+                                                    0.25
+                                                ],
+                                        "easing":  "ease_in_out",
+                                        "pos":  [
+                                                    0,
+                                                    0,
+                                                    0
+                                                ]
+                                    }
+                                ],
+                  "left_arm":  [
+                                   {
+                                       "time":  0,
+                                       "rot":  [
+                                                   -2.5,
+                                                   0,
+                                                   -0.25
+                                               ],
+                                       "easing":  "ease_in_out",
+                                       "pos":  [
+                                                   0,
+                                                   0,
+                                                   0
+                                               ]
+                                   },
+                                   {
+                                       "time":  0.5,
+                                       "rot":  [
+                                                   -2.8,
+                                                   0,
+                                                   -0.45
+                                               ],
+                                       "easing":  "ease_in_out",
+                                       "pos":  [
+                                                   0,
+                                                   -0.6,
+                                                   0
+                                               ]
+                                   },
+                                   {
+                                       "time":  1,
+                                       "rot":  [
+                                                   -2.5,
+                                                   0,
+                                                   -0.25
+                                               ],
+                                       "easing":  "ease_in_out",
+                                       "pos":  [
+                                                   0,
+                                                   0,
+                                                   0
+                                               ]
+                                   }
+                               ],
+                  "head":  [
+                               {
+                                   "time":  0,
+                                   "rot":  [
+                                               0,
+                                               0,
+                                               0
+                                           ],
+                                   "easing":  "ease_in_out",
+                                   "pos":  [
+                                               0,
+                                               0,
+                                               0
+                                           ]
+                               },
+                               {
+                                   "time":  0.5,
+                                   "rot":  [
+                                               -0.04,
+                                               0,
+                                               0
+                                           ],
+                                   "easing":  "ease_in_out",
+                                   "pos":  [
+                                               0,
+                                               -0.6,
+                                               0
+                                           ]
+                               },
+                               {
+                                   "time":  1,
+                                   "rot":  [
+                                               0,
+                                               0,
+                                               0
+                                           ],
+                                   "easing":  "ease_in_out",
+                                   "pos":  [
+                                               0,
+                                               0,
+                                               0
+                                           ]
+                               }
+                           ],
+                  "body":  [
+                               {
+                                   "time":  0,
+                                   "rot":  [
+                                               0,
+                                               0,
+                                               0
+                                           ],
+                                   "easing":  "ease_in_out",
+                                   "pos":  [
+                                               0,
+                                               0,
+                                               0
+                                           ]
+                               },
+                               {
+                                   "time":  0.5,
+                                   "rot":  [
+                                               -0.04,
+                                               0,
+                                               0
+                                           ],
+                                   "easing":  "ease_in_out",
+                                   "pos":  [
+                                               0,
+                                               -0.6,
+                                               0
+                                           ]
+                               },
+                               {
+                                   "time":  1,
+                                   "rot":  [
+                                               0,
+                                               0,
+                                               0
+                                           ],
+                                   "easing":  "ease_in_out",
+                                   "pos":  [
+                                               0,
+                                               0,
+                                               0
+                                           ]
+                               }
+                           ]
+              }
+}

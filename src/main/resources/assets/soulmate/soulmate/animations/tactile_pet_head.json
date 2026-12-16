@@ -1,0 +1,38 @@
+{
+    "duration":  1.2,
+    "looping":  true,
+    "layer":  "HEAD_ONLY",
+    "blendIn":  0.12,
+    "blendOut":  0.2,
+    "bones":  {
+                  "head":  [
+                               {
+                                   "time":  0,
+                                   "rot":  [
+                                               0.14,
+                                               0,
+                                               0.1
+                                           ],
+                                   "easing":  "ease_in_out"
+                               },
+                               {
+                                   "time":  0.6,
+                                   "rot":  [
+                                               0.22,
+                                               0,
+                                               -0.1
+                                           ],
+                                   "easing":  "ease_in_out"
+                               },
+                               {
+                                   "time":  1.2,
+                                   "rot":  [
+                                               0.14,
+                                               0,
+                                               0.1
+                                           ],
+                                   "easing":  "ease_in_out"
+                               }
+                           ]
+              }
+}

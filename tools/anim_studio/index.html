@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>SoulMate Animation Studio (Clean-Room v2)</title>
+  <style>
+    :root { --bg:#12171e; --card:#1b222c; --border:#354050; --gold:#e6b84c; --cyan:#55c2d6; --text:#eef2f7; --muted:#8c98a8; --red:#e05a5a; --green:#57c97e; }
+    * { box-sizing:border-box; font-family: "Segoe UI", system-ui, sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--text); display:grid; grid-template-columns: 1fr 380px; height:100vh; overflow:hidden; }
+    #viewport-wrap { display:flex; flex-direction:column; padding:12px; gap:10px; }
+    header { display:flex; align-items:center; justify-content:space-between; background:var(--card); border:1px solid var(--border); padding:8px 14px; border-radius:6px; }
+    header h1 { margin:0; font-size:15px; color:var(--gold); letter-spacing:0.5px; }
+    .pill-row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+    canvas { flex:1; background:radial-gradient(circle at 50% 45%, #232c3a, #10151c); border:1px solid var(--border); border-radius:6px; cursor:grab; }
+    #timeline { background:var(--card); border:1px solid var(--border); border-radius:6px; padding:10px 14px; display:flex; flex-direction:column; gap:8px; }
+    #sidebar { background:var(--card); border-left:1px solid var(--border); padding:12px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; }
+    .card { background:#141a22; border:1px solid var(--border); border-radius:6px; padding:10px; display:flex; flex-direction:column; gap:7px; }
+    .card h2 { margin:0; font-size:12px; text-transform:uppercase; color:var(--gold); letter-spacing:0.6px; }
+    label { font-size:12px; color:var(--muted); display:flex; justify-content:space-between; align-items:center; gap:8px; }
+    input[type="range"] { flex:1; accent-color:var(--gold); }
+    select, input[type="number"], textarea { background:#0e1319; color:var(--text); border:1px solid var(--border); border-radius:4px; padding:4px 6px; font-size:12px; }
+    textarea { width:100%; height:110px; font-family:Consolas, monospace; font-size:11px; resize:vertical; }
+    button { background:#242e3c; color:var(--text); border:1px solid var(--border); border-radius:4px; padding:5px 9px; font-size:12px; cursor:pointer; }
+    button:hover { border-color:var(--gold); }
+    button.gold { background:#3a2f15; border-color:var(--gold); color:var(--gold); font-weight:600; }
+    button.active { background:#1e3642; border-color:var(--cyan); color:var(--cyan); }
+    #validation-box { font-size:11px; padding:6px 8px; border-radius:4px; border:1px solid var(--green); color:var(--green); background:#112319; }
+    #validation-box.warn { border-color:var(--red); color:var(--red); background:#281515; }
+  </style>
+</head>
+<body>
+  <div id="viewport-wrap">
+    <header>
+      <h1>✦ SoulMate Animation Studio v2</h1>
+      <div class="pill-row">
+        <button id="btn-slim">Model: Wide</button>
+        <button id="btn-armor">Armor: OFF</button>
+        <button id="btn-female">Female Chest: OFF</button>
+        <button id="btn-lock-y" class="gold">lockUpperBodyY</button>
+      </div>
+    </header>
+    <canvas id="rig-canvas" width="800" height="520"></canvas>
+    <div id="timeline">
+      <div class="pill-row">
+        <button id="btn-play" class="gold">▶ Play</button>
+        <button id="btn-add-kf">+ Keyframe</button>
+        <button id="btn-del-kf">− Keyframe</button>
+        <label style="flex:1">Time: <input id="time-slider" type="range" min="0" max="1.2" step="0.01" value="0" /> <span id="time-val">0.00s</span></label>
+      </div>
+    </div>
+  </div>
+  <div id="sidebar">
+    <div class="card">
+      <h2>Clip Metadata</h2>
+      <label>Layer
+        <select id="clip-layer">
+          <option value="UPPER_BODY">UPPER_BODY</option>
+          <option value="FULL_BODY">FULL_BODY</option>
+          <option value="HEAD_ONLY">HEAD_ONLY</option>
+          <option value="ADDITIVE_EMOTION">ADDITIVE_EMOTION</option>
+        </select>
+      </label>
+      <label>Duration (s) <input id="clip-dur" type="number" step="0.1" min="0.1" max="10" value="1.2" /></label>
+      <label>Blend In / Out (s)
+        <span><input id="clip-bi" type="number" step="0.05" min="0" max="2" value="0.15" style="width:55px" />
+        <input id="clip-bo" type="number" step="0.05" min="0" max="2" value="0.20" style="width:55px" /></span>
+      </label>
+      <label>Looping <input id="clip-loop" type="checkbox" checked /></label>
+    </div>
+
+    <div class="card">
+      <h2>Bone Transform</h2>
+      <label>Bone
+        <select id="bone-select">
+          <option value="head">head</option>
+          <option value="body">body</option>
+          <option value="right_arm" selected>right_arm</option>
+          <option value="left_arm">left_arm</option>
+          <option value="right_leg">right_leg</option>
+          <option value="left_leg">left_leg</option>
+        </select>
+      </label>
+      <label>Rot X <input id="rx" type="range" min="-3.14" max="3.14" step="0.02" value="0" /><span id="rx-v">0.00</span></label>
+      <label>Rot Y <input id="ry" type="range" min="-1.5" max="1.5" step="0.02" value="0" /><span id="ry-v">0.00</span></label>
+      <label>Rot Z <input id="rz" type="range" min="-2.0" max="2.0" step="0.02" value="0" /><span id="rz-v">0.00</span></label>
+      <label>Pos Y <input id="py" type="range" min="-3.0" max="3.0" step="0.05" value="0" /><span id="py-v">0.00</span></label>
+    </div>
+
+    <div class="card">
+      <h2>PoseBuffer Validator</h2>
+      <div id="validation-box">✓ All bones within PoseBuffer.clampSafeBounds()</div>
+    </div>
+
+    <div class="card">
+      <h2>JSON Import / Export</h2>
+      <textarea id="json-io"></textarea>
+      <div class="pill-row">
+        <button id="btn-export" class="gold">Export JSON</button>
+        <button id="btn-import">Import JSON</button>
+        <button id="btn-download">Download .json</button>
+      </div>
+    </div>
+  </div>
+  <script src="validator.js"></script>
+  <script src="rig3d.js"></script>
+  <script src="studio.js"></script>
+</body>
+</html>

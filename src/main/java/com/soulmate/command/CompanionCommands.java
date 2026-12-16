@@ -76,6 +76,12 @@ public final class CompanionCommands {
 				.then(Commands.literal("config")
 						.requires(CompanionCommands::hasAdminOrSingleplayerAccess)
 						.then(Commands.literal("reload").executes(CompanionCommands::runConfigReload)))
+				.then(Commands.literal("anim")
+						.requires(CompanionCommands::hasAdminOrSingleplayerAccess)
+						.then(Commands.literal("preview").executes(CompanionCommands::runAnimPreview))
+						.then(Commands.literal("play")
+								.then(Commands.argument("clipId", IdentifierArgument.id())
+										.executes(ctx -> runAnimPlay(ctx, IdentifierArgument.getId(ctx, "clipId"))))))
 				.then(Commands.literal("ai").executes(CompanionCommands::runAiStatus))
 				.then(Commands.literal("say")
 						.then(Commands.argument("message", StringArgumentType.greedyString())
@@ -536,6 +542,32 @@ public final class CompanionCommands {
 		}
 		String out = sb.toString();
 		ctx.getSource().sendSuccess(() -> Component.literal(out), false);
+		return 1;
+	}
+
+	private static int runAnimPreview(CommandContext<CommandSourceStack> ctx) {
+		ServerPlayer player = ctx.getSource().getPlayer();
+		if (player == null) {
+			ctx.getSource().sendFailure(Component.translatable("command.soulmate.player_only"));
+			return 0;
+		}
+		SoulMateNetworking.sendOpenAnimPreview(player);
+		return 1;
+	}
+
+	private static int runAnimPlay(CommandContext<CommandSourceStack> ctx, Identifier clipId) {
+		ServerPlayer player = ctx.getSource().getPlayer();
+		if (player == null) {
+			ctx.getSource().sendFailure(Component.translatable("command.soulmate.player_only"));
+			return 0;
+		}
+		CompanionEntity companion = WorldCompanionManager.get(ctx.getSource().getServer()).resolveExistingCompanion(player);
+		if (companion == null) {
+			ctx.getSource().sendFailure(Component.translatable("message.soulmate.command.no_companion"));
+			return 0;
+		}
+		SoulMateNetworking.broadcastPlayClip(companion, clipId, 2.2f, 1.0f);
+		ctx.getSource().sendSuccess(() -> Component.translatable("command.soulmate.anim_playing", clipId.toString()), false);
 		return 1;
 	}
 }

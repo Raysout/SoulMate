@@ -1,0 +1,11 @@
+{
+  "branch": "soulmate:survival",
+  "tier": 3,
+  "cost": 1,
+  "icon": "minecraft:cooked_beef",
+  "prerequisites": ["soulmate:sure_footed"],
+  "effects": [
+    { "type": "soulmate:move_speed", "amount": 0.15 },
+    { "type": "soulmate:bonus_drop_chance", "amount": 0.20 }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "branch": "soulmate:gathering",
+  "tier": 2,
+  "cost": 1,
+  "icon": "minecraft:iron_pickaxe",
+  "prerequisites": ["soulmate:swift_hands"],
+  "effects": [
+    { "type": "soulmate:scan_radius", "amount": 4 }
+  ]
+}

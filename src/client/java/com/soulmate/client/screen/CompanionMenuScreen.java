@@ -159,15 +159,22 @@ public final class CompanionMenuScreen extends Screen implements CompanionUiCont
 			stanceWidths[i] = Math.max(44, this.font.width(label) + 12);
 			totalStanceW += stanceWidths[i] + 3;
 		}
-		stanceStartX = closeX - totalStanceW - 24;
+		stanceStartX = closeX - totalStanceW - 45;
 		addRenderableWidget(new SoulMateButton(
-				stanceStartX, headerBtnY, 18, 18, Component.literal("⚙"), SoulMateButton.Style.SECONDARY,
+				stanceStartX, headerBtnY, 18, 18, Component.literal("✦"), SoulMateButton.Style.PRIMARY_GOLD,
+				btn -> {
+					if (this.minecraft != null) {
+						this.minecraft.gui.setScreen(new CompanionSkillTreeScreen(snapshot, this));
+					}
+				}));
+		addRenderableWidget(new SoulMateButton(
+				stanceStartX + 21, headerBtnY, 18, 18, Component.literal("⚙"), SoulMateButton.Style.SECONDARY,
 				btn -> {
 					if (this.minecraft != null) {
 						this.minecraft.gui.setScreen(new CompanionConfigScreen(this));
 					}
 				}));
-		int curX = stanceStartX + 21;
+		int curX = stanceStartX + 42;
 		for (int i = 0; i < stances.length; i++) {
 			CompanionStance st = stances[i];
 			Component label = Component.translatable(st.translationKey());

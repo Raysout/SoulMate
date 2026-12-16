@@ -12,7 +12,9 @@ import com.soulmate.core.component.ItemPolicy;
 import com.soulmate.core.dialogue.AiProviderAutoDetector;
 import com.soulmate.core.dialogue.AiSecretResolver;
 import com.soulmate.core.dialogue.DialogueService;
+import com.soulmate.core.dialogue.nlu.LocalizedTargetResolver;
 import com.soulmate.core.entity.CompanionEntity;
+import com.soulmate.core.interaction.InteractionDirector;
 import com.soulmate.core.menu.CompanionEquipmentMenu;
 import com.soulmate.core.skin.ServerSkinStorage;
 import com.soulmate.core.state.WorldCompanionManager;
@@ -34,9 +36,23 @@ import java.util.Set;
 import java.util.UUID;
 
 public final class SoulMateNetworking {
-	public static final int PROTOCOL_VERSION = 13;
+	public static final int PROTOCOL_VERSION = 16;
 
 	private SoulMateNetworking() {
+	}
+
+	private static java.util.Map<String, String> resolveLocalizedParams(java.util.Map<String, String> raw) {
+		if (raw == null || raw.isEmpty()) {
+			return raw;
+		}
+		java.util.Map<String, String> out = new java.util.LinkedHashMap<>(raw);
+		if (out.containsKey("target")) {
+			out.put("target", LocalizedTargetResolver.resolveOrderParamOrKeep(out.get("target")));
+		}
+		if (out.containsKey("item")) {
+			out.put("item", LocalizedTargetResolver.resolveOrderParamOrKeep(out.get("item")));
+		}
+		return out;
 	}
 
 	private static boolean checkProtocolVersion(int received, ServerPlayer player) {
@@ -61,6 +77,9 @@ public final class SoulMateNetworking {
 		PayloadTypeRegistry.clientboundPlay().register(CompanionUiSyncS2CPayload.TYPE, CompanionUiSyncS2CPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(LearningMomentS2CPayload.TYPE, LearningMomentS2CPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(CompanionReactionS2CPayload.TYPE, CompanionReactionS2CPayload.STREAM_CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(PlayCompanionClipS2CPayload.TYPE, PlayCompanionClipS2CPayload.STREAM_CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(OpenAnimPreviewS2CPayload.TYPE, OpenAnimPreviewS2CPayload.STREAM_CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(InteractionFeedbackS2CPayload.TYPE, InteractionFeedbackS2CPayload.STREAM_CODEC);
 
 		// C2S payloads
 		PayloadTypeRegistry.serverboundPlay().register(SaveProfileC2SPayload.TYPE, SaveProfileC2SPayload.STREAM_CODEC);
@@ -82,6 +101,9 @@ public final class SoulMateNetworking {
 		PayloadTypeRegistry.serverboundPlay().register(ManageHomeC2SPayload.TYPE, ManageHomeC2SPayload.STREAM_CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(SaveApiKeyC2SPayload.TYPE, SaveApiKeyC2SPayload.STREAM_CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ToggleReactionQuietC2SPayload.TYPE, ToggleReactionQuietC2SPayload.STREAM_CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(SetAiModeC2SPayload.TYPE, SetAiModeC2SPayload.STREAM_CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(CompanionTactileC2SPayload.TYPE, CompanionTactileC2SPayload.STREAM_CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(TriggerInteractionC2SPayload.TYPE, TriggerInteractionC2SPayload.STREAM_CODEC);
 
 		ServerPlayNetworking.registerGlobalReceiver(SaveProfileC2SPayload.TYPE, (payload, context) -> {
 			ServerPlayer player = context.player();
@@ -186,7 +208,7 @@ public final class SoulMateNetworking {
 				CompanionEntity companion = WorldCompanionManager.get(context.server())
 						.resolveExistingCompanion(player);
 				if (companion != null) {
-					companion.issueOrder(player, payload.taskId(), payload.params());
+					companion.issueOrder(player, payload.taskId(), resolveLocalizedParams(payload.params()));
 				}
 			});
 		});
@@ -215,7 +237,7 @@ public final class SoulMateNetworking {
 				CompanionEntity companion = WorldCompanionManager.get(context.server())
 						.resolveExistingCompanion(player);
 				if (companion != null) {
-					companion.submitRequest(player, payload.requestId(), payload.params());
+					companion.submitRequest(player, payload.requestId(), resolveLocalizedParams(payload.params()));
 				}
 			});
 		});
@@ -483,6 +505,58 @@ public final class SoulMateNetworking {
 			});
 		});
 
+		ServerPlayNetworking.registerGlobalReceiver(SetAiModeC2SPayload.TYPE, (payload, context) -> {
+			ServerPlayer player = context.player();
+			if (!checkProtocolVersion(payload.protocolVersion(), player)
+					|| !PacketRateLimiter.allow(player.getUUID(), PacketRateLimiter.Category.GENERAL)) {
+				return;
+			}
+			String requested = payload.aiMode();
+			context.server().execute(() -> {
+				var srv = context.server();
+				boolean allowed = !srv.isDedicatedServer()
+						|| player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
+				if (!allowed) {
+					return;
+				}
+				SoulMateConfig updated = SoulMateConfig.current().withAiMode(requested);
+				SoulMateConfig.applyJsonAndSave(SoulMateMod.configFilePath(), updated.toJsonString());
+				player.sendSystemMessage(Component.translatable("message.soulmate.ai_mode_switched", updated.aiMode()));
+				CompanionEntity companion = WorldCompanionManager.get(srv).resolveExistingCompanion(player);
+				if (companion != null) {
+					sendUiSync(player, companion, false);
+				}
+			});
+		});
+
+		ServerPlayNetworking.registerGlobalReceiver(CompanionTactileC2SPayload.TYPE, (payload, context) -> {
+			ServerPlayer player = context.player();
+			if (!checkProtocolVersion(payload.protocolVersion(), player)
+					|| !PacketRateLimiter.allow(player.getUUID(), PacketRateLimiter.Category.GENERAL)) {
+				return;
+			}
+			context.server().execute(() -> {
+				CompanionEntity companion = WorldCompanionManager.get(context.server()).resolveExistingCompanion(player);
+				if (companion != null && companion.getId() == payload.companionEntityId()) {
+					InteractionDirector.handleTactile(player, companion, payload.interactionId(), payload.progress());
+				}
+			});
+		});
+
+		ServerPlayNetworking.registerGlobalReceiver(TriggerInteractionC2SPayload.TYPE, (payload, context) -> {
+			ServerPlayer player = context.player();
+			if (!checkProtocolVersion(payload.protocolVersion(), player)
+					|| !PacketRateLimiter.allow(player.getUUID(), PacketRateLimiter.Category.GENERAL)) {
+				return;
+			}
+			context.server().execute(() -> {
+				CompanionEntity companion = WorldCompanionManager.get(context.server()).resolveExistingCompanion(player);
+				if (companion != null) {
+					InteractionDirector.startCutscene(player, companion, payload.interactionId());
+				}
+			});
+		});
+
 		EntityTrackingEvents.START_TRACKING.register((entity, player) -> {
 			if (entity instanceof CompanionEntity companion) {
 				sendProfileSync(player, companion);
@@ -536,6 +610,33 @@ public final class SoulMateNetworking {
 			if (ServerPlayNetworking.canSend(player, ProfileSyncS2CPayload.TYPE)) {
 				ServerPlayNetworking.send(player, payload);
 			}
+		}
+	}
+
+	public static void broadcastPlayClip(CompanionEntity companion, net.minecraft.resources.Identifier clipId, float durationSec, float weight) {
+		if (companion == null || clipId == null || !(companion.level() instanceof ServerLevel level)) {
+			return;
+		}
+		PlayCompanionClipS2CPayload payload = new PlayCompanionClipS2CPayload(
+				PROTOCOL_VERSION, companion.getId(), clipId, durationSec, weight);
+		Set<ServerPlayer> recipients = new HashSet<>(PlayerLookup.tracking(companion));
+		UUID ownerUuid = companion.ownerUuid();
+		if (ownerUuid != null) {
+			ServerPlayer owner = level.getServer().getPlayerList().getPlayer(ownerUuid);
+			if (owner != null && owner.level() == level) {
+				recipients.add(owner);
+			}
+		}
+		for (ServerPlayer player : recipients) {
+			if (ServerPlayNetworking.canSend(player, PlayCompanionClipS2CPayload.TYPE)) {
+				ServerPlayNetworking.send(player, payload);
+			}
+		}
+	}
+
+	public static void sendOpenAnimPreview(ServerPlayer player) {
+		if (player != null && ServerPlayNetworking.canSend(player, OpenAnimPreviewS2CPayload.TYPE)) {
+			ServerPlayNetworking.send(player, new OpenAnimPreviewS2CPayload(PROTOCOL_VERSION));
 		}
 	}
 }

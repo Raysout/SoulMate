@@ -1,0 +1,8 @@
+{
+  "icon": "minecraft:iron_hoe",
+  "maxLevel": 5,
+  "baseXp": 40,
+  "xpGrowth": 1.5,
+  "order": 30,
+  "sampleActions": ["harvest_crop", "plant_seed"]
+}

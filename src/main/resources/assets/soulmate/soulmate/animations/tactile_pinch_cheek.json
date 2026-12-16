@@ -1,0 +1,47 @@
+{
+    "duration":  1,
+    "looping":  false,
+    "layer":  "HEAD_ONLY",
+    "blendIn":  0.1,
+    "blendOut":  0.2,
+    "bones":  {
+                  "head":  [
+                               {
+                                   "time":  0,
+                                   "rot":  [
+                                               0,
+                                               0,
+                                               0
+                                           ],
+                                   "easing":  "ease_in_out"
+                               },
+                               {
+                                   "time":  0.3,
+                                   "rot":  [
+                                               0.05,
+                                               -0.25,
+                                               0.18
+                                           ],
+                                   "easing":  "ease_in_out"
+                               },
+                               {
+                                   "time":  0.7,
+                                   "rot":  [
+                                               0.05,
+                                               -0.2,
+                                               0.15
+                                           ],
+                                   "easing":  "ease_in_out"
+                               },
+                               {
+                                   "time":  1,
+                                   "rot":  [
+                                               0,
+                                               0,
+                                               0
+                                           ],
+                                   "easing":  "ease_in_out"
+                               }
+                           ]
+              }
+}

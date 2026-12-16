@@ -1,0 +1,8 @@
+{
+  "icon": "minecraft:bow",
+  "maxLevel": 5,
+  "baseXp": 45,
+  "xpGrowth": 1.5,
+  "order": 50,
+  "sampleActions": ["hunt_mob", "fish"]
+}

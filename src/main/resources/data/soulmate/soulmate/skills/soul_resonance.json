@@ -1,0 +1,12 @@
+{
+  "branch": "soulmate:companionship",
+  "tier": 3,
+  "cost": 1,
+  "icon": "minecraft:golden_apple",
+  "prerequisites": ["soulmate:quick_responder"],
+  "effects": [
+    { "type": "soulmate:combat_damage", "amount": 0.25 },
+    { "type": "soulmate:break_speed", "amount": 0.10 },
+    { "type": "soulmate:move_speed", "amount": 0.10 }
+  ]
+}

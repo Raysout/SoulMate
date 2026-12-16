@@ -11,6 +11,7 @@ import com.soulmate.core.dialogue.AiSecretResolver;
 import com.soulmate.core.dialogue.DialogueService;
 import com.soulmate.core.entity.CompanionEntity;
 import com.soulmate.core.entity.SoulMateEntities;
+import com.soulmate.core.interaction.InteractionDirector;
 import com.soulmate.core.menu.SoulMateMenus;
 import com.soulmate.core.pathing.GlobalPathingBudget;
 import com.soulmate.core.progression.LifeBranchDatapackLoader;
@@ -34,6 +35,7 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -106,6 +108,20 @@ public final class SoulMateMod implements ModInitializer {
 			PacketRateLimiter.clearAll();
 			GlobalPathingBudget.reset();
 			DeathLootProtectionTracker.clearAll();
+			InteractionDirector.clearAll();
+		});
+
+		// Stage 17: Intercept empty-hand LMB on owner's companion so tactile petting never deals damage
+		AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
+			if (entity instanceof CompanionEntity companion
+					&& companion.isOwnedBy(player)
+					&& SoulMateConfig.current().interactionsAndAnim().tactileLmbInteractionsEnabled()) {
+				boolean emptyRequired = SoulMateConfig.current().interactionsAndAnim().tactileRequireEmptyHand();
+				if (!emptyRequired || player.getMainHandItem().isEmpty()) {
+					return net.minecraft.world.InteractionResult.FAIL;
+				}
+			}
+			return net.minecraft.world.InteractionResult.PASS;
 		});
 
 		ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {

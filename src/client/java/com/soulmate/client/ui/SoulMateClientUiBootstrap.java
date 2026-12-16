@@ -1,6 +1,7 @@
 package com.soulmate.client.ui;
 
 import com.soulmate.SoulMateMod;
+import com.soulmate.api.interaction.CompanionInteractionDefinition;
 import com.soulmate.api.mind.CompanionStance;
 import com.soulmate.client.screen.CompanionQuickParamScreen;
 import com.soulmate.client.ui.tabs.AppearanceUiTab;
@@ -8,7 +9,6 @@ import com.soulmate.client.ui.tabs.ChatUiTab;
 import com.soulmate.client.ui.tabs.JournalUiTab;
 import com.soulmate.client.ui.tabs.OverviewUiTab;
 import com.soulmate.client.ui.tabs.PsycheUiTab;
-import com.soulmate.client.ui.tabs.SkillsUiTab;
 import com.soulmate.feature.requests.AskForHelpRequest;
 import com.soulmate.feature.requests.AskForItemRequest;
 import com.soulmate.feature.tasks.ChopWoodTask;
@@ -19,6 +19,7 @@ import com.soulmate.network.IssueTaskC2SPayload;
 import com.soulmate.network.SetStanceC2SPayload;
 import com.soulmate.network.SoulMateNetworking;
 import com.soulmate.network.SubmitRequestC2SPayload;
+import com.soulmate.network.TriggerInteractionC2SPayload;
 import com.soulmate.network.WaypointGotoC2SPayload;
 import com.soulmate.registry.SoulMateRegistriesImpl;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -45,17 +46,17 @@ public final class SoulMateClientUiBootstrap {
 		}
 		initialized = true;
 
-		// Core Main Menu Tabs (Overview, Psyche, Journal, Skills, Chat, Appearance)
+		// Core Main Menu Tabs (Stage 18: Skills moved to dedicated full-screen [J] Skill Tree)
 		CompanionUiTabRegistry.register(new OverviewUiTab());
 		CompanionUiTabRegistry.register(new PsycheUiTab());
 		CompanionUiTabRegistry.register(new JournalUiTab());
-		CompanionUiTabRegistry.register(new SkillsUiTab());
 		CompanionUiTabRegistry.register(new ChatUiTab());
 		CompanionUiTabRegistry.register(new AppearanceUiTab());
 
-		// Compact HUD Status Card + Stage 13 Learning Moment Gold Toast
+		// Compact HUD Status Card + Stage 13 Learning Moment Gold Toast + Stage 17 Tactile Aim Arc
 		CompanionHudWidgetRegistry.register(CompanionHudOverlay.createCompactStatusCard());
 		CompanionHudWidgetRegistry.register(new LearningToastHudWidget());
+		CompanionHudWidgetRegistry.register(new TactileAimHudWidget());
 
 		// 8 Core Radial Orders & Requests Wheel Sectors
 		CompanionRadialActionRegistry.register(new CompanionRadialActionRegistry.RadialAction(
@@ -132,6 +133,37 @@ public final class SoulMateClientUiBootstrap {
 					if (ClientPlayNetworking.canSend(WaypointGotoC2SPayload.TYPE)) {
 						ClientPlayNetworking.send(new WaypointGotoC2SPayload(
 								SoulMateNetworking.PROTOCOL_VERSION, target));
+					}
+				}));
+
+		// Stage 18: 8 Social Mini-Cutscene Actions in RadialCategory.ACTIONS ("Действия")
+		registerRadialCutscene("radial_act_hug", 10, CompanionInteractionDefinition.HUG, Items.POPPY, 0xFFE88FB4);
+		registerRadialCutscene("radial_act_high_five", 20, CompanionInteractionDefinition.HIGH_FIVE, Items.BLAZE_POWDER, SoulMateTheme.GOLD_BRIGHT);
+		registerRadialCutscene("radial_act_give_gift", 30, CompanionInteractionDefinition.GIVE_GIFT, Items.ROSE_BUSH, SoulMateTheme.ACCENT_GREEN);
+		registerRadialCutscene("radial_act_dance", 40, CompanionInteractionDefinition.DANCE_TOGETHER, Items.MUSIC_DISC_CAT, SoulMateTheme.ACCENT_CYAN);
+		registerRadialCutscene("radial_act_campfire", 50, CompanionInteractionDefinition.SIT_BY_CAMPFIRE, Items.CAMPFIRE, SoulMateTheme.GOLD);
+		registerRadialCutscene("radial_act_meal", 60, CompanionInteractionDefinition.SHARE_MEAL, Items.COOKED_BEEF, SoulMateTheme.ACCENT_GREEN);
+		registerRadialCutscene("radial_act_cheer", 70, CompanionInteractionDefinition.CHEER_UP, Items.SUNFLOWER, SoulMateTheme.GOLD_BRIGHT);
+		registerRadialCutscene("radial_act_apologize", 80, CompanionInteractionDefinition.APOLOGIZE, Items.WHITE_TULIP, SoulMateTheme.ACCENT_CYAN);
+	}
+
+	private static void registerRadialCutscene(
+			String radialName,
+			int order,
+			net.minecraft.resources.Identifier interactionId,
+			net.minecraft.world.item.Item icon,
+			int color) {
+		CompanionRadialActionRegistry.register(new CompanionRadialActionRegistry.RadialAction(
+				SoulMateMod.id(radialName),
+				order,
+				CompanionRadialActionRegistry.RadialCategory.ACTIONS,
+				s -> Component.translatable("interaction." + interactionId.getNamespace() + "." + interactionId.getPath() + ".name"),
+				() -> new ItemStack(icon),
+				color,
+				s -> {
+					if (ClientPlayNetworking.canSend(TriggerInteractionC2SPayload.TYPE)) {
+						ClientPlayNetworking.send(new TriggerInteractionC2SPayload(
+								SoulMateNetworking.PROTOCOL_VERSION, interactionId));
 					}
 				}));
 	}

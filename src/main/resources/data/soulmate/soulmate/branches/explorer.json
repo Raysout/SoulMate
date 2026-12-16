@@ -1,0 +1,8 @@
+{
+  "icon": "minecraft:compass",
+  "maxLevel": 5,
+  "baseXp": 50,
+  "xpGrowth": 1.5,
+  "order": 60,
+  "sampleActions": ["discover_biome", "discover_structure"]
+}

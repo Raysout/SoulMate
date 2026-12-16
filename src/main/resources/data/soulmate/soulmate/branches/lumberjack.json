@@ -1,0 +1,8 @@
+{
+  "icon": "minecraft:iron_axe",
+  "maxLevel": 5,
+  "baseXp": 40,
+  "xpGrowth": 1.5,
+  "order": 10,
+  "sampleActions": ["chop_log", "plant_sapling"]
+}

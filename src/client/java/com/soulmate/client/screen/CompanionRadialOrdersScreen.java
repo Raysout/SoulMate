@@ -1,5 +1,6 @@
 package com.soulmate.client.screen;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.soulmate.client.SoulMateClientMod;
 import com.soulmate.client.ui.CompanionRadialActionRegistry;
 import com.soulmate.client.ui.CompanionUiFormatters;
@@ -21,9 +22,13 @@ public final class CompanionRadialOrdersScreen extends Screen {
 	private static final long OPEN_ANIM_NANOS = 165_000_000L;
 	private static final int SUB_SEGMENTS = 8;
 
+	private static final int PAGE_SIZE = 8;
+
 	private final CompanionUiSnapshot snapshot;
-	private final List<CompanionRadialActionRegistry.RadialAction> actions;
-	private final float[] hoverLerp;
+	private CompanionRadialActionRegistry.RadialCategory activeCategory = CompanionRadialActionRegistry.RadialCategory.ORDERS;
+	private int page = 0;
+	private List<CompanionRadialActionRegistry.RadialAction> actions = List.of();
+	private float[] hoverLerp = new float[0];
 	private final long openStartNanos = System.nanoTime();
 	private long lastFrameNanos = System.nanoTime();
 	private int hoveredIndex = -1;
@@ -31,8 +36,44 @@ public final class CompanionRadialOrdersScreen extends Screen {
 	public CompanionRadialOrdersScreen(CompanionUiSnapshot snapshot) {
 		super(Component.translatable("screen.soulmate.radial.title"));
 		this.snapshot = snapshot;
-		this.actions = CompanionRadialActionRegistry.all();
+		refreshPageActions();
+	}
+
+	private void refreshPageActions() {
+		List<CompanionRadialActionRegistry.RadialAction> allInCat = CompanionRadialActionRegistry.byCategory(activeCategory);
+		int totalPages = Math.max(1, (allInCat.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+		if (page >= totalPages) {
+			page = 0;
+		}
+		int start = page * PAGE_SIZE;
+		int end = Math.min(allInCat.size(), start + PAGE_SIZE);
+		this.actions = allInCat.subList(start, end);
 		this.hoverLerp = new float[this.actions.size()];
+		this.hoveredIndex = -1;
+	}
+
+	private void toggleCategory() {
+		this.activeCategory = this.activeCategory.toggle();
+		this.page = 0;
+		refreshPageActions();
+	}
+
+	@Override
+	public boolean keyPressed(KeyEvent event) {
+		if (event.key() == InputConstants.KEY_TAB) {
+			toggleCategory();
+			return true;
+		}
+		return super.keyPressed(event);
+	}
+
+	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		if (Math.abs(scrollY) > 0.01) {
+			toggleCategory();
+			return true;
+		}
+		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}
 
 	public void confirmSelectionAndClose() {
@@ -56,11 +97,16 @@ public final class CompanionRadialOrdersScreen extends Screen {
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		if (event.button() == 1) {
-			onClose();
+			toggleCategory();
 			return true;
 		}
-		if (event.button() == 0 && hoveredIndex >= 0 && hoveredIndex < actions.size()) {
-			confirmSelectionAndClose();
+		if (event.button() == 0) {
+			if (hoveredIndex >= 0 && hoveredIndex < actions.size()) {
+				confirmSelectionAndClose();
+				return true;
+			}
+			// Clicking the central hub toggles Orders <-> Actions
+			toggleCategory();
 			return true;
 		}
 		return super.mouseClicked(event, doubleClick);
@@ -179,18 +225,23 @@ public final class CompanionRadialOrdersScreen extends Screen {
 				SoulMateTheme.withAlpha(SoulMateTheme.PANEL_BG, alphaT),
 				hoveredIndex >= 0 ? SoulMateTheme.GOLD_BRIGHT : SoulMateTheme.GOLD_DARK, true);
 
-		Component localizedStance = CompanionUiFormatters.stanceDisplay(snapshot.stanceName());
+		Component catLabel = Component.translatable(activeCategory.translationKey());
 		if (hoveredIndex >= 0 && hoveredIndex < count) {
 			String fullLabel = actions.get(hoveredIndex).labelProvider().apply(snapshot).getString();
-			g.centeredText(this.font, snapshot.profile().name(), cx, cy - 15, SoulMateTheme.TEXT_SECONDARY);
+			g.centeredText(this.font, catLabel, cx, cy - 15, SoulMateTheme.ACCENT_CYAN);
 			drawWrappedCenteredLabel(g, fullLabel, cx, cy - 2, hubW - 8, SoulMateTheme.GOLD_BRIGHT);
 		} else {
-			g.centeredText(this.font, snapshot.profile().name(), cx, cy - 11, SoulMateTheme.TEXT_PRIMARY);
-			g.centeredText(this.font, localizedStance, cx, cy + 2, SoulMateTheme.GOLD_BRIGHT);
+			g.centeredText(this.font, catLabel, cx, cy - 11, SoulMateTheme.GOLD_BRIGHT);
+			g.centeredText(this.font, Component.translatable("screen.soulmate.radial.switch_cat"), cx, cy + 2, SoulMateTheme.TEXT_SECONDARY);
 		}
 
 		// Bottom hint below the ring
-		g.centeredText(this.font, Component.translatable("screen.soulmate.radial.hint_short"),
+		int totalInCat = CompanionRadialActionRegistry.byCategory(activeCategory).size();
+		int totalPages = Math.max(1, (totalInCat + PAGE_SIZE - 1) / PAGE_SIZE);
+		Component bottomHint = totalPages > 1
+				? Component.translatable("screen.soulmate.radial.hint_paged", page + 1, totalPages)
+				: Component.translatable("screen.soulmate.radial.hint_categorized");
+		g.centeredText(this.font, bottomHint,
 				cx, cy + Math.round(baseOuterR) + 14, SoulMateTheme.withAlpha(SoulMateTheme.TEXT_SECONDARY, alphaT));
 	}
 

@@ -9,6 +9,7 @@ import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.api.bt.CompanionSensor;
 import com.soulmate.api.dialogue.DialogueProvider;
+import com.soulmate.api.interaction.CompanionInteractionDefinition;
 import com.soulmate.api.mind.CompanionMechanic;
 import com.soulmate.api.mind.MemoryConsolidator;
 import com.soulmate.api.mind.MemoryModuleType;
@@ -51,6 +52,7 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 	private final LifeBranchRegistry lifeBranches = new LifeBranchRegistry();
 	private final ContextualReactionRegistry environmentReactions = new ContextualReactionRegistry(ReactionDomain.ENVIRONMENT);
 	private final ContextualReactionRegistry playerReactions = new ContextualReactionRegistry(ReactionDomain.PLAYER);
+	private final CompanionInteractionRegistry interactions = new CompanionInteractionRegistry();
 	private volatile boolean frozen = false;
 
 	public static SoulMateRegistriesImpl instance() {
@@ -204,6 +206,12 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 		playerReactions.registerStatic(rule);
 	}
 
+	@Override
+	public void registerInteraction(CompanionInteractionDefinition interaction) {
+		checkMutable("interactions");
+		interactions.register(interaction);
+	}
+
 	public BehaviorBranchRegistry behaviorBranches() {
 		return behaviorBranches;
 	}
@@ -292,6 +300,10 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 		return playerReactions;
 	}
 
+	public CompanionInteractionRegistry interactions() {
+		return interactions;
+	}
+
 	public SoulMateRegistriesView asReadOnlyView() {
 		return new SoulMateRegistriesView() {
 			@Override public RegistryView<CompanionTaskDefinition> tasks() {
@@ -349,6 +361,9 @@ public final class SoulMateRegistriesImpl implements SoulMateRegistries {
 			}
 			@Override public RegistryView<ReactionRuleDefinition> playerReactions() {
 				return RegistryView.of(playerReactions::get, playerReactions::allOrdered);
+			}
+			@Override public RegistryView<CompanionInteractionDefinition> interactions() {
+				return RegistryView.of(interactions::get, interactions::allOrdered);
 			}
 		};
 	}

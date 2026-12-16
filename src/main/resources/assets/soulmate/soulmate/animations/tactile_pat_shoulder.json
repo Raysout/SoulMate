@@ -1,0 +1,67 @@
+{
+    "duration":  1.1,
+    "looping":  false,
+    "layer":  "UPPER_BODY",
+    "blendIn":  0.12,
+    "blendOut":  0.2,
+    "bones":  {
+                  "head":  [
+                               {
+                                   "time":  0,
+                                   "rot":  [
+                                               0,
+                                               0,
+                                               0
+                                           ],
+                                   "easing":  "ease_in_out"
+                               },
+                               {
+                                   "time":  0.4,
+                                   "rot":  [
+                                               -0.08,
+                                               0.14,
+                                               0.1
+                                           ],
+                                   "easing":  "ease_in_out"
+                               },
+                               {
+                                   "time":  1.1,
+                                   "rot":  [
+                                               0,
+                                               0,
+                                               0
+                                           ],
+                                   "easing":  "ease_in_out"
+                               }
+                           ],
+                  "body":  [
+                               {
+                                   "time":  0,
+                                   "rot":  [
+                                               0,
+                                               0,
+                                               0
+                                           ],
+                                   "easing":  "ease_in_out"
+                               },
+                               {
+                                   "time":  0.4,
+                                   "rot":  [
+                                               0,
+                                               -0.08,
+                                               0.04
+                                           ],
+                                   "easing":  "ease_in_out"
+                               },
+                               {
+                                   "time":  1.1,
+                                   "rot":  [
+                                               0,
+                                               0,
+                                               0
+                                           ],
+                                   "easing":  "ease_in_out"
+                               }
+                           ]
+              }
+}

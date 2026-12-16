@@ -16,16 +16,47 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 public final class CompanionRadialActionRegistry {
+	public enum RadialCategory {
+		ORDERS("screen.soulmate.radial.cat.orders"),
+		ACTIONS("screen.soulmate.radial.cat.actions");
+
+		private final String translationKey;
+
+		RadialCategory(String translationKey) {
+			this.translationKey = translationKey;
+		}
+
+		public String translationKey() {
+			return translationKey;
+		}
+
+		public RadialCategory toggle() {
+			return this == ORDERS ? ACTIONS : ORDERS;
+		}
+	}
+
 	public record RadialAction(
 			Identifier id,
 			int order,
+			RadialCategory category,
 			Function<CompanionUiSnapshot, Component> labelProvider,
 			Supplier<ItemStack> iconSupplier,
 			int accentColor,
 			Consumer<CompanionUiSnapshot> onSelect) {
 
+		public RadialAction(
+				Identifier id,
+				int order,
+				Function<CompanionUiSnapshot, Component> labelProvider,
+				Supplier<ItemStack> iconSupplier,
+				int accentColor,
+				Consumer<CompanionUiSnapshot> onSelect) {
+			this(id, order, RadialCategory.ORDERS, labelProvider, iconSupplier, accentColor, onSelect);
+		}
+
 		public RadialAction {
 			Objects.requireNonNull(id, "id");
+			category = category != null ? category : RadialCategory.ORDERS;
 			Objects.requireNonNull(labelProvider, "labelProvider");
 			Objects.requireNonNull(iconSupplier, "iconSupplier");
 			Objects.requireNonNull(onSelect, "onSelect");
@@ -48,5 +79,16 @@ public final class CompanionRadialActionRegistry {
 
 	public static List<RadialAction> all() {
 		return SORTED;
+	}
+
+	public static List<RadialAction> byCategory(RadialCategory category) {
+		RadialCategory cat = category != null ? category : RadialCategory.ORDERS;
+		List<RadialAction> out = new ArrayList<>();
+		for (RadialAction a : SORTED) {
+			if (a.category() == cat) {
+				out.add(a);
+			}
+		}
+		return List.copyOf(out);
 	}
 }

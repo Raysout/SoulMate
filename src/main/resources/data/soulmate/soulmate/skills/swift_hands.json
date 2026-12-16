@@ -1,0 +1,10 @@
+{
+  "branch": "soulmate:gathering",
+  "tier": 1,
+  "cost": 1,
+  "icon": "minecraft:stone_axe",
+  "prerequisites": [],
+  "effects": [
+    { "type": "soulmate:break_speed", "amount": 0.15 }
+  ]
+}

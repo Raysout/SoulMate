@@ -1,0 +1,11 @@
+{
+  "branch": "soulmate:gathering",
+  "tier": 3,
+  "cost": 1,
+  "icon": "minecraft:diamond_pickaxe",
+  "prerequisites": ["soulmate:keen_eye"],
+  "effects": [
+    { "type": "soulmate:break_speed", "amount": 0.20 },
+    { "type": "soulmate:bonus_drop_chance", "amount": 0.15 }
+  ]
+}

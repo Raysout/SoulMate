@@ -43,6 +43,7 @@ import com.soulmate.ai.mind.reaction.ReactionHistoryMemory;
 import com.soulmate.api.mind.reaction.ReactionDomain;
 import com.soulmate.core.progression.ProgressionAndHomeService;
 import com.soulmate.core.reaction.ReactionDatapackLoader;
+import com.soulmate.registry.CompanionInteractionRegistry;
 import com.soulmate.registry.LifeBranchRegistry;
 import com.soulmate.ai.pathing.rules.DoorAndGateRule;
 import com.soulmate.ai.pathing.rules.FluidAndClimbRule;
@@ -168,6 +169,11 @@ public final class SoulMateCoreAddon implements SoulMateAddon {
 		}
 		for (var r : ReactionDatapackLoader.loadBuiltinFromClasspath(ReactionDomain.PLAYER)) {
 			registries.registerPlayerReaction(r);
+		}
+
+		// Stage 17: 12 built-in interactions (4 tactile LMB-hold + 8 animated mini-cutscenes)
+		for (var inter : CompanionInteractionRegistry.builtinDefaults()) {
+			registries.registerInteraction(inter);
 		}
 
 		// Stage 8: Pluggable AI / Offline Dialogue providers

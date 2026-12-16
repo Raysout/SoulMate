@@ -1,0 +1,10 @@
+{
+  "branch": "soulmate:companionship",
+  "tier": 1,
+  "cost": 1,
+  "icon": "minecraft:iron_sword",
+  "prerequisites": [],
+  "effects": [
+    { "type": "soulmate:combat_damage", "amount": 0.20 }
+  ]
+}

@@ -170,3 +170,34 @@
 
 ## Этап 18: Круговое меню `[G]` с категориями, Полноэкранное Дерево навыков `[J]` и Финальная проверка
 - **UI:** категории «Действия» ↔ «Приказы» в `[G]` (переключение скроллом/ПКМ/`[Tab]` + пагинация `Page 1/2` + локализованный поиск целей); вынос 8-веточного дерева навыков на клавишу `[J]` (`CompanionSkillTreeScreen` с перетаскиванием/зумом, шкалами наблюдательного XP, тултипами *«Как учится»* и кнопкой `[✦]` в шапке `[K]`); 100% паритет `en_us`/`ru_ru`, `checkApiIsolation`, бенчмарк 20 Друзей, `runClientGameTest` и обновление всей документации.
+
+---
+
+# Глава 3: «Полная связность, Hands-On интерактив и Глубокие поднавыки» (Этапы 19–24)
+
+> Мастер-план аудита, решение по библиотекам анимаций и отдельные подробные ТЗ для каждого этапа вынесены в `docs/chapter3/`:
+> - `docs/chapter3/CHAPTER_3_AUDIT_AND_MASTER_PLAN.md` — итоги глобального аудита, исправленные баги, выбор анимационной архитектуры (`ProceduralAnimationEngine` + `FirstPersonInteractionHandMixin` + опциональный `playerAnimator` soft-compat) и карта полной связности.
+> - `docs/chapter3/STAGE_19_AUDIT_FIXES_AND_LLM_REMOVAL.md` — полное удаление внешних LLM/API и вкладки `ChatUiTab`, синхронный `< 0.5 ms` `OfflineFallbackProvider` + NLU, `PROTOCOL_VERSION = 17`.
+> - `docs/chapter3/STAGE_20_EMERGENT_CHARACTER_AND_UNIFIED_LINKING.md` — удаление ручного выбора характера (`SaveCharacterAxesC2SPayload` и пресетов), старт `Tabula Rasa`, единая шина `CharacterTraitBus` (28 микро-стимулов) с 3-слойным анти-спам балансом и `PsycheUiTab` v2.
+> - `docs/chapter3/STAGE_21_REACTION_TRIGGERS_AND_FULL_ANIMATION_COVERAGE.md` — истинные небесные часы `WorldClockHelper` (`getOverworldClockTime()`), 6 независимых проб среды + Rising-Edge гистерезис для всех 183 реакций (`107` env + `76` player) и расширение клипов анимаций до `48+`.
+> - `docs/chapter3/STAGE_22_HANDS_ON_INTERACTIVE_CUTSCENES.md` — ветка BT Priority `150`, 4-фазный `InteractiveCutsceneDirector` (`APPROACH -> INTRO_POSE -> HANDS_ON_INTERACTIVE -> OUTRO`) для всех 12 взаимодействий в стиле Hands-On Delight + `FirstPersonInteractionHandMixin` + опциональный `PlayerAnimatorBridge`.
+> - `docs/chapter3/STAGE_23_DEEP_SUBSKILLS_AND_TOOL_TIERS.md` — 52 data-driven поднавыка по 8 категориям, `CompanionToolGatePolicy` (`WOOD -> STONE -> IRON -> DIAMOND -> NETHERITE`), авто-посадка саженцев/огорода, компостер, рыбалка `FishWaterTask`, уход за печами, активный щит и `CompanionSkillTreeScreen` v2 (`[J]`).
+> - `docs/chapter3/STAGE_24_PROACTIVE_GREETINGS_CONSENT_AND_BALANCE.md` — проактивные приветствия при входе/разлуке (`ProactiveGreetingService`), неблокирующие запросы согласия (`ConsentPromptHudWidget` `[Y] Да ♥ / [N] Не сейчас` с `0` штрафа за отказ), финальная балансировка очков и сквозной интеграционный аудит.
+
+## Этап 19: Чистка аудита, полное удаление LLM / API и `ChatUiTab`
+- Удалить `LocalLlmProvider`, `OpenAiCompatProvider`, `OpenAiCompatHttpHelper`, `AiSecretResolver`, `AiProviderAutoDetector`, `DialogueToolSchemaBuilder`, пакеты `SaveApiKey`/`SetAiMode`/`SendChatMessage`, команду `/companion ai` и `ChatUiTab`; перевести `DialogueService` на синхронный `< 0.5 ms` NLU + `OfflineFallbackProvider`, оставив в `[K]` 4 просторные вкладки.
+
+## Этап 20: Эмерджентный характер, удаление ручного выбора и Единая шина `CharacterTraitBus`
+- Удалить `SaveCharacterAxesC2SPayload` и 4 кнопки пресетов в `PsycheUiTab`; старт с `Tabula Rasa`; подключить `CharacterTraitBus` (28 `TraitStimulus`) во все подсистемы с 3-слойным анти-спамом (асимптотический демпфер + привыкание + дневной потолок `<= 0.12/день`); обновить `PsycheUiTab` v2 (архетип, 6 качеств, топ-3 драйвера).
+
+## Этап 21: Переработка всех 183 триггеров реакций (`WorldClock` + Rising-Edge) и 48+ анимаций
+- Внедрить `WorldClockHelper` (`level.getOverworldClockTime()` + `!hasFixedTime()`), 6 независимых проб среды и `PlayerActionReactionTracker` с `false -> true` rising-edge гистерезисом (`>= 200t`), добавить 18 новых JSON-клипов анимаций (`48+` итого) и частицы на каждую реакцию.
+
+## Этап 22: Hands-On интерактивные катсцены в геймплее и Mixin рук от 1-го лица
+- Ввести ветку BT Priority `150` и 4-фазный `InteractiveCutsceneDirector` (`APPROACH -> INTRO_POSE -> HANDS_ON_INTERACTIVE -> OUTRO`) для всех 12 взаимодействий; добавить клиентский `FirstPersonInteractionHandMixin` (1st-person руки игрока в стиле Hands-On Delight) и опциональный `PlayerAnimatorBridge` (`MethodHandle` soft-compat).
+
+## Этап 23: Полная переработка навыков — 8 категорий, 52 поднавыка и тиры инструментов
+- Объединить `BranchProgressionMemory` и `SkillRegistry` в 52 JSON-поднавыка across 8 категорий; внедрить `CompanionToolGatePolicy` (`WOOD -> NETHERITE`), авто-посадку саженцев/огорода, компостер, рыбалку (`FishWaterTask`), уход за печами, активный щит и полноэкранный Master-Detail `[J]` `CompanionSkillTreeScreen` v2.
+
+## Этап 24: Проактивные приветствия, запросы согласия, финальный баланс и аудит
+- Внедрить `ProactiveGreetingService` + `GreetingApproachImpulse`, `ConsentPromptManager` + `ConsentPromptHudWidget` (`[Y] Да ♥ / [N] Не сейчас` + чат/NLU, 0 штрафа при отказе), финальную балансировку очков и сквозной `Stage24CrossSystemIntegrationTest` + `runClientGameTest`.

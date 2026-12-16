@@ -1,7 +1,7 @@
 # STATUS — Текущий статус разработки SoulMate
 
-**Последнее обновление:** 2026-12-14 (Этап 12 завершён)  
-**Текущий этап:** **Этап 12 (Память v4: 12 эмоций, 4 оси характера, эмоциональные отказы, `PsycheUiTab`, `CompanionConfigScreen`, пагинация вкладок `[K]`)** завершён (`159` JUnit 5 тестов PASS, `checkApiIsolation` PASS) → переход на **Этап 13 (Мозг v3: 8 веток, наблюдательное обучение с нуля, проактивный кооп и Дом v2)**
+**Последнее обновление:** 2026-12-14 (Глава 2 — Этапы 11–18 полностью завершены!)  
+**Текущий статус:** **Все этапы Roadmap (0–18, Глава 1 + Глава 2 «Живой Друг»)** полностью реализованы, проверены `checkApiIsolation: PASS`, 100% паритетом `en_us`/`ru_ru`, 10 880-фразным NLU-корпусом и бенчмарком на 20 Друзей.
 
 ---
 
@@ -22,12 +22,17 @@
 | **10** | **Addon API v1.0, `checkApiIsolation`, `SoulMateEvents` v2, профилирование и финализация** | **Завершён** | `.\gradlew.bat build` (**150 тестов** + `checkApiIsolation`, 0 ошибок) |
 | **11** | **Хотфиксы глобального аудита (#1–#9), чистка и `SoulMateConfig` v2** | **Завершён** | `.\gradlew.bat build` (**156 тестов** + `checkApiIsolation`, 0 ошибок) |
 | **12** | **Память v4 — 12 эмоций, 4 оси характера, `PsycheUiTab`, `CompanionConfigScreen` и пагинация `[K]`** | **Завершён** | `.\gradlew.bat build` (**159 тестов** + `checkApiIsolation`, 0 ошибок) |
-| **13** | Мозг v3 (8 веток, наблюдательное обучение, проактивный кооп) + Дом v2 + Инспектор Дома | **Следующий** | — |
+| **13** | **Мозг v3 (8 веток, наблюдательное обучение с нуля, проактивный кооп) + Дом v2 + Инспектор Дома + HUD-тост** | **Завершён** | `.\gradlew.bat build` (`Stage13BrainV3ProgressionAndHomeTest`, PASS) |
+| **14** | **107 реакций на мир + 76 реакций на игрока (`ReactionArbiter`, 12 датапаков) + 3D-облачко мыслей + `[Реакции]`** | **Завершён** | `.\gradlew.bat build` (`Stage14ReactionsTest`, PASS) |
+| **15** | **`IntentBridge` v2 — Композиционный NLU (10 880+ RU/EN фраз, 120+ целей, 4 тона × 12 эмоций) + `ChatUiTab` v2** | **Завершён** | `.\gradlew.bat build` (`Stage15NluCorpusTest`, 100% точность, `< 0.5 мс`) |
+| **16** | **Clean-Room Студия анимаций (`tools/anim_studio/`), 4-слойный движок v2, 26 JSON-клипов, `/companion anim preview`** | **Завершён** | `.\gradlew.bat build` (`Stage16AnimationEngineV2Test`, PASS) |
+| **17** | **12+ взаимодействий: 4 тактильных ЛКМ-действия + 8 мини-катсцен (`InteractionDirector`) + HUD-прицел** | **Завершён** | `.\gradlew.bat build` (`Stage17InteractionsTest`, PASS) |
+| **18** | **Категоризированное круговое меню `[G]`, полноэкранное Дерево навыков `[J]`, паритет `en_us`/`ru_ru` и бенчмарк 20 Друзей** | **Завершён** | `.\gradlew.bat build` (`Stage18FinalAuditAndParityTest`, **177 тестов**, PASS) |
 
 ---
 
 ## Текущее состояние сборки и тестов (проверено 2026-12-14)
-- `.\gradlew.bat build`: **PASS** (`BUILD SUCCESSFUL`, **159 JUnit 5 тестов** в 25 наборах + `checkApiIsolation` PASS, 0 ошибок).
+- `.\gradlew.bat build`: **PASS** (`BUILD SUCCESSFUL`, **177 JUnit 5 тестов** + `checkApiIsolation: PASS` + 100% паритет `en_us`/`ru_ru` + 10 880 NLU-фраз + 20-компаньонный бенчмарк).
 - `ClientGameTest`: модульная сюита (`Stage1ClientGameTest`, `OrdersAndRequestsScenarios`, `NavigationAndSwimmingScenarios`, `BrainV2AndCombatScenarios`).
 
 ---
@@ -56,4 +61,4 @@
 - **CI-гарантии, публикация и релиз:** Gradle-задача `checkApiIsolation` (совместимая с Gradle 9 Configuration Cache, включена в `check`), `maven-publish` (`mavenJava`), `LICENSE` (MIT), метаданные `fabric.mod.json`, эталонный `SampleAddon` и бенчмарк на 20 Друзей в `Stage10AddonApiAndProfilingTest`.
 
 ## Итог
-Все этапы Roadmap (**0–10**) полностью реализованы и подтверждены автоматической сборкой и тестами.
+Все этапы Roadmap (**0–18**, Глава 1 и Глава 2 «Живой Друг») полностью реализованы и подтверждены автоматической сборкой и тестами.

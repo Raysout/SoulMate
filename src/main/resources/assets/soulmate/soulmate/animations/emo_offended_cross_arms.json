@@ -1,0 +1,78 @@
+{
+    "duration":  1.8,
+    "looping":  true,
+    "layer":  "UPPER_BODY",
+    "blendIn":  0.2,
+    "blendOut":  0.25,
+    "bones":  {
+                  "head":  [
+                               {
+                                   "time":  0,
+                                   "rot":  [
+                                               -0.04,
+                                               0.28,
+                                               0.05
+                                           ],
+                                   "easing":  "ease_in_out"
+                               },
+                               {
+                                   "time":  0.9,
+                                   "rot":  [
+                                               -0.04,
+                                               0.32,
+                                               0.07
+                                           ],
+                                   "easing":  "ease_in_out"
+                               },
+                               {
+                                   "time":  1.8,
+                                   "rot":  [
+                                               -0.04,
+                                               0.28,
+                                               0.05
+                                           ],
+                                   "easing":  "ease_in_out"
+                               }
+                           ],
+                  "right_arm":  [
+                                    {
+                                        "time":  0,
+                                        "rot":  [
+                                                    -0.85,
+                                                    -0.55,
+                                                    -0.25
+                                                ],
+                                        "easing":  "ease_in_out"
+                                    },
+                                    {
+                                        "time":  1.8,
+                                        "rot":  [
+                                                    -0.85,
+                                                    -0.55,
+                                                    -0.25
+                                                ],
+                                        "easing":  "ease_in_out"
+                                    }
+                                ],
+                  "left_arm":  [
+                                   {
+                                       "time":  0,
+                                       "rot":  [
+                                                   -0.85,
+                                                   0.55,
+                                                   0.25
+                                               ],
+                                       "easing":  "ease_in_out"
+                                   },
+                                   {
+                                       "time":  1.8,
+                                       "rot":  [
+                                                   -0.85,
+                                                   0.55,
+                                                   0.25
+                                               ],
+                                       "easing":  "ease_in_out"
+                                   }
+                               ]
+              }
+}

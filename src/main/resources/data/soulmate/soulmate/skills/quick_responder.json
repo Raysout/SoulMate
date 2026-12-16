@@ -1,0 +1,11 @@
+{
+  "branch": "soulmate:companionship",
+  "tier": 2,
+  "cost": 1,
+  "icon": "minecraft:shield",
+  "prerequisites": ["soulmate:loyal_guard"],
+  "effects": [
+    { "type": "soulmate:move_speed", "amount": 0.10 },
+    { "type": "soulmate:scan_radius", "amount": 3 }
+  ]
+}

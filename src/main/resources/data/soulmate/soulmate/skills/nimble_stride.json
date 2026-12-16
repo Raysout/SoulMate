@@ -1,0 +1,10 @@
+{
+  "branch": "soulmate:survival",
+  "tier": 1,
+  "cost": 1,
+  "icon": "minecraft:leather_boots",
+  "prerequisites": [],
+  "effects": [
+    { "type": "soulmate:move_speed", "amount": 0.10 }
+  ]
+}

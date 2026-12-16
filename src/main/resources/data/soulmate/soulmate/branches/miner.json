@@ -1,0 +1,8 @@
+{
+  "icon": "minecraft:iron_pickaxe",
+  "maxLevel": 5,
+  "baseXp": 50,
+  "xpGrowth": 1.5,
+  "order": 20,
+  "sampleActions": ["mine_ore", "mine_stone"]
+}

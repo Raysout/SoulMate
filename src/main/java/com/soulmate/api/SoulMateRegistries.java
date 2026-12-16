@@ -6,6 +6,7 @@ import com.soulmate.api.appearance.VoicePack;
 import com.soulmate.api.bt.BehaviorBranch;
 import com.soulmate.api.bt.CompanionSensor;
 import com.soulmate.api.dialogue.DialogueProvider;
+import com.soulmate.api.interaction.CompanionInteractionDefinition;
 import com.soulmate.api.mind.CompanionMechanic;
 import com.soulmate.api.mind.MemoryConsolidator;
 import com.soulmate.api.mind.MemoryModuleType;
@@ -71,5 +72,8 @@ public interface SoulMateRegistries {
 	}
 
 	default void registerPlayerReaction(ReactionRuleDefinition rule) {
+	}
+
+	default void registerInteraction(CompanionInteractionDefinition interaction) {
 	}
 }
